@@ -158,6 +158,24 @@ export interface LauncherTranslations {
     modeWebPreviewBadge: string;
     torrentSavedToast: string;
     torrentManageSetupBtn: string;
+    torrentLifecycleSectionTitle: string;
+    torrentLifecycleNoOsAutostartNote: string;
+    torrentLifecycleSavedToast: string;
+    torrentAutoStartTitle: string;
+    torrentAutoStartDesc: string;
+    torrentKeepRunningTitle: string;
+    torrentKeepRunningDesc: string;
+    torrentStartMinimizedTitle: string;
+    torrentStartMinimizedDesc: string;
+    torrentAutoReconnectTitle: string;
+    torrentAutoReconnectDesc: string;
+    torrentStatusChecking: string;
+    torrentStatusStarting: string;
+    torrentStatusConnecting: string;
+    torrentStatusAuthRequired: string;
+    torrentStatusNotInstalled: string;
+    torrentStatusWebUiDisabled: string;
+    torrentStatusFailed: string;
     replaySetupBtn: string;
     closeBehaviorTitle: string;
     closeBehaviorDesc: string;
@@ -169,6 +187,23 @@ export interface LauncherTranslations {
     exitAppConfirmBtn: string;
     exitAppCancelBtn: string;
     exitAppWebHint: string;
+    osThemeProfileTitle: string;
+    osThemeProfileDesc: string;
+    osThemeAutoLabel: string;
+    osThemeWindowsLabel: string;
+    osThemeLinuxLabel: string;
+    osThemeMacosLabel: string;
+    appearanceModeTitle: string;
+    appearanceSystemLabel: string;
+    appearanceDarkLabel: string;
+    appearanceLightLabel: string;
+    animationModeTitle: string;
+    animationModeDesc: string;
+    animationFullLabel: string;
+    animationSubtleLabel: string;
+    animationReducedLabel: string;
+    restoreThemeDefaultsBtn: string;
+    themeRestoredToast: string;
   };
   performance: {
     sectionTitle: string;
@@ -243,6 +278,15 @@ export interface LauncherTranslations {
     resetBtn: string;
     consoleOverrideNote: string;
     summaryCustomPrefix: string;
+    secondaryColorLabel: string;
+    previewingDraftNote: string;
+    applyThemeBtn: string;
+    discardPreviewBtn: string;
+    restoreOsColorsBtn: string;
+    contrastLabel: string;
+    contrastPassBadge: string;
+    contrastWarnBadge: string;
+    contrastHint: string;
   };
   downloads: {
     pageTitle: string;
@@ -292,6 +336,20 @@ export interface LauncherTranslations {
     etaCalculating: string;
     torrentConnected: string;
     torrentDisconnected: string;
+    torrentChecking: string;
+    torrentStarting: string;
+    torrentConnecting: string;
+    torrentAuthRequired: string;
+    torrentNotInstalled: string;
+    torrentWebUiDisabled: string;
+    torrentFailed: string;
+    torrentReconnectBtn: string;
+    torrentRetryingBtn: string;
+    torrentStartBackgroundBtn: string;
+    torrentStartingBackgroundBtn: string;
+    torrentQuitQbitBtn: string;
+    torrentSwitchPortBtn: string;
+    torrentFixAuthBtn: string;
     torrentWebPreviewStatus: string;
     configureTorrentBtn: string;
     speedGraphTitle: string;
@@ -321,6 +379,29 @@ export interface LauncherTranslations {
     detailManageBtn: string;
     detailOpenExternal: string;
     detailStartInApp: string;
+    removeModalTitle: string;
+    removeModalBody: string;
+    removeModalKeepBtn: string;
+    removeModalDeleteBtn: string;
+    removeModalTorrentNote: string;
+    removeModalFileWarning: string;
+    removeModalCancelBtn: string;
+    actionDeleteFile: string;
+    actionRetryNow: string;
+    actionCancelRetry: string;
+    retryingInLabel: string;
+    lowDiskBannerTitle: string;
+    lowDiskBannerBody: string;
+    insufficientSpaceLabel: string;
+    maxConcurrentLabel: string;
+    concurrentLimitTitle: string;
+    concurrentLimitDesc: string;
+    actionPauseAll: string;
+    actionResumeAll: string;
+    actionRetryFailed: string;
+    actionMoveToFront: string;
+    completedToast: string;
+    retryingToast: string;
   };
   store: {
     featuredSpotlight: string;
@@ -766,6 +847,7 @@ export interface LauncherTranslations {
     lastCheckedLabel: string;
     errorFallback: string;
     preparingDownload: string;
+    macManualUpdateNote: string;
   };
   hardware: {
     pageTitle: string;
@@ -863,6 +945,14 @@ export interface LauncherTranslations {
     gamingPresentMonMissingTitle: string;
     gamingPresentMonMissingDesc: string;
     gamingPresentMonReady: string;
+    gamingPresentMonUnsupportedTitle: string;
+    gamingPresentMonUnsupportedDesc: string;
+    windowsOnlyTag: string;
+    metricCoverageTitle: string;
+    availabilityPermissionRequired: string;
+    availabilityUnsupported: string;
+    availabilityTempUnavailable: string;
+    availabilityDetectionFailed: string;
     gamingFpsCurrent: string;
     gamingFpsAvg: string;
     gamingFps1Low: string;
@@ -1629,8 +1719,8 @@ const EN: LauncherTranslations = {
     startingSectionTitle: 'Starting and closing',
     startWithComputerTitle: 'Start with your computer',
     startWithComputerDesc: 'Opens SecretArea in the tray when you sign in to this computer.',
-    desktopSupportedBadge: 'Windows Tray Sync',
-    webNotice: 'Tray auto-start activates automatically in the SecretArea.exe desktop app.',
+    desktopSupportedBadge: 'Desktop Tray Sync',
+    webNotice: 'Tray auto-start activates automatically in the SecretArea Desktop app.',
     trayActiveHint: 'Closing the window minimizes SecretArea to the system tray while auto-start is active.',
     canRunItTitle: 'Can Run It hardware check',
     canRunItDesc: 'Compare games and tools against your PC hardware requirements across Home, Library, and Game pages.',
@@ -1702,6 +1792,24 @@ const EN: LauncherTranslations = {
     modeWebPreviewBadge: 'Web Preview',
     torrentSavedToast: 'qBittorrent settings saved',
     torrentManageSetupBtn: 'Auto Install / Update qBittorrent',
+    torrentLifecycleSectionTitle: 'Background Process & Lifecycle Preferences',
+    torrentLifecycleNoOsAutostartNote: 'Note: Launching qBittorrent automatically applies only when SecretArea runs or starts a torrent — OS Windows/Linux/macOS login autostart is never enabled silently.',
+    torrentLifecycleSavedToast: 'qBittorrent lifecycle preference saved',
+    torrentAutoStartTitle: 'Start qBittorrent automatically when SecretArea starts',
+    torrentAutoStartDesc: 'Launches qBittorrent automatically if installed when SecretArea starts or adds a torrent, reusing any already running instance.',
+    torrentKeepRunningTitle: 'Keep qBittorrent running after SecretArea closes',
+    torrentKeepRunningDesc: 'Allows active and background torrents to continue safely in qBittorrent when you close SecretArea.',
+    torrentStartMinimizedTitle: 'Launch qBittorrent minimized / background',
+    torrentStartMinimizedDesc: 'Starts qBittorrent silently in the background or system tray without popping open its full window.',
+    torrentAutoReconnectTitle: 'Enable automatic WebUI reconnection',
+    torrentAutoReconnectDesc: 'Uses bounded exponential backoff to wait for WebUI readiness and recover dropped local connections automatically.',
+    torrentStatusChecking: 'Checking...',
+    torrentStatusStarting: 'Starting...',
+    torrentStatusConnecting: 'Connecting...',
+    torrentStatusAuthRequired: 'Auth Required',
+    torrentStatusNotInstalled: 'Not Installed',
+    torrentStatusWebUiDisabled: 'WebUI Disabled',
+    torrentStatusFailed: 'Failed',
     replaySetupBtn: 'Welcome Setup',
     closeBehaviorTitle: 'Application Closing Behavior',
     closeBehaviorDesc: 'Choose whether clicking the window close button minimizes SecretArea to the system tray or exits completely.',
@@ -1713,6 +1821,23 @@ const EN: LauncherTranslations = {
     exitAppConfirmBtn: 'Confirm Full Exit',
     exitAppCancelBtn: 'Cancel',
     exitAppWebHint: 'Full application shutdown is only available in the SecretArea.exe Desktop App.',
+    osThemeProfileTitle: 'Operating System Design',
+    osThemeProfileDesc: 'Automatically adapt to your operating system look or manually preview Windows, Linux, or macOS default styling.',
+    osThemeAutoLabel: 'Auto (Detected)',
+    osThemeWindowsLabel: 'Windows',
+    osThemeLinuxLabel: 'Linux',
+    osThemeMacosLabel: 'macOS',
+    appearanceModeTitle: 'Appearance Mode',
+    appearanceSystemLabel: 'Follow System',
+    appearanceDarkLabel: 'Dark',
+    appearanceLightLabel: 'Light',
+    animationModeTitle: 'Motion & Animations',
+    animationModeDesc: 'Control transition energy and micro-motion intensity across the interface.',
+    animationFullLabel: 'Full',
+    animationSubtleLabel: 'Subtle',
+    animationReducedLabel: 'Reduced',
+    restoreThemeDefaultsBtn: 'Restore Default Theme Settings',
+    themeRestoredToast: 'Default OS theme settings restored',
   },
   performance: {
     sectionTitle: 'Performance & Resource Mode',
@@ -1787,6 +1912,15 @@ const EN: LauncherTranslations = {
     resetBtn: 'Reset Custom Theme',
     consoleOverrideNote: 'Note: Turning Custom Theme on automatically switches out of PS5/Xbox console theme.',
     summaryCustomPrefix: 'Custom',
+    secondaryColorLabel: 'Secondary Color',
+    previewingDraftNote: 'Previewing unsaved changes',
+    applyThemeBtn: 'Apply Theme',
+    discardPreviewBtn: 'Discard Preview',
+    restoreOsColorsBtn: 'Restore Active OS Colors',
+    contrastLabel: 'WCAG Contrast',
+    contrastPassBadge: 'AA Accessible',
+    contrastWarnBadge: 'Low Contrast',
+    contrastHint: 'Button text contrast adjusts automatically for legibility.',
   },
   downloads: {
     pageTitle: 'Download Manager',
@@ -1836,6 +1970,20 @@ const EN: LauncherTranslations = {
     etaCalculating: 'Calculating...',
     torrentConnected: 'qBittorrent Connected',
     torrentDisconnected: 'qBittorrent Disconnected',
+    torrentChecking: 'Checking qBittorrent...',
+    torrentStarting: 'Starting qBittorrent in background...',
+    torrentConnecting: 'Connecting to WebUI...',
+    torrentAuthRequired: 'Authentication Required',
+    torrentNotInstalled: 'qBittorrent Not Installed',
+    torrentWebUiDisabled: 'WebUI Disabled',
+    torrentFailed: 'Connection Failed',
+    torrentReconnectBtn: 'Reconnect',
+    torrentRetryingBtn: 'Connecting...',
+    torrentStartBackgroundBtn: 'Start in Background',
+    torrentStartingBackgroundBtn: 'Starting...',
+    torrentQuitQbitBtn: 'Quit qBittorrent',
+    torrentSwitchPortBtn: 'Switch to Port',
+    torrentFixAuthBtn: 'Update Credentials',
     torrentWebPreviewStatus: 'Web Preview — Live qBittorrent sync runs in SecretArea.exe Desktop App',
     configureTorrentBtn: 'Configure qBittorrent',
     speedGraphTitle: 'Speed Activity',
@@ -1865,6 +2013,29 @@ const EN: LauncherTranslations = {
     detailManageBtn: 'Open Download Manager',
     detailOpenExternal: 'Open in External Browser',
     detailStartInApp: 'Download in SecretArea',
+    removeModalTitle: 'Remove Download',
+    removeModalBody: 'Choose whether to remove this entry from the list only or permanently delete the downloaded file(s) from disk.',
+    removeModalKeepBtn: 'Remove from List Only',
+    removeModalDeleteBtn: 'Delete File(s) from Disk',
+    removeModalTorrentNote: 'This will also remove the torrent entry from qBittorrent.',
+    removeModalFileWarning: 'Deleted files on disk cannot be recovered.',
+    removeModalCancelBtn: 'Cancel',
+    actionDeleteFile: 'Delete File',
+    actionRetryNow: 'Retry Now',
+    actionCancelRetry: 'Stop Auto-Retry',
+    retryingInLabel: 'Auto-retry',
+    lowDiskBannerTitle: 'Low Disk Space',
+    lowDiskBannerBody: 'Free disk space in your download folder is running low. Free up space or select another drive before large downloads.',
+    insufficientSpaceLabel: 'Insufficient disk space',
+    maxConcurrentLabel: 'Concurrent Limit',
+    concurrentLimitTitle: 'Max Concurrent Downloads',
+    concurrentLimitDesc: 'Maximum number of direct or MEGA downloads running simultaneously before queueing.',
+    actionPauseAll: 'Pause All',
+    actionResumeAll: 'Resume All',
+    actionRetryFailed: 'Retry Failed',
+    actionMoveToFront: 'Start Next',
+    completedToast: 'Download completed',
+    retryingToast: 'Download interrupted — auto-retrying',
   },
   store: {
     featuredSpotlight: 'Featured Spotlight',
@@ -2310,6 +2481,7 @@ const EN: LauncherTranslations = {
     lastCheckedLabel: 'Last checked',
     errorFallback: 'Unable to check for updates right now.',
     preparingDownload: 'Preparing download...',
+    macManualUpdateNote: 'In-place macOS auto-updates require a Developer ID signed build. Download the latest .dmg from GitHub Releases and replace SecretArea.app in Applications.',
   },
   hardware: {
     pageTitle: 'Hardware Monitor',
@@ -2406,6 +2578,14 @@ const EN: LauncherTranslations = {
     gamingSessionDuration: 'Duration',
     gamingPresentMonMissingTitle: 'PresentMon ETW Not Installed — FPS Metrics Show N/A',
     gamingPresentMonMissingDesc: 'SecretArea never fakes or injects overlays into games. Place Intel PresentMon CLI (PresentMon.exe) in resources/bin/PresentMon.exe or install it under %LOCALAPPDATA%\\Intel\\PresentMon to enable real DX11/DX12/Vulkan/OpenGL FPS, 1% Low, and Frame Time capture.',
+    gamingPresentMonUnsupportedTitle: 'Windows ETW / PresentMon Not Supported on This OS',
+    gamingPresentMonUnsupportedDesc: 'Intel PresentMon relies on Windows ETW graphics tracing. Live CPU, GPU, memory, and latency probe telemetry remain active without elevated privileges.',
+    windowsOnlyTag: 'Windows-only',
+    metricCoverageTitle: 'Platform Telemetry Coverage',
+    availabilityPermissionRequired: 'Permission required',
+    availabilityUnsupported: 'Unsupported on OS',
+    availabilityTempUnavailable: 'Temporarily unavailable',
+    availabilityDetectionFailed: 'Detection failed',
     gamingPresentMonReady: 'PresentMon ETW Ready',
     gamingFpsCurrent: 'Current FPS',
     gamingFpsAvg: 'Average FPS',
@@ -2723,7 +2903,7 @@ const EN: LauncherTranslations = {
     ossThirdPartyTitle: 'Third-Party Open-Source License Compliance (MPL-2.0)',
     ossThirdPartyDesc: 'LibreHardwareMonitorLib is licensed under the Mozilla Public License 2.0 (MPL-2.0) by the LibreHardwareMonitor Contributors. Official license notices are preserved alongside the local library installation and in THIRD_PARTY_LICENSES.md.',
     ossWebPreviewNote: 'Desktop Downloads Disabled in Web Preview: Open SecretArea Desktop on Windows 10/11 to download, verify SHA-256 checksums, and run LibreHardwareMonitorLib telemetry.',
-    ossPlatformUnsupportedNote: 'Direct LibreHardwareMonitorLib (.NET DLL) integration targets Windows 10/11 hosts. On Linux, SecretArea uses native sysfs hwmon/DRM kernel telemetry automatically.',
+    ossPlatformUnsupportedNote: 'Direct LibreHardwareMonitorLib (.NET DLL) integration targets Windows 10/11 hosts. On macOS, SecretArea reads sysctl, ioreg, and system_profiler natively; on Linux, it uses sysfs hwmon/DRM automatically.',
   },
   updateHistory: {
     title: 'Update History',
@@ -3191,7 +3371,7 @@ const FR: LauncherTranslations = {
     startingSectionTitle: 'Démarrage et fermeture',
     startWithComputerTitle: 'Démarrer avec votre ordinateur',
     startWithComputerDesc: 'Ouvre SecretArea dans la zone de notification lors de votre connexion à cet ordinateur.',
-    desktopSupportedBadge: 'Zone de notification Windows',
+    desktopSupportedBadge: 'Synchronisation barre système',
     webNotice: 'Le démarrage automatique dans la barre d’état s’active automatiquement dans SecretArea.exe.',
     trayActiveHint: 'Fermer la fenêtre réduit SecretArea dans la zone de notification tant que cette option est active.',
     canRunItTitle: 'Vérification matérielle « Can Run It »',
@@ -3264,6 +3444,24 @@ const FR: LauncherTranslations = {
     modeWebPreviewBadge: 'Aperçu Web',
     torrentSavedToast: 'Paramètres qBittorrent enregistrés',
     torrentManageSetupBtn: 'Installer / Mettre à jour qBittorrent',
+    torrentLifecycleSectionTitle: 'Cycle de vie et arrière-plan qBittorrent',
+    torrentLifecycleNoOsAutostartNote: 'Note : le lancement automatique s’applique uniquement à l’ouverture de SecretArea ou lors d’un téléchargement — le démarrage système du PC n’est jamais activé sans votre accord.',
+    torrentLifecycleSavedToast: 'Préférence qBittorrent enregistrée',
+    torrentAutoStartTitle: 'Démarrer qBittorrent automatiquement au lancement de SecretArea',
+    torrentAutoStartDesc: 'Lance qBittorrent automatiquement s’il est installé au démarrage de SecretArea ou lors d’un torrent, sans créer de doublon.',
+    torrentKeepRunningTitle: 'Garder qBittorrent actif après la fermeture de SecretArea',
+    torrentKeepRunningDesc: 'Laisse vos téléchargements actifs se poursuivre dans qBittorrent même lorsque vous fermez SecretArea.',
+    torrentStartMinimizedTitle: 'Lancer qBittorrent réduit / en arrière-plan',
+    torrentStartMinimizedDesc: 'Démarre qBittorrent discrètement en arrière-plan ou dans la zone de notification sans ouvrir sa fenêtre.',
+    torrentAutoReconnectTitle: 'Activer la reconnexion WebUI automatique',
+    torrentAutoReconnectDesc: 'Attend que la WebUI soit prête avec délai exponentiel borné et rétablit automatiquement la connexion locale.',
+    torrentStatusChecking: 'Vérification...',
+    torrentStatusStarting: 'Démarrage...',
+    torrentStatusConnecting: 'Connexion...',
+    torrentStatusAuthRequired: 'Identifiants requis',
+    torrentStatusNotInstalled: 'Non installé',
+    torrentStatusWebUiDisabled: 'WebUI désactivée',
+    torrentStatusFailed: 'Échec',
     replaySetupBtn: 'Assistant de bienvenue',
     closeBehaviorTitle: 'Comportement à la fermeture',
     closeBehaviorDesc: 'Choisissez si le bouton de fermeture réduit SecretArea dans la zone de notification ou ferme complètement l’application.',
@@ -3275,6 +3473,23 @@ const FR: LauncherTranslations = {
     exitAppConfirmBtn: 'Confirmer la fermeture',
     exitAppCancelBtn: 'Annuler',
     exitAppWebHint: 'La fermeture complète s’applique uniquement dans SecretArea.exe.',
+    osThemeProfileTitle: 'Style du système d’exploitation',
+    osThemeProfileDesc: 'S’adapte automatiquement à votre OS ou permet de prévisualiser manuellement Windows, Linux ou macOS.',
+    osThemeAutoLabel: 'Auto (Détecté)',
+    osThemeWindowsLabel: 'Windows',
+    osThemeLinuxLabel: 'Linux',
+    osThemeMacosLabel: 'macOS',
+    appearanceModeTitle: 'Mode d’apparence',
+    appearanceSystemLabel: 'Suivre le système',
+    appearanceDarkLabel: 'Sombre',
+    appearanceLightLabel: 'Clair',
+    animationModeTitle: 'Mouvements et animations',
+    animationModeDesc: 'Contrôlez la richesse des transitions et micro-animations dans toute l’interface.',
+    animationFullLabel: 'Complet',
+    animationSubtleLabel: 'Discret',
+    animationReducedLabel: 'Réduit',
+    restoreThemeDefaultsBtn: 'Rétablir le thème par défaut',
+    themeRestoredToast: 'Paramètres de thème OS par défaut rétablis',
   },
   performance: {
     sectionTitle: 'Performances et consommation système',
@@ -3349,6 +3564,15 @@ const FR: LauncherTranslations = {
     resetBtn: 'Réinitialiser le thème',
     consoleOverrideNote: 'Note : activer le thème personnalisé désactive les thèmes console PS5 / Xbox.',
     summaryCustomPrefix: 'Personnalisé',
+    secondaryColorLabel: 'Couleur secondaire',
+    previewingDraftNote: 'Aperçu des modifications non enregistrées',
+    applyThemeBtn: 'Appliquer le thème',
+    discardPreviewBtn: 'Annuler l’aperçu',
+    restoreOsColorsBtn: 'Couleurs OS par défaut',
+    contrastLabel: 'Contraste WCAG',
+    contrastPassBadge: 'Conforme AA',
+    contrastWarnBadge: 'Contraste faible',
+    contrastHint: 'Le contraste du texte des boutons s’ajuste automatiquement.',
   },
   downloads: {
     pageTitle: 'Gestionnaire de téléchargements',
@@ -3398,6 +3622,20 @@ const FR: LauncherTranslations = {
     etaCalculating: 'Calcul...',
     torrentConnected: 'qBittorrent connecté',
     torrentDisconnected: 'qBittorrent déconnecté',
+    torrentChecking: 'Vérification de qBittorrent...',
+    torrentStarting: 'Démarrage de qBittorrent en arrière-plan...',
+    torrentConnecting: 'Connexion à la WebUI...',
+    torrentAuthRequired: 'Authentification requise',
+    torrentNotInstalled: 'qBittorrent non installé',
+    torrentWebUiDisabled: 'WebUI désactivée',
+    torrentFailed: 'Échec de connexion',
+    torrentReconnectBtn: 'Reconnecter',
+    torrentRetryingBtn: 'Connexion...',
+    torrentStartBackgroundBtn: 'Démarrer en arrière-plan',
+    torrentStartingBackgroundBtn: 'Démarrage...',
+    torrentQuitQbitBtn: 'Quitter qBittorrent',
+    torrentSwitchPortBtn: 'Passer au port',
+    torrentFixAuthBtn: 'Mettre à jour les identifiants',
     torrentWebPreviewStatus: 'Aperçu Web — La synchronisation qBittorrent nécessite SecretArea.exe',
     configureTorrentBtn: 'Configurer qBittorrent',
     speedGraphTitle: 'Courbe de vitesse',
@@ -3427,6 +3665,29 @@ const FR: LauncherTranslations = {
     detailManageBtn: 'Ouvrir le gestionnaire',
     detailOpenExternal: 'Ouvrir dans le navigateur externe',
     detailStartInApp: 'Télécharger dans SecretArea',
+    removeModalTitle: 'Retirer le téléchargement',
+    removeModalBody: 'Choisissez de retirer uniquement l’entrée de la liste ou de supprimer définitivement les fichiers du disque.',
+    removeModalKeepBtn: 'Retirer de la liste uniquement',
+    removeModalDeleteBtn: 'Supprimer les fichiers du disque',
+    removeModalTorrentNote: 'Le torrent sera également retiré de qBittorrent.',
+    removeModalFileWarning: 'Les fichiers supprimés du disque sont irrécupérables.',
+    removeModalCancelBtn: 'Annuler',
+    actionDeleteFile: 'Supprimer le fichier',
+    actionRetryNow: 'Réessayer maintenant',
+    actionCancelRetry: 'Arrêter l’essai auto',
+    retryingInLabel: 'Nouvel essai auto',
+    lowDiskBannerTitle: 'Espace disque faible',
+    lowDiskBannerBody: 'L’espace libre dans votre dossier de téléchargement est faible. Libérez de l’espace ou changez de lecteur.',
+    insufficientSpaceLabel: 'Espace disque insuffisant',
+    maxConcurrentLabel: 'Téléchargements simultanés',
+    concurrentLimitTitle: 'Téléchargements simultanés max',
+    concurrentLimitDesc: 'Nombre maximal de téléchargements directs ou MEGA actifs avant mise en file.',
+    actionPauseAll: 'Tout mettre en pause',
+    actionResumeAll: 'Tout reprendre',
+    actionRetryFailed: 'Réessayer les échecs',
+    actionMoveToFront: 'Passer en premier',
+    completedToast: 'Téléchargement terminé',
+    retryingToast: 'Téléchargement interrompu — nouvel essai auto',
   },
   store: {
     featuredSpotlight: 'À la une',
@@ -3872,6 +4133,7 @@ const FR: LauncherTranslations = {
     lastCheckedLabel: 'Dernière vérification',
     errorFallback: 'Impossible de vérifier les mises à jour pour le moment.',
     preparingDownload: 'Préparation du téléchargement...',
+    macManualUpdateNote: 'Les mises à jour automatiques sur macOS nécessitent une signature Apple Developer ID. Téléchargez le dernier fichier .dmg sur GitHub Releases et remplacez SecretArea.app dans Applications.',
   },
   hardware: {
     pageTitle: 'Moniteur matériel',
@@ -3969,6 +4231,14 @@ const FR: LauncherTranslations = {
     gamingPresentMonMissingTitle: 'PresentMon ETW absent — FPS affichés en N/D',
     gamingPresentMonMissingDesc: 'SecretArea ne simule jamais les FPS et n’injecte aucun overlay. Placez PresentMon.exe dans resources/bin/PresentMon.exe ou %LOCALAPPDATA%\\Intel\\PresentMon pour capturer les vrais FPS, 1% Low et Frame Time.',
     gamingPresentMonReady: 'PresentMon ETW prêt',
+    gamingPresentMonUnsupportedTitle: 'La capture FPS ETW Windows n’est pas prise en charge sur cet OS',
+    gamingPresentMonUnsupportedDesc: 'Le traçage PresentMon nécessite Windows ETW. La surveillance CPU, GPU, RAM, disque, réseau et latence ping fonctionne normalement.',
+    windowsOnlyTag: 'Windows uniquement',
+    metricCoverageTitle: 'Disponibilité des capteurs OS',
+    availabilityPermissionRequired: 'Permission requise',
+    availabilityUnsupported: 'Non pris en charge',
+    availabilityTempUnavailable: 'Temporairement indisponible',
+    availabilityDetectionFailed: 'Détection indisponible',
     gamingFpsCurrent: 'FPS actuels',
     gamingFpsAvg: 'FPS moyens',
     gamingFps1Low: 'FPS 1% Low',
@@ -4285,7 +4555,7 @@ const FR: LauncherTranslations = {
     ossThirdPartyTitle: 'Conformité Licence Open-Source Tierce (MPL-2.0)',
     ossThirdPartyDesc: 'LibreHardwareMonitorLib est distribué sous licence Mozilla Public License 2.0 (MPL-2.0) par les contributeurs LibreHardwareMonitor. Les notices officielles sont conservées localement et dans THIRD_PARTY_LICENSES.md.',
     ossWebPreviewNote: 'Téléchargements désactivés en Aperçu Web : utilisez SecretArea Desktop sur Windows 10/11 pour télécharger, vérifier le SHA-256 et activer LibreHardwareMonitorLib.',
-    ossPlatformUnsupportedNote: 'L’intégration directe de LibreHardwareMonitorLib (.NET DLL) cible Windows 10/11. Sous Linux, SecretArea utilise automatiquement sysfs hwmon/DRM.',
+    ossPlatformUnsupportedNote: 'L’intégration directe de LibreHardwareMonitorLib (.NET DLL) cible Windows 10/11. Sous macOS, SecretArea utilise sysctl, ioreg et system_profiler ; sous Linux, sysfs hwmon/DRM automatiquement.',
   },
   updateHistory: {
     title: 'Historique des mises à jour',
@@ -4753,7 +5023,7 @@ const ES: LauncherTranslations = {
     startingSectionTitle: 'Inicio y cierre',
     startWithComputerTitle: 'Iniciar con tu computadora',
     startWithComputerDesc: 'Abre SecretArea en la bandeja del sistema al iniciar sesión en este equipo.',
-    desktopSupportedBadge: 'Bandeja de Windows',
+    desktopSupportedBadge: 'Sincronización en bandeja',
     webNotice: 'El inicio automático en bandeja se activa en la aplicación de escritorio SecretArea.exe.',
     trayActiveHint: 'Al cerrar la ventana, SecretArea permanecerá en la bandeja del sistema mientras esta opción esté activa.',
     canRunItTitle: 'Comprobación de hardware «Can Run It»',
@@ -4826,6 +5096,24 @@ const ES: LauncherTranslations = {
     modeWebPreviewBadge: 'Vista Web',
     torrentSavedToast: 'Configuración de qBittorrent guardada',
     torrentManageSetupBtn: 'Instalar / Actualizar qBittorrent',
+    torrentLifecycleSectionTitle: 'Proceso en segundo plano y ciclo de vida',
+    torrentLifecycleNoOsAutostartNote: 'Nota: el inicio automático solo aplica al abrir SecretArea o iniciar un torrent; el inicio automático del sistema operativo nunca se activa sin tu permiso.',
+    torrentLifecycleSavedToast: 'Preferencia de ciclo de vida guardada',
+    torrentAutoStartTitle: 'Iniciar qBittorrent automáticamente al abrir SecretArea',
+    torrentAutoStartDesc: 'Inicia qBittorrent automáticamente si está instalado al abrir SecretArea o añadir un torrent, reutilizando cualquier proceso activo.',
+    torrentKeepRunningTitle: 'Mantener qBittorrent ejecutándose al cerrar SecretArea',
+    torrentKeepRunningDesc: 'Permite que las descargas activas continúen en segundo plano cuando cierres SecretArea.',
+    torrentStartMinimizedTitle: 'Iniciar qBittorrent minimizado / en segundo plano',
+    torrentStartMinimizedDesc: 'Abre qBittorrent silenciosamente en segundo plano o en la bandeja del sistema sin mostrar su ventana completa.',
+    torrentAutoReconnectTitle: 'Activar reconexión automática a la WebUI',
+    torrentAutoReconnectDesc: 'Espera a que la WebUI esté lista con retroceso exponencial acotado y recupera conexiones locales caídas.',
+    torrentStatusChecking: 'Comprobando...',
+    torrentStatusStarting: 'Iniciando...',
+    torrentStatusConnecting: 'Conectando...',
+    torrentStatusAuthRequired: 'Requiere acceso',
+    torrentStatusNotInstalled: 'No instalado',
+    torrentStatusWebUiDisabled: 'WebUI desactivada',
+    torrentStatusFailed: 'Error',
     replaySetupBtn: 'Asistente inicial',
     closeBehaviorTitle: 'Comportamiento al cerrar',
     closeBehaviorDesc: 'Elige si al cerrar la ventana SecretArea se minimiza a la bandeja del sistema o se cierra por completo.',
@@ -4837,6 +5125,23 @@ const ES: LauncherTranslations = {
     exitAppConfirmBtn: 'Confirmar cierre total',
     exitAppCancelBtn: 'Cancelar',
     exitAppWebHint: 'El cierre completo solo está disponible en SecretArea.exe.',
+    osThemeProfileTitle: 'Diseño del sistema operativo',
+    osThemeProfileDesc: 'Se adapta automáticamente a tu sistema o permite elegir manualmente Windows, Linux o macOS.',
+    osThemeAutoLabel: 'Auto (Detectado)',
+    osThemeWindowsLabel: 'Windows',
+    osThemeLinuxLabel: 'Linux',
+    osThemeMacosLabel: 'macOS',
+    appearanceModeTitle: 'Modo de apariencia',
+    appearanceSystemLabel: 'Seguir sistema',
+    appearanceDarkLabel: 'Oscuro',
+    appearanceLightLabel: 'Claro',
+    animationModeTitle: 'Movimiento y animaciones',
+    animationModeDesc: 'Controla la intensidad de transiciones y microanimaciones en la interfaz.',
+    animationFullLabel: 'Completo',
+    animationSubtleLabel: 'Sutil',
+    animationReducedLabel: 'Reducido',
+    restoreThemeDefaultsBtn: 'Restaurar tema predeterminado',
+    themeRestoredToast: 'Configuración de tema del SO restaurada',
   },
   performance: {
     sectionTitle: 'Rendimiento y consumo de recursos',
@@ -4911,6 +5216,15 @@ const ES: LauncherTranslations = {
     resetBtn: 'Restablecer tema',
     consoleOverrideNote: 'Nota: activar el tema personalizado desactiva el tema de consola PS5 / Xbox.',
     summaryCustomPrefix: 'Personalizado',
+    secondaryColorLabel: 'Color secundario',
+    previewingDraftNote: 'Vista previa sin guardar',
+    applyThemeBtn: 'Aplicar tema',
+    discardPreviewBtn: 'Descartar vista previa',
+    restoreOsColorsBtn: 'Restaurar colores del SO',
+    contrastLabel: 'Contraste WCAG',
+    contrastPassBadge: 'Accesible AA',
+    contrastWarnBadge: 'Contraste bajo',
+    contrastHint: 'El contraste del texto en botones se ajusta automáticamente.',
   },
   downloads: {
     pageTitle: 'Gestor de descargas',
@@ -4960,6 +5274,20 @@ const ES: LauncherTranslations = {
     etaCalculating: 'Calculando...',
     torrentConnected: 'qBittorrent conectado',
     torrentDisconnected: 'qBittorrent desconectado',
+    torrentChecking: 'Comprobando qBittorrent...',
+    torrentStarting: 'Iniciando qBittorrent en segundo plano...',
+    torrentConnecting: 'Conectando a la WebUI...',
+    torrentAuthRequired: 'Autenticación requerida',
+    torrentNotInstalled: 'qBittorrent no instalado',
+    torrentWebUiDisabled: 'WebUI desactivada',
+    torrentFailed: 'Error de conexión',
+    torrentReconnectBtn: 'Reconectar',
+    torrentRetryingBtn: 'Conectando...',
+    torrentStartBackgroundBtn: 'Iniciar en segundo plano',
+    torrentStartingBackgroundBtn: 'Iniciando...',
+    torrentQuitQbitBtn: 'Cerrar qBittorrent',
+    torrentSwitchPortBtn: 'Cambiar al puerto',
+    torrentFixAuthBtn: 'Actualizar credenciales',
     torrentWebPreviewStatus: 'Vista web — La sincronización con qBittorrent requiere SecretArea.exe',
     configureTorrentBtn: 'Configurar qBittorrent',
     speedGraphTitle: 'Gráfico de velocidad',
@@ -4989,6 +5317,29 @@ const ES: LauncherTranslations = {
     detailManageBtn: 'Abrir gestor de descargas',
     detailOpenExternal: 'Abrir en navegador externo',
     detailStartInApp: 'Descargar en SecretArea',
+    removeModalTitle: 'Eliminar descarga',
+    removeModalBody: 'Elige si deseas quitar esta entrada solo de la lista o eliminar permanentemente los archivos del disco.',
+    removeModalKeepBtn: 'Quitar solo de la lista',
+    removeModalDeleteBtn: 'Eliminar archivo(s) del disco',
+    removeModalTorrentNote: 'También eliminará el torrent de qBittorrent.',
+    removeModalFileWarning: 'Los archivos eliminados del disco no se pueden recuperar.',
+    removeModalCancelBtn: 'Cancelar',
+    actionDeleteFile: 'Eliminar archivo',
+    actionRetryNow: 'Reintentar ahora',
+    actionCancelRetry: 'Detener reintento',
+    retryingInLabel: 'Reintento automático',
+    lowDiskBannerTitle: 'Espacio en disco bajo',
+    lowDiskBannerBody: 'El espacio libre en tu carpeta de descargas es bajo. Libera espacio o elige otra unidad antes de descargas grandes.',
+    insufficientSpaceLabel: 'Espacio en disco insuficiente',
+    maxConcurrentLabel: 'Límite simultáneo',
+    concurrentLimitTitle: 'Descargas simultáneas máximas',
+    concurrentLimitDesc: 'Número máximo de descargas directas o de MEGA activas antes de pasar a la cola.',
+    actionPauseAll: 'Pausar todo',
+    actionResumeAll: 'Reanudar todo',
+    actionRetryFailed: 'Reintentar fallidas',
+    actionMoveToFront: 'Priorizar siguiente',
+    completedToast: 'Descarga completada',
+    retryingToast: 'Descarga interrumpida — reintentando automáticamente',
   },
   store: {
     featuredSpotlight: 'Destacado',
@@ -5434,6 +5785,7 @@ const ES: LauncherTranslations = {
     lastCheckedLabel: 'Última comprobación',
     errorFallback: 'No se pudo comprobar si hay actualizaciones ahora.',
     preparingDownload: 'Preparando descarga...',
+    macManualUpdateNote: 'Las actualizaciones automáticas en macOS requieren firma Apple Developer ID. Descarga el último .dmg desde GitHub Releases y reemplaza SecretArea.app en Aplicaciones.',
   },
   hardware: {
     pageTitle: 'Monitor de hardware',
@@ -5531,6 +5883,14 @@ const ES: LauncherTranslations = {
     gamingPresentMonMissingTitle: 'PresentMon ETW no instalado — FPS en N/D',
     gamingPresentMonMissingDesc: 'SecretArea nunca simula FPS ni inyecta overlays. Coloca PresentMon.exe en resources/bin/PresentMon.exe o %LOCALAPPDATA%\\Intel\\PresentMon para leer FPS reales, 1% Low y Frame Time.',
     gamingPresentMonReady: 'PresentMon ETW listo',
+    gamingPresentMonUnsupportedTitle: 'La captura FPS de Windows ETW no está disponible en este SO',
+    gamingPresentMonUnsupportedDesc: 'PresentMon requiere Windows ETW. El monitoreo de CPU, GPU, RAM, almacenamiento, red y ping sigue funcionando normalmente.',
+    windowsOnlyTag: 'Solo Windows',
+    metricCoverageTitle: 'Disponibilidad de sensores del SO',
+    availabilityPermissionRequired: 'Requiere permisos',
+    availabilityUnsupported: 'No compatible en este SO',
+    availabilityTempUnavailable: 'Temporalmente no disponible',
+    availabilityDetectionFailed: 'Detección no disponible',
     gamingFpsCurrent: 'FPS actuales',
     gamingFpsAvg: 'FPS promedio',
     gamingFps1Low: 'FPS 1% Low',
@@ -5847,7 +6207,7 @@ const ES: LauncherTranslations = {
     ossThirdPartyTitle: 'Cumplimiento de licencia Open-Source de terceros (MPL-2.0)',
     ossThirdPartyDesc: 'LibreHardwareMonitorLib se distribuye bajo la licencia Mozilla Public License 2.0 (MPL-2.0). Los avisos oficiales se conservan junto a la librería local y en THIRD_PARTY_LICENSES.md.',
     ossWebPreviewNote: 'Descargas deshabilitadas en Vista Web: abre SecretArea Desktop en Windows 10/11 para descargar, verificar SHA-256 y usar LibreHardwareMonitorLib.',
-    ossPlatformUnsupportedNote: 'La integración directa de LibreHardwareMonitorLib (.NET DLL) está destinada a Windows 10/11. En Linux, SecretArea utiliza sysfs hwmon/DRM de forma nativa.',
+    ossPlatformUnsupportedNote: 'La integración directa de LibreHardwareMonitorLib (.NET DLL) está destinada a Windows 10/11. En macOS, SecretArea utiliza sysctl, ioreg y system_profiler; en Linux, sysfs hwmon/DRM de forma nativa.',
   },
   updateHistory: {
     title: 'Historial de actualizaciones',
@@ -6315,7 +6675,7 @@ const AR: LauncherTranslations = {
     startingSectionTitle: 'البدء والإغلاق',
     startWithComputerTitle: 'التشغيل مع جهاز الكمبيوتر',
     startWithComputerDesc: 'يفتح SecretArea في شريط المهام (Tray) عند تسجيل الدخول إلى هذا الكمبيوتر.',
-    desktopSupportedBadge: 'تشغيل تلقائي في Tray',
+    desktopSupportedBadge: 'مزامنة شريط النظام',
     webNotice: 'يتفعّل التشغيل التلقائي في شريط النظام تلقائياً داخل تطبيق سطح المكتب SecretArea.exe.',
     trayActiveHint: 'عند تفعيل هذا الخيار، يؤدي إغلاق النافذة إلى تصغير SecretArea إلى شريط النظام.',
     canRunItTitle: 'فحص التوافق مع الجهاز (Can Run It)',
@@ -6388,6 +6748,24 @@ const AR: LauncherTranslations = {
     modeWebPreviewBadge: 'معاينة الويب',
     torrentSavedToast: 'تم حفظ إعدادات qBittorrent',
     torrentManageSetupBtn: 'تثبيت / تحديث qBittorrent تلقائياً',
+    torrentLifecycleSectionTitle: 'إعدادات التشغيل في الخلفية ودورة الحياة',
+    torrentLifecycleNoOsAutostartNote: 'ملاحظة: التشغيل التلقائي لـ qBittorrent يتم فقط عند تشغيل SecretArea أو بدء ملف تورنت — لا يتم تفعيل بدء التشغيل مع نظام الويندوز/النظام أبداً دون موافقتك.',
+    torrentLifecycleSavedToast: 'تم حفظ إعدادات تشغيل qBittorrent',
+    torrentAutoStartTitle: 'تشغيل qBittorrent تلقائياً عند فتح SecretArea',
+    torrentAutoStartDesc: 'يشغّل qBittorrent تلقائياً إذا كان مثبّتاً عند تشغيل SecretArea أو إضافة تورنت، مع إعادة استخدام أي عملية قيد التشغيل بالفعل.',
+    torrentKeepRunningTitle: 'إبقاء qBittorrent قيد التشغيل بعد إغلاق SecretArea',
+    torrentKeepRunningDesc: 'يتيح استمرار التنزيلات النشطة بأمان في الخلفية عند إغلاق نافذة SecretArea.',
+    torrentStartMinimizedTitle: 'تشغيل qBittorrent مصغّراً / في الخلفية',
+    torrentStartMinimizedDesc: 'يبدأ qBittorrent بصمت في الخلفية أو شريط النظام دون فتح نافذته الكاملة.',
+    torrentAutoReconnectTitle: 'تفعيل إعادة الاتصال التلقائي بواجهة WebUI',
+    torrentAutoReconnectDesc: 'ينتظر جاهزية WebUI بتأخير تصاعدي محدود ويعيد الاتصال المحلي تلقائياً عند الانقطاع.',
+    torrentStatusChecking: 'جارٍ التحقق...',
+    torrentStatusStarting: 'جارٍ التشغيل...',
+    torrentStatusConnecting: 'جارٍ الاتصال...',
+    torrentStatusAuthRequired: 'مطلوب مصادقة',
+    torrentStatusNotInstalled: 'غير مثبّت',
+    torrentStatusWebUiDisabled: 'WebUI معطّلة',
+    torrentStatusFailed: 'فشل الاتصال',
     replaySetupBtn: 'إعداد الترحيب',
     closeBehaviorTitle: 'سلوك إغلاق التطبيق',
     closeBehaviorDesc: 'اختر ما إذا كان إغلاق النافذة يصغّر SecretArea إلى شريط النظام (Tray) أو يغلق التطبيق بالكامل.',
@@ -6399,6 +6777,23 @@ const AR: LauncherTranslations = {
     exitAppConfirmBtn: 'تأكيد الإغلاق الكامل',
     exitAppCancelBtn: 'إلغاء',
     exitAppWebHint: 'الإغلاق الكامل متاح فقط داخل تطبيق سطح المكتب SecretArea.exe.',
+    osThemeProfileTitle: 'تصميم نظام التشغيل',
+    osThemeProfileDesc: 'يتكيّف تلقائياً مع نظام التشغيل الحالي أو يتيح معاينة نمط Windows أو Linux أو macOS يدوياً.',
+    osThemeAutoLabel: 'تلقائي (مُكتشف)',
+    osThemeWindowsLabel: 'Windows',
+    osThemeLinuxLabel: 'Linux',
+    osThemeMacosLabel: 'macOS',
+    appearanceModeTitle: 'وضع المظهر',
+    appearanceSystemLabel: 'متابعة النظام',
+    appearanceDarkLabel: 'داكن',
+    appearanceLightLabel: 'فاتح',
+    animationModeTitle: 'الحركة والتأثيرات',
+    animationModeDesc: 'تحكّم في مستوى الحركة والانتقالات البصرية عبر الواجهة.',
+    animationFullLabel: 'كامل',
+    animationSubtleLabel: 'هادئ',
+    animationReducedLabel: 'مُخفّض',
+    restoreThemeDefaultsBtn: 'استعادة إعدادات المظهر الافتراضية',
+    themeRestoredToast: 'تمت استعادة إعدادات مظهر النظام الافتراضية',
   },
   performance: {
     sectionTitle: 'وضع الأداء واستهلاك الموارد',
@@ -6473,6 +6868,15 @@ const AR: LauncherTranslations = {
     resetBtn: 'إعادة ضبط المظهر المخصص',
     consoleOverrideNote: 'ملاحظة: تفعيل المظهر المخصص يلغي مؤقتاً مظهر كونسول PS5 / Xbox.',
     summaryCustomPrefix: 'مخصص',
+    secondaryColorLabel: 'اللون الثانوي',
+    previewingDraftNote: 'معاينة تغييرات غير محفوظة',
+    applyThemeBtn: 'تطبيق المظهر',
+    discardPreviewBtn: 'تجاهل المعاينة',
+    restoreOsColorsBtn: 'ألوان النظام الافتراضية',
+    contrastLabel: 'تباين WCAG',
+    contrastPassBadge: 'متوافق AA',
+    contrastWarnBadge: 'تباين منخفض',
+    contrastHint: 'يتم ضبط لون نص الأزرار تلقائياً لضمان وضوح القراءة.',
   },
   downloads: {
     pageTitle: 'مدير التنزيلات',
@@ -6522,6 +6926,20 @@ const AR: LauncherTranslations = {
     etaCalculating: 'جارٍ الحساب...',
     torrentConnected: 'qBittorrent متصل',
     torrentDisconnected: 'qBittorrent غير متصل',
+    torrentChecking: 'جارٍ التحقق من qBittorrent...',
+    torrentStarting: 'جارٍ تشغيل qBittorrent في الخلفية...',
+    torrentConnecting: 'جارٍ الاتصال بواجهة WebUI...',
+    torrentAuthRequired: 'مطلوب مصادقة',
+    torrentNotInstalled: 'qBittorrent غير مثبّت',
+    torrentWebUiDisabled: 'واجهة WebUI معطّلة',
+    torrentFailed: 'فشل الاتصال',
+    torrentReconnectBtn: 'إعادة الاتصال',
+    torrentRetryingBtn: 'جارٍ الاتصال...',
+    torrentStartBackgroundBtn: 'تشغيل في الخلفية',
+    torrentStartingBackgroundBtn: 'جارٍ التشغيل...',
+    torrentQuitQbitBtn: 'إنهاء qBittorrent',
+    torrentSwitchPortBtn: 'التبديل إلى المنفذ',
+    torrentFixAuthBtn: 'تحديث بيانات الدخول',
     torrentWebPreviewStatus: 'معاينة الويب — المزامنة المباشرة لـ qBittorrent تعمل في SecretArea.exe',
     configureTorrentBtn: 'إعداد qBittorrent',
     speedGraphTitle: 'مخطط سرعة التحميل والرفع',
@@ -6551,6 +6969,29 @@ const AR: LauncherTranslations = {
     detailManageBtn: 'فتح مدير التنزيلات',
     detailOpenExternal: 'فتح في متصفح خارجي',
     detailStartInApp: 'التحميل داخل SecretArea',
+    removeModalTitle: 'إزالة التنزيل',
+    removeModalBody: 'اختر ما إذا كنت تريد إزالة هذا العنصر من القائمة فقط أو حذف الملفات نهائياً من القرص.',
+    removeModalKeepBtn: 'إزالة من القائمة فقط',
+    removeModalDeleteBtn: 'حذف الملف من القرص نهائياً',
+    removeModalTorrentNote: 'سيؤدي هذا أيضاً إلى إزالة التورنت من qBittorrent.',
+    removeModalFileWarning: 'لا يمكن استعادة الملفات المحذوفة من القرص.',
+    removeModalCancelBtn: 'إلغاء',
+    actionDeleteFile: 'حذف الملف',
+    actionRetryNow: 'إعادة المحاولة الآن',
+    actionCancelRetry: 'إيقاف الإعادة التلقائية',
+    retryingInLabel: 'إعادة تلقائية',
+    lowDiskBannerTitle: 'مساحة القرص منخفضة',
+    lowDiskBannerBody: 'المساحة الحرة في مجلد التنزيلات منخفضة. حرّر بعض المساحة أو اختر قرصاً آخر قبل التنزيلات الكبيرة.',
+    insufficientSpaceLabel: 'مساحة القرص غير كافية',
+    maxConcurrentLabel: 'الحد المتزامن',
+    concurrentLimitTitle: 'الحد الأقصى للتنزيلات المتزامنة',
+    concurrentLimitDesc: 'العدد الأقصى للتنزيلات المباشرة أو عبر MEGA النشطة معاً قبل وضع البقية في قائمة الانتظار.',
+    actionPauseAll: 'إيقاف الكل مؤقتاً',
+    actionResumeAll: 'استئناف الكل',
+    actionRetryFailed: 'إعادة الفاشلة',
+    actionMoveToFront: 'بدء التالي',
+    completedToast: 'اكتمل التنزيل',
+    retryingToast: 'انقطع التنزيل — جارٍ إعادة المحاولة تلقائياً',
   },
   store: {
     featuredSpotlight: 'اختيار مميز',
@@ -6996,6 +7437,7 @@ const AR: LauncherTranslations = {
     lastCheckedLabel: 'آخر فحص',
     errorFallback: 'تعذر التحقق من التحديثات حالياً.',
     preparingDownload: 'جارٍ تجهيز التنزيل...',
+    macManualUpdateNote: 'التحديث التلقائي المباشر على macOS يتطلب توقيع Apple Developer ID. اضغط تنزيل لفتح صفحة GitHub Releases وتحميل أحدث ملف .dmg يدوياً.',
   },
   hardware: {
     pageTitle: 'مراقب العتاد',
@@ -7093,6 +7535,14 @@ const AR: LauncherTranslations = {
     gamingPresentMonMissingTitle: 'أداة PresentMon ETW غير مثبتة — قراءات FPS غير متاحة',
     gamingPresentMonMissingDesc: 'لا يقوم SecretArea بتزييف الإطارات أو حقن الألعاب أبداً. ضع PresentMon.exe في resources/bin/PresentMon.exe أو %LOCALAPPDATA%\\Intel\\PresentMon لالتقاط FPS الحقيقي و 1% Low و Frame Time.',
     gamingPresentMonReady: 'PresentMon ETW جاهز',
+    gamingPresentMonUnsupportedTitle: 'التقاط إطارات PresentMon ETW مخصص لويندوز فقط',
+    gamingPresentMonUnsupportedDesc: 'يتطلب تتبع PresentMon نظام Windows ETW. تستمر قراءات المعالج والرسوميات والذاكرة والتخزين والشبكة وزمن الاستجابة بشكل طبيعي على هذا النظام.',
+    windowsOnlyTag: 'لويندوز فقط',
+    metricCoverageTitle: 'حالة توفر حساسات النظام',
+    availabilityPermissionRequired: 'يتطلب صلاحيات',
+    availabilityUnsupported: 'غير مدعوم على النظام',
+    availabilityTempUnavailable: 'غير متوفر مؤقتاً',
+    availabilityDetectionFailed: 'تعذر الكشف',
     gamingFpsCurrent: 'FPS الحالي',
     gamingFpsAvg: 'متوسط FPS',
     gamingFps1Low: '1% Low FPS',
@@ -7409,7 +7859,7 @@ const AR: LauncherTranslations = {
     ossThirdPartyTitle: 'إشعار تراخيص البرمجيات مفتوحة المصدر (MPL-2.0)',
     ossThirdPartyDesc: 'مكتبة LibreHardwareMonitorLib مرخصة بموجب رخصة Mozilla Public License 2.0 (MPL-2.0) من مساهمي LibreHardwareMonitor. يتم حفظ إشعارات الرخصة الرسمية محلياً وفي ملف THIRD_PARTY_LICENSES.md.',
     ossWebPreviewNote: 'التنزيل معطّل في معاينة الويب: افتح تطبيق SecretArea Desktop على Windows 10/11 لتنزيل المكتبة والتحقق من بصمتها وتشغيلها.',
-    ossPlatformUnsupportedNote: 'التكامل المباشر مع LibreHardwareMonitorLib (.NET DLL) مخصص لنظام Windows 10/11. على نظام Linux يستخدم التطبيق واجهة sysfs hwmon/DRM تلقائياً.',
+    ossPlatformUnsupportedNote: 'التكامل المباشر مع LibreHardwareMonitorLib (.NET DLL) مخصص لنظام Windows 10/11. على نظام macOS يقرأ التطبيق sysctl وioreg وsystem_profiler، وعلى Linux يستخدم واجهة sysfs hwmon/DRM تلقائياً.',
   },
   updateHistory: {
     title: 'سجل التحديثات',

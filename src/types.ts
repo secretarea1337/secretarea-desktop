@@ -206,6 +206,52 @@ export type DownloadStatus =
   | 'failed'
   | 'cancelled';
 
+export interface MegaFolderFileEntry {
+  relativePath: string;
+  size: number;
+  downloadedBytes: number;
+  status: 'pending' | 'downloading' | 'completed' | 'failed';
+  error?: string | null;
+}
+
+export type TorrentFilePriority = 0 | 1 | 6 | 7;
+
+export interface TorrentContentFile {
+  index: number;
+  name: string;
+  size: number;
+  progress: number;
+  priority: TorrentFilePriority;
+  isSeed?: boolean;
+  availability?: number;
+}
+
+export interface DownloadNotificationPreferences {
+  enabled: boolean;
+  notifyOnCompleted: boolean;
+  notifyOnFailed: boolean;
+  notifyOnAttention: boolean;
+  silent: boolean;
+}
+
+export interface DownloadSpeedHistorySample {
+  timestamp: number;
+  downloadBytesPerSec: number;
+  uploadBytesPerSec: number;
+  activeCount?: number;
+  completedCount?: number;
+}
+
+export interface DownloadStatisticsSummary {
+  activeCount: number;
+  completedCount: number;
+  totalActiveBytes: number;
+  totalActiveDownloadedBytes: number;
+  totalCompletedBytes: number;
+  peakDownloadBytesPerSec: number;
+  peakUploadBytesPerSec: number;
+}
+
 export interface DownloadTask {
   id: string;
   title: string;
@@ -226,6 +272,15 @@ export interface DownloadTask {
   etaSeconds: number | null;
   savePath: string;
   canPauseResume: boolean;
+  speedLimitKbps?: number | null;
+  speedLimitSupported?: boolean;
+  speedLimitUnsupportedReason?: string | null;
+  isFolder?: boolean;
+  folderTotalFiles?: number;
+  folderCompletedFiles?: number;
+  folderCurrentFile?: string | null;
+  folderCurrentFileProgress?: number;
+  folderFiles?: MegaFolderFileEntry[];
   torrentHash?: string;
   torrentPeers?: number;
   torrentPeersTotal?: number;
@@ -233,6 +288,12 @@ export interface DownloadTask {
   torrentSeedsTotal?: number;
   torrentRatio?: number;
   torrentStateRaw?: string;
+  retryCount?: number;
+  maxRetries?: number;
+  willAutoRetry?: boolean;
+  nextRetryAt?: number | null;
+  lastErrorCode?: string | null;
+  queuedAt?: number;
   error?: string | null;
   createdAt: number;
   updatedAt: number;
@@ -272,15 +333,67 @@ export interface TorrentConnectionTestResult {
   hint?: string;
 }
 
+export type QbitConnectionState =
+  | 'idle'
+  | 'checking'
+  | 'starting'
+  | 'connecting'
+  | 'connected'
+  | 'auth_required'
+  | 'not_installed'
+  | 'webui_disabled'
+  | 'failed';
+
+export interface QbitConnectionDetail {
+  reasonCode: string;
+  hint?: string | null;
+  processRunning: boolean;
+  processName?: string | null;
+  managedByApp?: boolean;
+  webUiEnabledInConfig?: boolean | null;
+  detectedConfigPort?: number | null;
+  detectedOpenPorts?: number[];
+  httpsEnabledInConfig?: boolean;
+  attempt?: number;
+  maxAttempts?: number;
+  lastConnectedAt?: number | null;
+}
+
+export interface QbitLifecyclePreferences {
+  autoStartQbit: boolean;
+  keepQbitRunningOnClose: boolean;
+  launchQbitMinimized: boolean;
+  autoReconnect: boolean;
+}
+
+export interface DownloadDiskSpaceInfo {
+  path: string;
+  freeBytes: number;
+  totalBytes: number;
+  freeGB: number;
+  totalGB: number;
+  lowSpace: boolean;
+  checkedAt: number;
+}
+
 export interface DownloadManagerSnapshot {
   tasks: DownloadTask[];
   downloadFolder: string;
   maxConcurrent: number;
+  globalSpeedLimitKbps: number;
+  notificationPrefs: DownloadNotificationPreferences;
+  statistics: DownloadStatisticsSummary;
+  latestSpeedSample?: DownloadSpeedHistorySample | null;
+  speedHistory?: DownloadSpeedHistorySample[];
+  diskSpace?: DownloadDiskSpaceInfo | null;
   torrentConfig: TorrentIntegrationConfig;
   torrentConnected: boolean;
   torrentVersion?: string | null;
   torrentWebApiVersion?: string | null;
   torrentError?: string | null;
+  torrentConnectionState?: QbitConnectionState;
+  torrentConnectionDetail?: QbitConnectionDetail;
+  qbitLifecyclePrefs?: QbitLifecyclePreferences;
 }
 
 export type QbitSetupStage =
@@ -604,6 +717,19 @@ export interface LiveExtraTempItem {
   source: string;
 }
 
+export type MetricAvailabilityState =
+  | 'available'
+  | 'unsupported'
+  | 'permission_required'
+  | 'temporarily_unavailable'
+  | 'detection_failed';
+
+export interface MetricAvailabilityItem {
+  state: MetricAvailabilityState;
+  reason: string;
+  source: string | null;
+}
+
 export interface HardwareMonitorSnapshot {
   timestamp: number;
   platform: string;
@@ -639,6 +765,7 @@ export interface HardwareMonitorSnapshot {
     display: DisplayCapabilitiesProfile | null;
     laptop: LaptopCapabilitiesProfile | null;
   } | null;
+  metricAvailability?: Record<string, MetricAvailabilityItem> | null;
 }
 
 export interface GamingProcessCandidate {

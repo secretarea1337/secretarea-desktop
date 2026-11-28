@@ -618,7 +618,7 @@ export function GameDealsView({
     ? 'text-[#6ee755]'
     : isPs5
     ? 'text-[#7cc4ff]'
-    : 'text-[#0284c7] dark:text-[#38bdf8] sa-custom-accent-text';
+    : 'text-[var(--sa-accent)]';
 
   const panelSurfaceClass = isXbox
     ? 'bg-[#081a0b]/85 border-[#52e042]/24'
@@ -634,15 +634,7 @@ export function GameDealsView({
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 sm:gap-4">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                    isXbox
-                      ? 'bg-[#107C10]/25 text-[#6ee755]'
-                      : isPs5
-                      ? 'bg-[#0070d1]/25 text-[#7cc4ff]'
-                      : 'bg-sky-500/12 text-[#0284c7] dark:text-[#38bdf8] sa-custom-accent-text'
-                  }`}
-                >
+                <span className="sa-icon-badge w-9 h-9 flex items-center justify-center shrink-0">
                   <Percent weight="bold" className="w-5 h-5" />
                 </span>
                 <h1 className="font-display text-lg sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white [text-wrap:balance] leading-tight">
@@ -679,13 +671,7 @@ export function GameDealsView({
                 type="button"
                 disabled={isRefreshingManual}
                 onClick={() => void handleManualRefresh()}
-                className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl text-[12.5px] font-semibold text-white border transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 active:scale-[0.98] ${
-                  isXbox
-                    ? 'bg-gradient-to-b from-[#169616] to-[#107C10] hover:from-[#1aad1a] hover:to-[#138c13] border-[#6ee755]/35 shadow-sm shadow-[#107C10]/25'
-                    : isPs5
-                    ? 'bg-gradient-to-b from-[#1486e8] to-[#0070d1] hover:from-[#2696f5] hover:to-[#0d7ee0] border-[#7cc4ff]/35 shadow-sm shadow-[#0070d1]/30'
-                    : 'bg-gradient-to-b from-[#0ea5e9] to-[#0284c7] hover:from-[#38bdf8] hover:to-[#0ea5e9] border-sky-300/30 shadow-sm shadow-sky-500/20'
-                }`}
+                className="sa-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-9 px-4 text-[12.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55"
               >
                 <ArrowsClockwise
                   weight="bold"
@@ -711,13 +697,9 @@ export function GameDealsView({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-[12.5px] font-semibold border transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] ${
+                    className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-[var(--sa-btn-radius)] text-[12.5px] font-semibold border transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] ${
                       active
-                        ? isXbox
-                          ? 'bg-[#107C10]/25 text-[#7cf25c] border-[#52e042]/45 shadow-xs'
-                          : isPs5
-                          ? 'bg-[#0070d1]/30 text-white border-[#7cc4ff]/45 shadow-xs'
-                          : 'bg-sky-500/12 dark:bg-[#1a9fff]/15 text-[#0284c7] dark:text-[#5cc8ff] border-sky-500/35 dark:border-[#38bdf8]/40 shadow-xs'
+                        ? 'bg-[var(--sa-accent-soft)] text-[var(--sa-accent)] border-[var(--sa-accent-ring)] shadow-xs'
                         : isXbox
                         ? 'border-transparent text-[#9ec49b] hover:text-white hover:bg-[#14351b]/65'
                         : isPs5
@@ -735,9 +717,7 @@ export function GameDealsView({
                         dir="ltr"
                         className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-mono-tabular font-bold leading-none ${
                           active
-                            ? isXbox
-                              ? 'bg-[#52e042]/25 text-[#9eff8a]'
-                              : 'bg-sky-500/20 text-[#0284c7] dark:text-[#7dd3fc]'
+                            ? 'bg-[var(--sa-accent)] text-[var(--sa-accent-fg)]'
                             : 'bg-slate-200 dark:bg-white/[0.1] text-slate-700 dark:text-[#cbd6e4]'
                         }`}
                       >
@@ -768,7 +748,7 @@ export function GameDealsView({
               <button
                 type="button"
                 onClick={() => setActiveTab('live-players')}
-                className={`sa-ps5-subpanel text-start rounded-2xl border p-4 transition-colors cursor-pointer ${panelSurfaceClass}`}
+                className={`sa-ps5-subpanel sa-game-card text-start rounded-[var(--sa-card-radius)] border p-4 transition-all cursor-pointer ${panelSurfaceClass}`}
               >
                 <div className="text-[11.5px] text-slate-500 dark:text-[#8b9bb4] truncate">
                   {td.kpiTopPlayers}
@@ -781,7 +761,7 @@ export function GameDealsView({
               <button
                 type="button"
                 onClick={() => setActiveTab('all-deals')}
-                className={`sa-ps5-subpanel text-start rounded-2xl border p-4 transition-colors cursor-pointer ${panelSurfaceClass}`}
+                className={`sa-ps5-subpanel sa-game-card text-start rounded-[var(--sa-card-radius)] border p-4 transition-all cursor-pointer ${panelSurfaceClass}`}
               >
                 <div className="text-[11.5px] text-slate-500 dark:text-[#8b9bb4] truncate">
                   {td.kpiActiveDeals}
@@ -800,7 +780,7 @@ export function GameDealsView({
               <button
                 type="button"
                 onClick={() => setActiveTab('free-games')}
-                className={`sa-ps5-subpanel text-start rounded-2xl border p-4 transition-colors cursor-pointer ${panelSurfaceClass}`}
+                className={`sa-ps5-subpanel sa-game-card text-start rounded-[var(--sa-card-radius)] border p-4 transition-all cursor-pointer ${panelSurfaceClass}`}
               >
                 <div className="text-[11.5px] text-slate-500 dark:text-[#8b9bb4] truncate">
                   {td.kpiFreeNow}
@@ -813,7 +793,7 @@ export function GameDealsView({
               <button
                 type="button"
                 onClick={() => setActiveTab('alerts')}
-                className={`sa-ps5-subpanel text-start rounded-2xl border p-4 transition-colors cursor-pointer ${panelSurfaceClass}`}
+                className={`sa-ps5-subpanel sa-game-card text-start rounded-[var(--sa-card-radius)] border p-4 transition-all cursor-pointer ${panelSurfaceClass}`}
               >
                 <div className="text-[11.5px] text-slate-500 dark:text-[#8b9bb4] truncate">
                   {td.kpiFollowedAlerts}
@@ -830,7 +810,7 @@ export function GameDealsView({
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
-                      <Fire weight="duotone" className="w-5 h-5 text-amber-500 shrink-0" />
+                      <Fire className="w-5 h-5 text-amber-500 shrink-0" />
                       <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                         {td.whatsHotTodayTitle}
                       </h2>
@@ -862,13 +842,9 @@ export function GameDealsView({
                         type="button"
                         aria-pressed={hotMode === m.id}
                         onClick={() => setHotMode(m.id)}
-                        className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-all duration-150 whitespace-nowrap active:scale-[0.98] ${
+                        className={`px-3 py-1.5 rounded-[var(--sa-btn-radius)] text-[12px] font-semibold cursor-pointer transition-all duration-150 whitespace-nowrap active:scale-[0.98] ${
                           hotMode === m.id
-                            ? isXbox
-                              ? 'bg-[#107C10] text-white shadow-xs'
-                              : isPs5
-                              ? 'bg-[#0070d1] text-white shadow-xs'
-                              : 'bg-white dark:bg-[#1b2533] text-slate-900 dark:text-white shadow-xs ring-1 ring-slate-200/80 dark:ring-white/[0.1]'
+                            ? 'bg-[var(--sa-accent)] text-[var(--sa-accent-fg)] shadow-xs'
                             : 'text-slate-600 dark:text-[#8fa3bd] hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/[0.05]'
                         }`}
                       >
@@ -928,7 +904,7 @@ export function GameDealsView({
                               liveEntry: entry,
                             })
                           }
-                          className="text-start rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#10161e] hover:border-sky-500/50 overflow-hidden transition-all cursor-pointer flex flex-col"
+                          className="sa-game-card group text-start rounded-[var(--sa-card-radius)] border border-slate-200 dark:border-white/[0.08] bg-slate-50/75 dark:bg-[#10161e] overflow-hidden transition-all cursor-pointer flex flex-col"
                         >
                           <div className="relative aspect-[16/9] bg-slate-200 dark:bg-[#0e141b]">
                             {entry.headerImage && (
@@ -991,11 +967,7 @@ export function GameDealsView({
                 <button
                   type="button"
                   onClick={() => void fetchOverviewData(true)}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-white text-[13px] font-semibold cursor-pointer ${
-                    isXbox
-                      ? 'bg-[#107C10] hover:bg-[#159315]'
-                      : 'bg-[#0284c7] hover:bg-[#0369a1] dark:bg-[#1a9fff] dark:hover:bg-[#38adff]'
-                  }`}
+                  className="sa-btn-primary inline-flex items-center gap-2 px-4 py-2 text-[13px] font-semibold cursor-pointer"
                 >
                   <ArrowsClockwise className="w-4 h-4" />
                   <span>{td.retryBtn}</span>
@@ -1006,13 +978,15 @@ export function GameDealsView({
                 {/* Featured Deals */}
                 {overview.featuredDeals.length > 0 && (
                   <section className="space-y-3.5">
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="sa-section-header flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <Sparkle weight="duotone" className={`w-5 h-5 shrink-0 ${accentTextClass}`} />
+                        <span className="sa-icon-badge w-7 h-7 flex items-center justify-center shrink-0">
+                          <Sparkle className="w-4 h-4" />
+                        </span>
                         <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                           {td.featuredDealsTitle}
                         </h2>
-                        <div className="h-px flex-1 bg-slate-200 dark:bg-white/[0.08]" />
+                        <div className="sa-section-line flex-1" />
                       </div>
                       <button
                         type="button"
@@ -1020,7 +994,7 @@ export function GameDealsView({
                           setSortBy('deal-rating');
                           setActiveTab('all-deals');
                         }}
-                        className={`text-[12.5px] font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer ${accentTextClass}`}
+                        className="sa-link text-[12.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         {td.viewAllBtn}
                       </button>
@@ -1061,21 +1035,22 @@ export function GameDealsView({
                 {/* Free Games Spotlight */}
                 {overview.freeSpotlights.length > 0 && (
                   <section className="space-y-3.5">
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="sa-section-header flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <Gift
-                          weight="duotone"
-                          className="w-5 h-5 text-emerald-600 dark:text-[#4ade80] shrink-0"
-                        />
+                        <span className="sa-icon-badge w-7 h-7 flex items-center justify-center shrink-0">
+                          <Gift
+                            className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]"
+                          />
+                        </span>
                         <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                           {td.freeGamesSpotlightTitle}
                         </h2>
-                        <div className="h-px flex-1 bg-slate-200 dark:bg-white/[0.08]" />
+                        <div className="sa-section-line flex-1" />
                       </div>
                       <button
                         type="button"
                         onClick={() => setActiveTab('free-games')}
-                        className="text-[12.5px] font-semibold text-emerald-600 dark:text-[#4ade80] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                        className="sa-link text-[12.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         {td.viewAllBtn}
                       </button>
@@ -1099,16 +1074,18 @@ export function GameDealsView({
                 {/* Best Discounts */}
                 {overview.bestDiscounts.length > 0 && (
                   <section className="space-y-3.5">
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="sa-section-header flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <Percent
-                          weight="bold"
-                          className="w-5 h-5 text-emerald-600 dark:text-[#4ade80] shrink-0"
-                        />
+                        <span className="sa-icon-badge w-7 h-7 flex items-center justify-center shrink-0">
+                          <Percent
+                            weight="bold"
+                            className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]"
+                          />
+                        </span>
                         <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                           {td.bestDiscountsTitle}
                         </h2>
-                        <div className="h-px flex-1 bg-slate-200 dark:bg-white/[0.08]" />
+                        <div className="sa-section-line flex-1" />
                       </div>
                       <button
                         type="button"
@@ -1116,7 +1093,7 @@ export function GameDealsView({
                           setSortBy('savings');
                           setActiveTab('all-deals');
                         }}
-                        className={`text-[12.5px] font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer ${accentTextClass}`}
+                        className="sa-link text-[12.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         {td.viewAllBtn}
                       </button>
@@ -1158,13 +1135,15 @@ export function GameDealsView({
                 {/* Trending Deals */}
                 {overview.trendingDeals.length > 0 && (
                   <section className="space-y-3.5">
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="sa-section-header flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <Flame weight="duotone" className="w-5 h-5 text-amber-500 shrink-0" />
+                        <span className="sa-icon-badge w-7 h-7 flex items-center justify-center shrink-0">
+                          <Flame className="w-4 h-4 text-amber-500" />
+                        </span>
                         <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                           {td.trendingDealsTitle}
                         </h2>
-                        <div className="h-px flex-1 bg-slate-200 dark:bg-white/[0.08]" />
+                        <div className="sa-section-line flex-1" />
                       </div>
                     </div>
 
@@ -1210,14 +1189,14 @@ export function GameDealsView({
           <div className="space-y-5">
             <div className={`sa-ps5-panel rounded-2xl border p-3.5 sm:p-4 space-y-3 ${panelSurfaceClass}`}>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5">
-                <div className="sm:col-span-2 lg:col-span-1 xl:col-span-2 relative flex items-center min-w-0">
+                <div className="sa-search-bar sm:col-span-2 lg:col-span-1 xl:col-span-2 relative flex items-center min-w-0">
                   <MagnifyingGlass className="w-4 h-4 text-slate-400 absolute start-3 pointer-events-none" />
                   <input
                     type="text"
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
                     placeholder={td.searchPlaceholder}
-                    className="w-full min-w-0 min-h-[38px] ps-9 pe-8 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#10161e] text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0284c7] dark:focus:ring-[#38bdf8]"
+                    className="sa-search-input w-full min-w-0 min-h-[38px] ps-9 pe-8 border bg-slate-50 dark:bg-[#10161e] text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400"
                   />
                   {searchInput && (
                     <button
@@ -1239,7 +1218,7 @@ export function GameDealsView({
                       setPageNumber(0);
                     }}
                     aria-label={td.storeFilterAll}
-                    className="appearance-none w-full min-w-0 h-[38px] ps-3 pe-8 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 hover:bg-white dark:bg-[#10161e] dark:hover:bg-[#151e29] text-[12.5px] font-medium text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0284c7] cursor-pointer transition-colors"
+                    className="sa-search-input appearance-none w-full min-w-0 h-[38px] ps-3 pe-8 border bg-slate-50 hover:bg-white dark:bg-[#10161e] dark:hover:bg-[#151e29] text-[12.5px] font-medium text-slate-800 dark:text-white cursor-pointer transition-colors"
                   >
                     <option value="all">{td.storeFilterAll}</option>
                     {allStores.map((store) => (
@@ -1266,7 +1245,7 @@ export function GameDealsView({
                     }}
                     placeholder={`${td.minPriceLabel} (${selectedCurrency})`}
                     aria-label={`${td.minPriceLabel} (${selectedCurrency})`}
-                    className="w-1/2 min-w-0 h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#10161e] text-[12.5px] font-mono-tabular text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0284c7]"
+                    className="sa-search-input w-1/2 min-w-0 h-[38px] px-2.5 border bg-slate-50 dark:bg-[#10161e] text-[12.5px] font-mono-tabular text-slate-900 dark:text-white"
                   />
                   <input
                     type="number"
@@ -1279,7 +1258,7 @@ export function GameDealsView({
                     }}
                     placeholder={`${td.maxPriceLabel} (${selectedCurrency})`}
                     aria-label={`${td.maxPriceLabel} (${selectedCurrency})`}
-                    className="w-1/2 min-w-0 h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#10161e] text-[12.5px] font-mono-tabular text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0284c7]"
+                    className="sa-search-input w-1/2 min-w-0 h-[38px] px-2.5 border bg-slate-50 dark:bg-[#10161e] text-[12.5px] font-mono-tabular text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -1291,7 +1270,7 @@ export function GameDealsView({
                       setPageNumber(0);
                     }}
                     aria-label={td.minDiscountLabel}
-                    className="appearance-none w-full min-w-0 h-[38px] ps-3 pe-8 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 hover:bg-white dark:bg-[#10161e] dark:hover:bg-[#151e29] text-[12.5px] font-medium text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0284c7] cursor-pointer transition-colors"
+                    className="sa-search-input appearance-none w-full min-w-0 h-[38px] ps-3 pe-8 border bg-slate-50 hover:bg-white dark:bg-[#10161e] dark:hover:bg-[#151e29] text-[12.5px] font-medium text-slate-800 dark:text-white cursor-pointer transition-colors"
                   >
                     <option value={0}>
                       {td.minDiscountLabel}: {td.discountAny}
@@ -1315,7 +1294,7 @@ export function GameDealsView({
                       setPageNumber(0);
                     }}
                     aria-label={td.sortLabel}
-                    className="appearance-none w-full min-w-0 h-[38px] ps-3 pe-8 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-slate-50 hover:bg-white dark:bg-[#10161e] dark:hover:bg-[#151e29] text-[12.5px] font-medium text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0284c7] cursor-pointer transition-colors"
+                    className="sa-search-input appearance-none w-full min-w-0 h-[38px] ps-3 pe-8 border bg-slate-50 hover:bg-white dark:bg-[#10161e] dark:hover:bg-[#151e29] text-[12.5px] font-medium text-slate-800 dark:text-white cursor-pointer transition-colors"
                   >
                     <option value="deal-rating">{td.sortDealRating}</option>
                     <option value="savings">{td.sortSavings}</option>
@@ -1343,7 +1322,7 @@ export function GameDealsView({
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className={`text-[12px] font-semibold hover:underline cursor-pointer ${accentTextClass}`}
+                  className="sa-link text-[12px] font-semibold cursor-pointer"
                 >
                   {td.resetFiltersBtn}
                 </button>
@@ -1362,11 +1341,7 @@ export function GameDealsView({
                 <button
                   type="button"
                   onClick={() => void fetchAllDealsData(true)}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-white text-[13px] font-semibold cursor-pointer ${
-                    isXbox
-                      ? 'bg-[#107C10] hover:bg-[#159315]'
-                      : 'bg-[#0284c7] hover:bg-[#0369a1] dark:bg-[#1a9fff] dark:hover:bg-[#38adff]'
-                  }`}
+                  className="sa-btn-primary inline-flex items-center gap-2 px-4 py-2 text-[13px] font-semibold cursor-pointer"
                 >
                   <ArrowsClockwise className="w-4 h-4" />
                   <span>{td.retryBtn}</span>
@@ -1420,7 +1395,7 @@ export function GameDealsView({
                     type="button"
                     disabled={pageNumber <= 0}
                     onClick={() => setPageNumber((p) => Math.max(0, p - 1))}
-                    className={`sa-ps5-subpanel inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border disabled:opacity-40 text-[12.5px] font-semibold cursor-pointer transition-all hover:border-slate-300 dark:hover:border-white/[0.2] active:scale-[0.98] ${panelSurfaceClass}`}
+                    className="sa-btn-secondary inline-flex items-center gap-1.5 h-9 px-3.5 disabled:opacity-40 text-[12.5px] font-semibold cursor-pointer"
                   >
                     <CaretLeft weight="bold" className="w-3.5 h-3.5 rtl:rotate-180" />
                     <span>{td.prevPageBtn}</span>
@@ -1434,7 +1409,7 @@ export function GameDealsView({
                     type="button"
                     disabled={!dealsPage.hasNextPage}
                     onClick={() => setPageNumber((p) => p + 1)}
-                    className={`sa-ps5-subpanel inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border disabled:opacity-40 text-[12.5px] font-semibold cursor-pointer transition-all hover:border-slate-300 dark:hover:border-white/[0.2] active:scale-[0.98] ${panelSurfaceClass}`}
+                    className="sa-btn-secondary inline-flex items-center gap-1.5 h-9 px-3.5 disabled:opacity-40 text-[12.5px] font-semibold cursor-pointer"
                   >
                     <span>{td.nextPageBtn}</span>
                     <CaretRight weight="bold" className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -1581,13 +1556,9 @@ export function GameDealsView({
                       type="button"
                       aria-pressed={freeStoreFilter === sf.id}
                       onClick={() => setFreeStoreFilter(sf.id)}
-                      className={`h-8 px-2.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-all duration-150 whitespace-nowrap active:scale-[0.98] ${
+                      className={`h-8 px-2.5 rounded-[var(--sa-btn-radius)] text-[12px] font-semibold cursor-pointer transition-all duration-150 whitespace-nowrap shrink-0 active:scale-[0.98] ${
                         freeStoreFilter === sf.id
-                          ? isXbox
-                            ? 'bg-[#107C10] text-white shadow-xs'
-                            : isPs5
-                            ? 'bg-[#0070d1] text-white shadow-xs'
-                            : 'bg-white dark:bg-[#1b2533] text-slate-900 dark:text-white shadow-xs ring-1 ring-slate-200/80 dark:ring-white/[0.1]'
+                          ? 'bg-[var(--sa-accent)] text-[var(--sa-accent-fg)] shadow-xs ring-1 ring-[var(--sa-secondary)]'
                           : 'text-slate-600 dark:text-[#8fa3bd] hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/[0.05]'
                       }`}
                     >
@@ -1610,7 +1581,7 @@ export function GameDealsView({
                 <button
                   type="button"
                   onClick={() => void fetchFreeGamesData(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0284c7] text-white text-[13px] font-semibold cursor-pointer"
+                  className="sa-btn-primary inline-flex items-center gap-2 px-4 py-2 text-[13px] font-semibold cursor-pointer whitespace-nowrap"
                 >
                   <ArrowsClockwise className="w-4 h-4" />
                   <span>{td.retryBtn}</span>
@@ -1745,10 +1716,10 @@ export function GameDealsView({
                     key={store.storeId}
                     type="button"
                     onClick={() => handleBrowseStore(store.storeId)}
-                    className={`sa-ps5-subpanel text-start rounded-xl border p-4 transition-all duration-150 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between gap-3 ${panelSurfaceClass}`}
+                    className={`sa-ps5-subpanel sa-game-card text-start rounded-[var(--sa-card-radius)] border p-4 transition-all duration-150 cursor-pointer flex flex-col justify-between gap-3 ${panelSurfaceClass}`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-lg bg-slate-900/90 border border-white/[0.1] flex items-center justify-center p-2 shrink-0">
+                      <div className="w-11 h-11 rounded-[var(--sa-card-inner-radius)] bg-slate-900/90 border border-white/[0.1] flex items-center justify-center p-2 shrink-0">
                         {store.logoUrl || store.iconUrl ? (
                           <img
                             src={store.logoUrl || store.iconUrl || ''}

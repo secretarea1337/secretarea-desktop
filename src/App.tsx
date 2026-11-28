@@ -25,6 +25,7 @@ import type {
   PerformanceMode,
   PresentMonSetupState,
   PrimarySection,
+  QbitLifecyclePreferences,
   QbitSetupState,
   SheetCatalogData,
   SortOption,
@@ -108,6 +109,7 @@ const HypervisorGuideModal = lazy(() =>
 );
 import {
   createBackgroundUpdateScheduler,
+  getDesktopAppearanceBridge,
   getDesktopSettingsBridge,
   getDesktopUpdaterBridge,
   getDesktopWindowBridge,
@@ -142,21 +144,26 @@ import {
   compareAppVersions,
   DEFAULT_CUSTOM_THEME,
   DEFAULT_LAUNCHER_SETTINGS,
+  detectRuntimePlatform,
+  detectSystemPrefersDark,
   getActiveConsoleTheme,
   getAppVersionString,
   getEffectivePerformanceConfig,
   getLastSeenAppVersion,
   isLocalOnboardingCompleted,
   loadLauncherSettings,
-  normalizeCustomTheme,
-  normalizePerformanceAdvanced,
-  normalizePerformanceMode,
+  resolveActiveOsTheme,
+  resolveEffectiveLightMode,
+  restoreDefaultThemeSettings,
   saveLauncherSettings,
   setLastSeenAppVersion,
   setLocalOnboardingCompleted,
+  type AnimationMode,
+  type AppearanceMode,
   type AppLanguage,
   type CustomThemeConfig,
   type LauncherSettings,
+  type OsThemePreference,
 } from './services/launcherSettings';
 import { getTranslations } from './i18n/translations';
 import {
@@ -209,7 +216,7 @@ interface ToastItem {
 function ViewLoadingSpinner() {
   return (
     <div className="flex-1 min-h-0 flex items-center justify-center p-8">
-      <div className="w-7 h-7 rounded-full border-2 border-[#0284c7] dark:border-[#38bdf8] border-t-transparent animate-spin" />
+      <div className="w-7 h-7 rounded-full border-2 border-[var(--sa-accent)] border-t-transparent animate-spin" />
     </div>
   );
 }
@@ -247,6 +254,19 @@ function updateGameUrlParam(slug: string | null, replace = false) {
   } else {
     window.history.pushState({}, '', url.toString());
   }
+}
+
+function computeCatalogTabSignature(items: GameItem[]): string {
+  if (!items || items.length === 0) return '0';
+  let hash = items.length;
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const token = `${item.id}|${item.name}|${item.version}|${item.coverImage}|${item.mirrors?.length ?? 0}|${item.dateAdded}|${item.repackSize}|${item.category}|${item.isPinned ? 1 : 0}|${item.isFree ? 1 : 0}|${item.description?.length ?? 0}`;
+    for (let j = 0; j < token.length; j += 1) {
+      hash = ((hash << 5) - hash + token.charCodeAt(j)) | 0;
+    }
+  }
+  return `${items.length}:${hash >>> 0}`;
 }
 
 let defaultCatalogPromise: Promise<SheetCatalogData> | null = null;
@@ -299,6 +319,10 @@ export default function App() {
   );
   const [isRefreshingSpecs, setIsRefreshingSpecs] = useState(false);
 
+  const runtimePlatform = useMemo(() => detectRuntimePlatform(), []);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
+    detectSystemPrefersDark(true)
+  );
   const [launcherSettings, setLauncherSettings] = useState<LauncherSettings>(() =>
     loadLauncherSettings()
   );
@@ -310,6 +334,7 @@ export default function App() {
   const updaterBridge = useMemo(() => getDesktopUpdaterBridge(), []);
   const windowBridge = useMemo(() => getDesktopWindowBridge(), []);
   const settingsBridge = useMemo(() => getDesktopSettingsBridge(), []);
+  const appearanceBridge = useMemo(() => getDesktopAppearanceBridge(), []);
   const downloadsBridge = useMemo(() => getDesktopDownloadsBridge(), []);
   const qbitSetupBridge = useMemo(() => getDesktopQbitSetupBridge(), []);
   const presentMonSetupBridge = useMemo(() => getDesktopPresentMonSetupBridge(), []);
@@ -366,6 +391,54 @@ export default function App() {
   useEffect(() => {
     saveLauncherSettings(launcherSettings);
   }, [launcherSettings]);
+
+  // Follow OS dark/light theme changes cleanly (matchMedia + Electron nativeTheme)
+  useEffect(() => {
+    let active = true;
+    const mql =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)')
+        : null;
+
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      if (active) {
+        setSystemPrefersDark(Boolean(event.matches));
+      }
+    };
+
+    if (mql) {
+      if (typeof mql.addEventListener === 'function') {
+        mql.addEventListener('change', handleMediaChange);
+      }
+    }
+
+    let unsubBridge: (() => void) | undefined;
+    if (appearanceBridge) {
+      void appearanceBridge
+        .getSystemAppearance()
+        .then((payload) => {
+          if (active && typeof payload?.shouldUseDarkColors === 'boolean') {
+            setSystemPrefersDark(payload.shouldUseDarkColors);
+          }
+        })
+        .catch(() => {
+          // Ignore non-fatal bridge error cleanly
+        });
+      unsubBridge = appearanceBridge.onSystemAppearanceChange((payload) => {
+        if (active && typeof payload?.shouldUseDarkColors === 'boolean') {
+          setSystemPrefersDark(payload.shouldUseDarkColors);
+        }
+      });
+    }
+
+    return () => {
+      active = false;
+      if (mql && typeof mql.removeEventListener === 'function') {
+        mql.removeEventListener('change', handleMediaChange);
+      }
+      unsubBridge?.();
+    };
+  }, [appearanceBridge]);
 
   // Sync persisted Electron desktop settings & first-install-only Welcome Setup
   useEffect(() => {
@@ -477,25 +550,81 @@ export default function App() {
     updaterBridge,
   ]);
 
+  const notify = useCallback(
+    (message: string, type: 'success' | 'info' | 'error' = 'info') => {
+      const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev, { id, message, type }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3400);
+    },
+    []
+  );
+
+  const prevTaskStatesRef = useRef<Map<string, { status?: string; willAutoRetry?: boolean }>>(new Map());
+  const hasSeededTaskStatesRef = useRef(false);
+
   // Sync Electron Download Manager snapshot + live progress updates
   useEffect(() => {
     if (!downloadsBridge) return;
     let active = true;
+    const syncAndNotify = (snapshot: DownloadManagerSnapshot, isInitialSeed: boolean) => {
+      if (!active || !snapshot) return;
+      if (isInitialSeed || !hasSeededTaskStatesRef.current) {
+        const nextMap = new Map<string, { status?: string; willAutoRetry?: boolean }>();
+        for (const t of snapshot.tasks || []) {
+          nextMap.set(t.id, { status: t.status, willAutoRetry: Boolean(t.willAutoRetry) });
+        }
+        prevTaskStatesRef.current = nextMap;
+        hasSeededTaskStatesRef.current = true;
+      } else {
+        const prevMap = prevTaskStatesRef.current;
+        const nextMap = new Map<string, { status?: string; willAutoRetry?: boolean }>();
+        const dlTr = getTranslations(launcherSettings.language).downloads;
+        for (const task of snapshot.tasks || []) {
+          const prev = prevMap.get(task.id);
+          const autoRetrying = Boolean(task.willAutoRetry);
+          if (prev) {
+            if (prev.status !== 'completed' && task.status === 'completed') {
+              notify(`${dlTr.completedToast}: ${task.title}`, 'success');
+            } else if (
+              task.status === 'failed' &&
+              (prev.status !== 'failed' || prev.willAutoRetry !== autoRetrying)
+            ) {
+              if (autoRetrying) {
+                notify(`${dlTr.retryingToast}: ${task.title}`, 'info');
+              } else {
+                const detail = task.lastErrorCode === 'ENOSPC'
+                  ? dlTr.insufficientSpaceLabel
+                  : task.error;
+                notify(
+                  detail ? `${dlTr.failedToast}: ${task.title} (${detail})` : `${dlTr.failedToast}: ${task.title}`,
+                  'error'
+                );
+              }
+            }
+          }
+          nextMap.set(task.id, { status: task.status, willAutoRetry: autoRetrying });
+        }
+        prevTaskStatesRef.current = nextMap;
+      }
+      setDownloadSnapshot(snapshot);
+    };
     void downloadsBridge.getState().then((snapshot) => {
       if (active && snapshot) {
-        setDownloadSnapshot(snapshot);
+        syncAndNotify(snapshot, true);
       }
     });
     const unsubscribe = downloadsBridge.onUpdated((snapshot) => {
       if (active && snapshot) {
-        setDownloadSnapshot(snapshot);
+        syncAndNotify(snapshot, false);
       }
     });
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [downloadsBridge]);
+  }, [downloadsBridge, launcherSettings.language, notify]);
 
   // Sync automated qBittorrent installation & version management state + first-launch wizard
   useEffect(() => {
@@ -659,9 +788,27 @@ export default function App() {
     [launcherSettings]
   );
 
+  const activeOsTheme = useMemo(
+    () => resolveActiveOsTheme(launcherSettings, runtimePlatform),
+    [launcherSettings, runtimePlatform]
+  );
+
   useEffect(() => {
-    applyDocumentThemeSettings(launcherSettings);
-  }, [launcherSettings]);
+    applyDocumentThemeSettings(launcherSettings, systemPrefersDark, runtimePlatform);
+    void appearanceBridge?.setWindowTheme?.({
+      activeTheme,
+      activeOsTheme,
+      lightMode: resolveEffectiveLightMode(launcherSettings, systemPrefersDark),
+      customEnabled: Boolean(launcherSettings.customTheme?.enabled),
+    });
+  }, [
+    launcherSettings,
+    systemPrefersDark,
+    runtimePlatform,
+    appearanceBridge,
+    activeTheme,
+    activeOsTheme,
+  ]);
 
   const effectivePerformance = useMemo(
     () => getEffectivePerformanceConfig(launcherSettings),
@@ -746,7 +893,7 @@ export default function App() {
         interactive.getAttribute('aria-disabled') === 'true';
 
       if (isDisabled) {
-        playCursorClickSound('disabled');
+        playCursorClickSound('disabled', activeOsTheme);
         return;
       }
 
@@ -776,33 +923,36 @@ export default function App() {
           playPsClickSound();
         }
       } else {
-        playCursorClickSound(isBackAction ? 'back' : 'primary');
+        playCursorClickSound(isBackAction ? 'back' : 'primary', activeOsTheme);
       }
     };
 
     const handleCanvasPointerDown = (e: PointerEvent) => {
       if (e.pointerType === 'touch' || e.button !== 0) return;
-      if (!launcherSettings.customCursorEnabled) return;
       const target = e.target as HTMLElement | null;
       if (!target) return;
       // Interactive controls & inputs trigger their dedicated click/focus sound on click
       if (target.closest(`${interactiveSelector}, input, textarea, label`)) return;
-      playCursorClickSound('soft');
+      playCursorClickSound('soft', activeOsTheme);
     };
 
+    let lastHoverAudioAt = 0;
     const handleGlobalHover = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const now = performance.now();
+      if (now - lastHoverAudioAt < 45) return;
       const interactive = target.closest('button, a, [role="button"]');
       if (!interactive) return;
       const related = e.relatedTarget as Node | null;
       if (related && interactive.contains(related)) return;
+      lastHoverAudioAt = now;
       if (activeTheme === 'xbox') {
         playXboxHoverSound();
       } else if (activeTheme === 'ps5') {
         playPsHoverSound();
-      } else if (launcherSettings.customCursorEnabled) {
-        playCursorHoverSound();
+      } else {
+        playCursorHoverSound(activeOsTheme);
       }
     };
 
@@ -816,9 +966,9 @@ export default function App() {
     };
   }, [
     activeTheme,
+    activeOsTheme,
     soundEnabled,
     launcherSettings.uiClickSoundsEnabled,
-    launcherSettings.customCursorEnabled,
     hasSoundVolume,
   ]);
 
@@ -934,17 +1084,6 @@ export default function App() {
     handleToggleFullscreen,
   ]);
 
-  const notify = useCallback(
-    (message: string, type: 'success' | 'info' | 'error' = 'info') => {
-      const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setToasts((prev) => [...prev, { id, message, type }]);
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3400);
-    },
-    []
-  );
-
   const handleChangeLanguage = useCallback((language: AppLanguage) => {
     setLauncherSettings((prev) => ({ ...prev, language }));
   }, []);
@@ -964,7 +1103,7 @@ export default function App() {
         }
       } catch {
         setLauncherSettings((prev) => ({ ...prev, startWithComputer: !enabled }));
-        notify('Could not update Windows startup tray setting.', 'error');
+        notify('Could not update startup tray setting.', 'error');
       } finally {
         setIsUpdatingAutoLaunch(false);
       }
@@ -1019,15 +1158,79 @@ export default function App() {
     setLauncherSettings((prev) => ({
       ...prev,
       lightMode: enabled,
+      appearanceMode: enabled ? 'light' : 'dark',
       alwaysPs5Theme: enabled ? false : prev.alwaysPs5Theme,
       alwaysXboxTheme: enabled ? false : prev.alwaysXboxTheme,
-      customTheme: { ...prev.customTheme, enabled: false },
+      customTheme: prev.customTheme.enabled
+        ? {
+            ...prev.customTheme,
+            surfaceStyle: enabled
+              ? 'daylight'
+              : prev.customTheme.surfaceStyle === 'daylight'
+              ? 'midnight'
+              : prev.customTheme.surfaceStyle,
+          }
+        : prev.customTheme,
     }));
     if (enabled) {
       stopPsAmbientSound();
       stopXboxAmbientSound();
     }
   }, []);
+
+  const handleChangeOsThemePreference = useCallback((preference: OsThemePreference) => {
+    setLauncherSettings((prev) => ({
+      ...prev,
+      osThemePreference: preference,
+      alwaysPs5Theme: false,
+      alwaysXboxTheme: false,
+    }));
+    stopPsAmbientSound();
+    stopXboxAmbientSound();
+  }, []);
+
+  const handleChangeAppearanceMode = useCallback(
+    (mode: AppearanceMode) => {
+      setLauncherSettings((prev) => {
+        const nextLight =
+          mode === 'light' ? true : mode === 'dark' ? false : !systemPrefersDark;
+        return {
+          ...prev,
+          appearanceMode: mode,
+          lightMode: nextLight,
+          alwaysPs5Theme: false,
+          alwaysXboxTheme: false,
+          customTheme: prev.customTheme.enabled
+            ? {
+                ...prev.customTheme,
+                surfaceStyle: nextLight
+                  ? 'daylight'
+                  : prev.customTheme.surfaceStyle === 'daylight'
+                  ? 'midnight'
+                  : prev.customTheme.surfaceStyle,
+              }
+            : prev.customTheme,
+        };
+      });
+      stopPsAmbientSound();
+      stopXboxAmbientSound();
+    },
+    [systemPrefersDark]
+  );
+
+  const handleChangeAnimationMode = useCallback((mode: AnimationMode) => {
+    setLauncherSettings((prev) => ({
+      ...prev,
+      animationMode: mode,
+    }));
+  }, []);
+
+  const handleRestoreDefaultThemes = useCallback(() => {
+    setLauncherSettings((prev) => restoreDefaultThemeSettings(prev, systemPrefersDark));
+    stopPsAmbientSound();
+    stopXboxAmbientSound();
+    notify(t.settings.themeRestoredToast, 'info');
+  }, [notify, systemPrefersDark, t.settings.themeRestoredToast]);
 
   const handleToggleAlwaysPs5Theme = useCallback(
     (enabled: boolean) => {
@@ -1036,7 +1239,6 @@ export default function App() {
         alwaysPs5Theme: enabled,
         alwaysXboxTheme: enabled ? false : prev.alwaysXboxTheme,
         lightMode: enabled ? false : prev.lightMode,
-        customTheme: enabled ? { ...prev.customTheme, enabled: false } : prev.customTheme,
       }));
       if (
         enabled &&
@@ -1058,7 +1260,6 @@ export default function App() {
         alwaysXboxTheme: enabled,
         alwaysPs5Theme: enabled ? false : prev.alwaysPs5Theme,
         lightMode: enabled ? false : prev.lightMode,
-        customTheme: enabled ? { ...prev.customTheme, enabled: false } : prev.customTheme,
       }));
       if (
         enabled &&
@@ -1079,28 +1280,32 @@ export default function App() {
         ...prev.customTheme,
         ...patch,
       };
-      const activatingCustom = nextCustom.enabled;
+      const hasConsole = prev.alwaysPs5Theme || prev.alwaysXboxTheme;
       return {
         ...prev,
-        alwaysPs5Theme: activatingCustom ? false : prev.alwaysPs5Theme,
-        alwaysXboxTheme: activatingCustom ? false : prev.alwaysXboxTheme,
-        lightMode: activatingCustom ? nextCustom.surfaceStyle === 'daylight' : prev.lightMode,
+        lightMode:
+          nextCustom.enabled && !hasConsole
+            ? nextCustom.surfaceStyle === 'daylight'
+            : prev.lightMode,
         customTheme: nextCustom,
       };
     });
-    if (patch.enabled) {
-      stopPsAmbientSound();
-      stopXboxAmbientSound();
-    }
   }, []);
 
   const handleResetCustomTheme = useCallback(() => {
     setLauncherSettings((prev) => ({
       ...prev,
-      lightMode: false,
+      lightMode:
+        prev.alwaysPs5Theme || prev.alwaysXboxTheme
+          ? false
+          : prev.appearanceMode === 'light'
+          ? true
+          : prev.appearanceMode === 'dark'
+          ? false
+          : !systemPrefersDark,
       customTheme: { ...DEFAULT_CUSTOM_THEME, enabled: false },
     }));
-  }, []);
+  }, [systemPrefersDark]);
 
   const handleToggleAmbientMusic = useCallback((enabled: boolean) => {
     setLauncherSettings((prev) => ({ ...prev, ambientMusicEnabled: enabled }));
@@ -1129,9 +1334,9 @@ export default function App() {
     } else if (activeTheme === 'ps5') {
       playPsClickSound();
     } else {
-      playCursorClickSound('primary');
+      playCursorClickSound('primary', activeOsTheme);
     }
-  }, [activeTheme, launcherSettings.soundVolume]);
+  }, [activeOsTheme, activeTheme, launcherSettings.soundVolume]);
 
   const handleChangePerformanceMode = useCallback((mode: PerformanceMode) => {
     setLauncherSettings((prev) => ({
@@ -1154,8 +1359,12 @@ export default function App() {
   );
 
   const handleResetLauncherSettings = useCallback(async () => {
-    const defaults = {
+    const defaults: LauncherSettings = {
       ...DEFAULT_LAUNCHER_SETTINGS,
+      lightMode: !systemPrefersDark,
+      osThemePreference: 'auto',
+      appearanceMode: 'system',
+      animationMode: 'full',
       performanceAdvanced: { ...DEFAULT_LAUNCHER_SETTINGS.performanceAdvanced },
     };
     setLauncherSettings(defaults);
@@ -1171,90 +1380,7 @@ export default function App() {
       }
     }
     notify(getTranslations(defaults.language).settings.resetToast, 'info');
-  }, [notify, settingsBridge]);
-
-  const handleImportLauncherSettings = useCallback(
-    async (raw: Partial<LauncherSettings>) => {
-      const nextLang: AppLanguage =
-        raw.language === 'fr' ||
-        raw.language === 'es' ||
-        raw.language === 'ar' ||
-        raw.language === 'en'
-          ? raw.language
-          : launcherSettings.language;
-      const nextPerfMode = normalizePerformanceMode(raw.performanceMode);
-      const nextPerfAdv = normalizePerformanceAdvanced(raw.performanceAdvanced, nextPerfMode);
-      const nextCustomTheme = normalizeCustomTheme(raw.customTheme);
-      const nextAlwaysXbox = Boolean(raw.alwaysXboxTheme);
-      const nextAlwaysPs5 = nextAlwaysXbox ? false : Boolean(raw.alwaysPs5Theme);
-      const nextLightMode =
-        nextAlwaysXbox || nextAlwaysPs5
-          ? false
-          : nextCustomTheme.enabled
-          ? nextCustomTheme.surfaceStyle === 'daylight'
-          : Boolean(raw.lightMode);
-      const nextSoundVol =
-        typeof raw.soundVolume === 'number' && Number.isFinite(raw.soundVolume)
-          ? Math.min(100, Math.max(0, Math.round(raw.soundVolume)))
-          : launcherSettings.soundVolume;
-
-      const merged: LauncherSettings = {
-        language: nextLang,
-        startWithComputer:
-          typeof raw.startWithComputer === 'boolean'
-            ? raw.startWithComputer
-            : launcherSettings.startWithComputer,
-        closeBehavior:
-          raw.closeBehavior === 'minimize-to-tray' || raw.closeBehavior === 'exit'
-            ? raw.closeBehavior
-            : launcherSettings.closeBehavior,
-        enableCanRunIt:
-          typeof raw.enableCanRunIt === 'boolean'
-            ? raw.enableCanRunIt
-            : launcherSettings.enableCanRunIt,
-        compactNavbar:
-          typeof raw.compactNavbar === 'boolean'
-            ? raw.compactNavbar
-            : launcherSettings.compactNavbar,
-        lightMode: nextLightMode,
-        alwaysPs5Theme: nextAlwaysPs5,
-        alwaysXboxTheme: nextAlwaysXbox,
-        ambientMusicEnabled:
-          typeof raw.ambientMusicEnabled === 'boolean'
-            ? raw.ambientMusicEnabled
-            : launcherSettings.ambientMusicEnabled,
-        uiClickSoundsEnabled:
-          typeof raw.uiClickSoundsEnabled === 'boolean'
-            ? raw.uiClickSoundsEnabled
-            : launcherSettings.uiClickSoundsEnabled,
-        customCursorEnabled:
-          typeof raw.customCursorEnabled === 'boolean'
-            ? raw.customCursorEnabled
-            : launcherSettings.customCursorEnabled,
-        soundVolume: nextSoundVol,
-        customTheme:
-          nextAlwaysXbox || nextAlwaysPs5
-            ? { ...nextCustomTheme, enabled: false }
-            : nextCustomTheme,
-        performanceMode: nextPerfMode,
-        performanceAdvanced: nextPerfAdv,
-      };
-
-      setLauncherSettings(merged);
-      if (settingsBridge) {
-        try {
-          await settingsBridge.setStartWithComputer(merged.startWithComputer);
-          await settingsBridge.setCloseBehavior?.(merged.closeBehavior);
-          await settingsBridge.setPerformanceSettings?.(
-            buildPerformancePayloadForDesktop(merged)
-          );
-        } catch {
-          // Ignore non-fatal desktop bridge sync failure cleanly
-        }
-      }
-    },
-    [launcherSettings, settingsBridge]
-  );
+  }, [notify, settingsBridge, systemPrefersDark]);
 
   const handleStartDownloadPayload = useCallback(
     async (payload: StartDownloadPayload) => {
@@ -1334,6 +1460,51 @@ export default function App() {
     async (id: string) => {
       if (!downloadsBridge) return;
       const next = await downloadsBridge.retry(id);
+      if (next) setDownloadSnapshot(next);
+    },
+    [downloadsBridge]
+  );
+
+  const handleCancelAutoRetry = useCallback(
+    async (id: string) => {
+      if (!downloadsBridge?.cancelRetry) return;
+      const next = await downloadsBridge.cancelRetry(id);
+      if (next) setDownloadSnapshot(next);
+    },
+    [downloadsBridge]
+  );
+
+  const handleSetMaxConcurrent = useCallback(
+    async (maxConcurrent: number) => {
+      if (!downloadsBridge?.setMaxConcurrent) return;
+      const next = await downloadsBridge.setMaxConcurrent(maxConcurrent);
+      if (next) setDownloadSnapshot(next);
+    },
+    [downloadsBridge]
+  );
+
+  const handlePauseAllDownloads = useCallback(async () => {
+    if (!downloadsBridge?.pauseAll) return;
+    const next = await downloadsBridge.pauseAll();
+    if (next) setDownloadSnapshot(next);
+  }, [downloadsBridge]);
+
+  const handleResumeAllDownloads = useCallback(async () => {
+    if (!downloadsBridge?.resumeAll) return;
+    const next = await downloadsBridge.resumeAll();
+    if (next) setDownloadSnapshot(next);
+  }, [downloadsBridge]);
+
+  const handleRetryFailedDownloads = useCallback(async () => {
+    if (!downloadsBridge?.retryFailed) return;
+    const next = await downloadsBridge.retryFailed();
+    if (next) setDownloadSnapshot(next);
+  }, [downloadsBridge]);
+
+  const handlePrioritizeDownload = useCallback(
+    async (id: string) => {
+      if (!downloadsBridge?.prioritize) return;
+      const next = await downloadsBridge.prioritize(id);
       if (next) setDownloadSnapshot(next);
     },
     [downloadsBridge]
@@ -1441,6 +1612,59 @@ export default function App() {
     [downloadsBridge]
   );
 
+  const handleReconnectTorrent = useCallback(async () => {
+    if (!downloadsBridge) return;
+    const next = await downloadsBridge.reconnectTorrent().catch(() => null);
+    if (next) setDownloadSnapshot(next);
+  }, [downloadsBridge]);
+
+  const handleStartQbitBackground = useCallback(async () => {
+    if (!downloadsBridge) return;
+    const next = await downloadsBridge.startQbitBackground().catch(() => null);
+    if (next) setDownloadSnapshot(next);
+  }, [downloadsBridge]);
+
+  const handleQuitQbit = useCallback(async () => {
+    if (!downloadsBridge) return;
+    const res = await downloadsBridge.quitQbit().catch(() => null);
+    if (res?.snapshot) {
+      setDownloadSnapshot(res.snapshot);
+    } else {
+      const refreshed = await downloadsBridge.getState().catch(() => null);
+      if (refreshed) setDownloadSnapshot(refreshed);
+    }
+  }, [downloadsBridge]);
+
+  const handleApplyDetectedTorrentPort = useCallback(
+    async (port: number) => {
+      if (!downloadsBridge) return;
+      const next = await downloadsBridge.applyDetectedPort(port).catch(() => null);
+      if (next) setDownloadSnapshot(next);
+      notify(t.settings.torrentSavedToast, 'success');
+    },
+    [downloadsBridge, notify, t.settings.torrentSavedToast]
+  );
+
+  const handleSaveQbitLifecyclePrefs = useCallback(
+    async (patch: Partial<QbitLifecyclePreferences>) => {
+      if (!downloadsBridge) {
+        setDownloadSnapshot((prev) => ({
+          ...prev,
+          qbitLifecyclePrefs: {
+            ...(prev.qbitLifecyclePrefs || EMPTY_DOWNLOAD_SNAPSHOT.qbitLifecyclePrefs!),
+            ...patch,
+          },
+        }));
+        notify(t.settings.torrentLifecycleSavedToast, 'success');
+        return;
+      }
+      const next = await downloadsBridge.saveQbitLifecyclePrefs(patch).catch(() => null);
+      if (next) setDownloadSnapshot(next);
+      notify(t.settings.torrentLifecycleSavedToast, 'success');
+    },
+    [downloadsBridge, notify, t.settings.torrentLifecycleSavedToast]
+  );
+
   const handleOpenTorrentSettings = useCallback(() => {
     setActiveSection('settings');
     setSettingsFocusToolRequest({ toolId: 'qbittorrent', nonce: Date.now() });
@@ -1476,7 +1700,11 @@ export default function App() {
     if (!res?.ok && res?.error) {
       notify(res.error, 'error');
     }
-  }, [qbitSetupBridge, notify]);
+    if (downloadsBridge) {
+      const refreshed = await downloadsBridge.getState().catch(() => null);
+      if (refreshed) setDownloadSnapshot(refreshed);
+    }
+  }, [qbitSetupBridge, downloadsBridge, notify]);
 
   const handleDismissQbitSetup = useCallback(() => {
     if (!qbitSetupBridge) return;
@@ -1580,6 +1808,7 @@ export default function App() {
         setLauncherSettings((prev) => ({
           ...prev,
           lightMode: false,
+          appearanceMode: 'dark',
           alwaysPs5Theme: false,
           alwaysXboxTheme: false,
           customTheme: { ...prev.customTheme, enabled: false },
@@ -1640,8 +1869,8 @@ export default function App() {
 
         const prevSig =
           tabSignaturesRef.current[tab] ??
-          (tabSignaturesRef.current[tab] = JSON.stringify(prev[tab] || []));
-        const nextSig = JSON.stringify(nextItems);
+          (tabSignaturesRef.current[tab] = computeCatalogTabSignature(prev[tab] || []));
+        const nextSig = computeCatalogTabSignature(nextItems);
 
         if (nextSig !== prevSig) {
           tabSignaturesRef.current[tab] = nextSig;
@@ -2228,8 +2457,8 @@ export default function App() {
 
   if (onboardingPhase === 'checking') {
     return (
-      <div className="sa-app-shell h-dvh w-full flex items-center justify-center bg-[#f4f6f9] dark:bg-[#0e141b]">
-        <div className="w-9 h-9 rounded-full border-2 border-[#0284c7] dark:border-[#38bdf8] border-t-transparent animate-spin" />
+      <div className="sa-app-shell h-dvh w-full flex items-center justify-center bg-[var(--sa-bg-canvas)] text-[var(--sa-text-primary)]">
+        <div className="w-9 h-9 rounded-full border-2 border-[var(--sa-accent)] border-t-transparent animate-spin" />
       </div>
     );
   }
@@ -2237,12 +2466,13 @@ export default function App() {
   if (onboardingPhase === 'active') {
     return (
       <>
-        <Suspense fallback={<div className="sa-app-shell h-dvh w-full bg-[#f4f6f9] dark:bg-[#0e141b]" />}>
+        <Suspense fallback={<div className="sa-app-shell h-dvh w-full bg-[var(--sa-bg-canvas)]" />}>
           <FirstLaunchOnboarding
             isDesktopApp={isDesktopApp}
             desktopVersion={desktopUpdateState?.currentVersion || resolvedAppVersion}
             settings={launcherSettings}
             activeTheme={activeTheme}
+            activeOsTheme={activeOsTheme}
             setupState={qbitSetupState}
             torrentConfig={downloadSnapshot.torrentConfig}
             torrentConnected={downloadSnapshot.torrentConnected}
@@ -2262,6 +2492,16 @@ export default function App() {
         <CustomCursorOverlay
           enabled={launcherSettings.customCursorEnabled}
           activeTheme={activeTheme}
+          activeOsTheme={activeOsTheme}
+          customAccent={
+            launcherSettings.customTheme.enabled
+              ? {
+                  enabled: true,
+                  accentColor: launcherSettings.customTheme.accentColor,
+                  secondaryColor: launcherSettings.customTheme.secondaryColor,
+                }
+              : null
+          }
         />
       </>
     );
@@ -2275,9 +2515,11 @@ export default function App() {
       desktopUpdateState?.status === 'downloaded');
 
   return (
-    <div className="sa-app-shell h-dvh w-full overflow-hidden flex flex-col bg-[#f4f6f9] text-slate-900 dark:bg-[#141921] dark:text-[#e5e9f0]">
+    <div className="sa-app-shell h-dvh w-full overflow-hidden flex flex-col bg-[var(--sa-bg-canvas)] text-[var(--sa-text-primary)]">
       <TopUtilityBar
         activeTheme={activeTheme}
+        activeOsTheme={activeOsTheme}
+        customThemeEnabled={launcherSettings.customTheme.enabled}
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         activeDownloadsCount={activeDownloadsCount}
@@ -2301,6 +2543,8 @@ export default function App() {
         onSelectSection={setActiveSection}
         onOpenSpinWheel={handleOpenSpinWheel}
         activeTheme={activeTheme}
+        activeOsTheme={activeOsTheme}
+        customThemeEnabled={launcherSettings.customTheme.enabled}
         compactNavbar={launcherSettings.compactNavbar}
         language={launcherSettings.language}
         activeDownloadsCount={activeDownloadsCount}
@@ -2418,7 +2662,7 @@ export default function App() {
             <DownloadsView
               snapshot={downloadSnapshot}
               isDesktopApp={Boolean(downloadsBridge)}
-              freeSpaceGB={systemSpecs.freeSpaceGB ?? null}
+              freeSpaceGB={downloadSnapshot.diskSpace?.freeGB ?? systemSpecs.freeSpaceGB ?? null}
               language={launcherSettings.language}
               reduceVisualEffects={effectivePerformance.reduceVisualEffects}
               onStartDownload={handleStartDownloadPayload}
@@ -2427,6 +2671,12 @@ export default function App() {
               onResumeDownload={handleResumeDownload}
               onCancelDownload={handleCancelDownload}
               onRetryDownload={handleRetryDownload}
+              onCancelRetry={handleCancelAutoRetry}
+              onSetMaxConcurrent={handleSetMaxConcurrent}
+              onPauseAll={handlePauseAllDownloads}
+              onResumeAll={handleResumeAllDownloads}
+              onRetryFailed={handleRetryFailedDownloads}
+              onPrioritizeDownload={handlePrioritizeDownload}
               onRemoveDownload={handleRemoveDownload}
               onClearCompleted={handleClearCompletedDownloads}
               onChooseFolder={handleChooseDownloadFolder}
@@ -2435,6 +2685,10 @@ export default function App() {
               onOpenExternal={handleOpenExternalUrl}
               onOpenTorrentSettings={handleOpenTorrentSettings}
               onOpenQbitSetupWizard={handleOpenQbitSetupWizard}
+              onReconnectTorrent={handleReconnectTorrent}
+              onStartQbitBackground={handleStartQbitBackground}
+              onQuitQbit={handleQuitQbit}
+              onApplyDetectedPort={handleApplyDetectedTorrentPort}
             />
           )}
 
@@ -2456,11 +2710,16 @@ export default function App() {
               desktopVersion={desktopUpdateState?.currentVersion || resolvedAppVersion}
               isUpdatingAutoLaunch={isUpdatingAutoLaunch}
               downloadFolder={downloadSnapshot.downloadFolder}
+              maxConcurrent={downloadSnapshot.maxConcurrent}
+              onSetMaxConcurrent={handleSetMaxConcurrent}
               torrentConfig={downloadSnapshot.torrentConfig}
               torrentConnected={downloadSnapshot.torrentConnected}
               torrentVersion={downloadSnapshot.torrentVersion}
               torrentWebApiVersion={downloadSnapshot.torrentWebApiVersion}
               torrentError={downloadSnapshot.torrentError}
+              torrentConnectionState={downloadSnapshot.torrentConnectionState}
+              torrentConnectionDetail={downloadSnapshot.torrentConnectionDetail}
+              qbitLifecyclePrefs={downloadSnapshot.qbitLifecyclePrefs}
               onChangeLanguage={handleChangeLanguage}
               onToggleStartWithComputer={handleToggleStartWithComputer}
               onChangeCloseBehavior={handleChangeCloseBehavior}
@@ -2471,6 +2730,13 @@ export default function App() {
               onToggleLightMode={handleToggleLightMode}
               onToggleAlwaysPs5Theme={handleToggleAlwaysPs5Theme}
               onToggleAlwaysXboxTheme={handleToggleAlwaysXboxTheme}
+              activeOsTheme={activeOsTheme}
+              runtimePlatform={runtimePlatform}
+              systemPrefersDark={systemPrefersDark}
+              onChangeOsThemePreference={handleChangeOsThemePreference}
+              onChangeAppearanceMode={handleChangeAppearanceMode}
+              onChangeAnimationMode={handleChangeAnimationMode}
+              onRestoreDefaultThemes={handleRestoreDefaultThemes}
               onUpdateCustomTheme={handleUpdateCustomTheme}
               onResetCustomTheme={handleResetCustomTheme}
               onToggleAmbientMusic={handleToggleAmbientMusic}
@@ -2484,6 +2750,11 @@ export default function App() {
               onDetectTorrentClient={handleDetectTorrentClient}
               onSaveTorrentConfig={handleSaveTorrentConfig}
               onTestTorrentConnection={handleTestTorrentConnection}
+              onReconnectTorrent={handleReconnectTorrent}
+              onStartQbitBackground={handleStartQbitBackground}
+              onQuitQbit={handleQuitQbit}
+              onApplyDetectedPort={handleApplyDetectedTorrentPort}
+              onSaveQbitLifecyclePrefs={handleSaveQbitLifecyclePrefs}
               qbitSetupState={qbitSetupState}
               onOpenQbitSetupWizard={handleOpenQbitSetupWizard}
               presentMonSetupState={presentMonSetupState}
@@ -2507,7 +2778,6 @@ export default function App() {
               onOpenSpinWheel={handleOpenSpinWheel}
               onOpenHypervisorGuide={() => setIsHypervisorGuideOpen(true)}
               onNavigateSection={setActiveSection}
-              onImportSettings={handleImportLauncherSettings}
               onNotify={notify}
               focusToolRequest={settingsFocusToolRequest}
             />
@@ -2691,12 +2961,12 @@ export default function App() {
           className="fixed bottom-3.5 start-3.5 sm:bottom-4 sm:start-4 z-[85] pointer-events-none select-none"
         >
           {connectivityBadge === 'offline' ? (
-            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-[#7f1d1d]/95 border border-[#ef4444]/60 shadow-[0_10px_28px_rgba(0,0,0,0.45)] text-xs font-semibold text-[#fecaca] backdrop-blur-md">
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[var(--sa-btn-radius)] bg-[#7f1d1d]/95 border border-[#ef4444]/60 shadow-[0_10px_28px_rgba(0,0,0,0.45)] text-xs font-semibold text-[#fecaca] backdrop-blur-md">
               <WifiSlash className="w-4 h-4 text-[#f87171] shrink-0" />
               <span>{t.topbar.offlineMode}</span>
             </div>
           ) : (
-            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-[#064e3b]/95 border border-[#10b981]/60 shadow-[0_10px_28px_rgba(0,0,0,0.45)] text-xs font-semibold text-[#a7f3d0] backdrop-blur-md">
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[var(--sa-btn-radius)] bg-[#064e3b]/95 border border-[#10b981]/60 shadow-[0_10px_28px_rgba(0,0,0,0.45)] text-xs font-semibold text-[#a7f3d0] backdrop-blur-md">
               <WifiHigh className="w-4 h-4 text-[#34d399] shrink-0" />
               <span>{t.topbar.onlineMode}</span>
             </div>
@@ -2710,7 +2980,7 @@ export default function App() {
           {toasts.map((toast) => (
             <div
               key={toast.id}
-              className="pointer-events-auto px-3.5 py-2.5 rounded bg-white dark:bg-[#1b222d] border border-slate-200 dark:border-white/[0.12] shadow-xl flex items-center gap-2.5 text-[12.5px] text-slate-900 dark:text-white"
+              className="pointer-events-auto px-3.5 py-2.5 rounded-[var(--sa-card-inner-radius)] bg-[var(--sa-bg-surface-solid)] border border-[var(--sa-border-subtle)] shadow-xl flex items-center gap-2.5 text-[12.5px] text-[var(--sa-text-primary)]"
             >
               {toast.type === 'success' && (
                 <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-[#34d399] shrink-0" />
@@ -2719,7 +2989,7 @@ export default function App() {
                 <WarningCircle className="w-4 h-4 text-rose-600 dark:text-[#f87171] shrink-0" />
               )}
               {toast.type === 'info' && (
-                <Info className="w-4 h-4 text-[#0284c7] dark:text-[#66c0f4] shrink-0" />
+                <Info className="w-4 h-4 text-[var(--sa-accent)] shrink-0" />
               )}
               <span>{toast.message}</span>
             </div>
@@ -2729,6 +2999,16 @@ export default function App() {
       <CustomCursorOverlay
         enabled={launcherSettings.customCursorEnabled}
         activeTheme={activeTheme}
+        activeOsTheme={activeOsTheme}
+        customAccent={
+          launcherSettings.customTheme.enabled
+            ? {
+                enabled: true,
+                accentColor: launcherSettings.customTheme.accentColor,
+                secondaryColor: launcherSettings.customTheme.secondaryColor,
+              }
+            : null
+        }
       />
     </div>
   );

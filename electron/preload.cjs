@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('secretAreaDesktop', {
   isDesktop: true,
   platform: process.platform,
+  arch: process.arch,
   updater: {
     getVersion: () => ipcRenderer.invoke('updater:get-version'),
     getState: () => ipcRenderer.invoke('updater:get-state'),
@@ -45,6 +46,22 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
   system: {
     getSpecs: (forceRefresh) => ipcRenderer.invoke('system:get-specs', Boolean(forceRefresh)),
   },
+  appearance: {
+    getSystemAppearance: () => ipcRenderer.invoke('appearance:get-system'),
+    setWindowTheme: (payload) => ipcRenderer.invoke('appearance:set-window-theme', payload),
+    onSystemAppearanceChange: (callback) => {
+      if (typeof callback !== 'function') {
+        return () => {};
+      }
+      const listener = (_event, payload) => {
+        callback(payload);
+      };
+      ipcRenderer.on('appearance:system-changed', listener);
+      return () => {
+        ipcRenderer.removeListener('appearance:system-changed', listener);
+      };
+    },
+  },
   settings: {
     getDesktopSettings: () => ipcRenderer.invoke('settings:get-desktop'),
     setStartWithComputer: (enabled) =>
@@ -69,8 +86,29 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
     resume: (id) => ipcRenderer.invoke('downloads:resume', id),
     cancel: (id) => ipcRenderer.invoke('downloads:cancel', id),
     retry: (id) => ipcRenderer.invoke('downloads:retry', id),
+    cancelRetry: (id) => ipcRenderer.invoke('downloads:cancel-retry', id),
     remove: (id, deleteFiles) => ipcRenderer.invoke('downloads:remove', id, Boolean(deleteFiles)),
     clearCompleted: () => ipcRenderer.invoke('downloads:clear-completed'),
+    pauseAll: () => ipcRenderer.invoke('downloads:pause-all'),
+    resumeAll: () => ipcRenderer.invoke('downloads:resume-all'),
+    retryFailed: () => ipcRenderer.invoke('downloads:retry-failed'),
+    prioritize: (id) => ipcRenderer.invoke('downloads:prioritize', id),
+    setMaxConcurrent: (maxConcurrent) =>
+      ipcRenderer.invoke('downloads:set-max-concurrent', maxConcurrent),
+    setGlobalSpeedLimit: (limitKbps) =>
+      ipcRenderer.invoke('downloads:set-global-speed-limit', limitKbps),
+    setTaskSpeedLimit: (id, limitKbps) =>
+      ipcRenderer.invoke('downloads:set-task-speed-limit', id, limitKbps),
+    saveNotificationPrefs: (prefs) =>
+      ipcRenderer.invoke('downloads:save-notification-prefs', prefs),
+    getSpeedHistory: () =>
+      ipcRenderer.invoke('downloads:get-speed-history'),
+    clearSpeedHistory: () =>
+      ipcRenderer.invoke('downloads:clear-speed-history'),
+    getTorrentFiles: (taskId) =>
+      ipcRenderer.invoke('downloads:get-torrent-files', taskId),
+    setTorrentFilePriority: (taskId, fileIndices, priority) =>
+      ipcRenderer.invoke('downloads:set-torrent-file-priority', taskId, fileIndices, priority),
     chooseFolder: () => ipcRenderer.invoke('downloads:choose-folder'),
     openFolder: (id) => ipcRenderer.invoke('downloads:open-folder', id),
     openFile: (id) => ipcRenderer.invoke('downloads:open-file', id),
@@ -78,6 +116,11 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
     detectTorrentClient: () => ipcRenderer.invoke('downloads:detect-torrent'),
     saveTorrentConfig: (cfg) => ipcRenderer.invoke('downloads:save-torrent-config', cfg),
     testTorrentConnection: (cfg) => ipcRenderer.invoke('downloads:test-torrent-connection', cfg),
+    reconnectTorrent: () => ipcRenderer.invoke('downloads:reconnect-torrent'),
+    startQbitBackground: () => ipcRenderer.invoke('downloads:start-qbit-background'),
+    quitQbit: () => ipcRenderer.invoke('downloads:quit-qbit'),
+    applyDetectedPort: (port) => ipcRenderer.invoke('downloads:apply-detected-port', port),
+    saveQbitLifecyclePrefs: (prefs) => ipcRenderer.invoke('downloads:save-qbit-lifecycle-prefs', prefs),
     onUpdated: (callback) => {
       if (typeof callback !== 'function') {
         return () => {};

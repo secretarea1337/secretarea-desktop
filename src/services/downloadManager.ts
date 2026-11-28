@@ -1,12 +1,18 @@
 import type {
   DownloadManagerSnapshot,
+  DownloadNotificationPreferences,
   DownloadSourceType,
+  DownloadSpeedHistorySample,
+  DownloadStatisticsSummary,
   DownloadTask,
   GameItem,
   MirrorLink,
+  QbitLifecyclePreferences,
   SheetTabKey,
   TorrentConnectionTestResult,
+  TorrentContentFile,
   TorrentDetectionResult,
+  TorrentFilePriority,
   TorrentIntegrationConfig,
 } from '../types';
 
@@ -27,8 +33,38 @@ export interface SecretAreaDownloadsBridge {
   resume: (id: string) => Promise<DownloadManagerSnapshot | null>;
   cancel: (id: string) => Promise<DownloadManagerSnapshot | null>;
   retry: (id: string) => Promise<DownloadManagerSnapshot | null>;
+  cancelRetry: (id: string) => Promise<DownloadManagerSnapshot | null>;
   remove: (id: string, deleteFiles?: boolean) => Promise<DownloadManagerSnapshot | null>;
   clearCompleted: () => Promise<DownloadManagerSnapshot | null>;
+  pauseAll: () => Promise<DownloadManagerSnapshot | null>;
+  resumeAll: () => Promise<DownloadManagerSnapshot | null>;
+  retryFailed: () => Promise<DownloadManagerSnapshot | null>;
+  prioritize: (id: string) => Promise<DownloadManagerSnapshot | null>;
+  setMaxConcurrent: (maxConcurrent: number) => Promise<DownloadManagerSnapshot | null>;
+  setGlobalSpeedLimit: (limitKbps: number) => Promise<DownloadManagerSnapshot | null>;
+  setTaskSpeedLimit: (id: string, limitKbps: number) => Promise<DownloadManagerSnapshot | null>;
+  saveNotificationPrefs: (
+    prefs: Partial<DownloadNotificationPreferences>
+  ) => Promise<DownloadManagerSnapshot | null>;
+  getSpeedHistory: () => Promise<{
+    history: DownloadSpeedHistorySample[];
+    statistics: DownloadStatisticsSummary;
+  } | null>;
+  clearSpeedHistory: () => Promise<DownloadManagerSnapshot | null>;
+  getTorrentFiles: (taskId: string) => Promise<{
+    ok: boolean;
+    files: TorrentContentFile[];
+    error?: string | null;
+  } | null>;
+  setTorrentFilePriority: (
+    taskId: string,
+    fileIndices: number[],
+    priority: TorrentFilePriority
+  ) => Promise<{
+    ok: boolean;
+    files?: TorrentContentFile[];
+    error?: string | null;
+  } | null>;
   chooseFolder: () => Promise<DownloadManagerSnapshot | null>;
   openFolder: (id?: string) => Promise<boolean>;
   openFile: (id: string) => Promise<boolean>;
@@ -40,6 +76,13 @@ export interface SecretAreaDownloadsBridge {
   testTorrentConnection: (
     cfg?: Partial<TorrentIntegrationConfig>
   ) => Promise<TorrentConnectionTestResult | null>;
+  reconnectTorrent: () => Promise<DownloadManagerSnapshot | null>;
+  startQbitBackground: () => Promise<DownloadManagerSnapshot | null>;
+  quitQbit: () => Promise<{ ok: boolean; processRunning?: boolean; snapshot?: DownloadManagerSnapshot } | null>;
+  applyDetectedPort: (port: number) => Promise<DownloadManagerSnapshot | null>;
+  saveQbitLifecyclePrefs: (
+    prefs: Partial<QbitLifecyclePreferences>
+  ) => Promise<DownloadManagerSnapshot | null>;
   onUpdated: (callback: (snapshot: DownloadManagerSnapshot) => void) => () => void;
 }
 
@@ -71,15 +114,61 @@ export const DEFAULT_TORRENT_CONFIG: TorrentIntegrationConfig = {
   pollIntervalMs: 1500,
 };
 
+export const DEFAULT_QBIT_LIFECYCLE_PREFS: QbitLifecyclePreferences = {
+  autoStartQbit: true,
+  keepQbitRunningOnClose: true,
+  launchQbitMinimized: true,
+  autoReconnect: true,
+};
+
+export const DEFAULT_DOWNLOAD_NOTIFICATION_PREFS: DownloadNotificationPreferences = {
+  enabled: true,
+  notifyOnCompleted: true,
+  notifyOnFailed: true,
+  notifyOnAttention: true,
+  silent: false,
+};
+
+export const DEFAULT_DOWNLOAD_STATISTICS: DownloadStatisticsSummary = {
+  activeCount: 0,
+  completedCount: 0,
+  totalActiveBytes: 0,
+  totalActiveDownloadedBytes: 0,
+  totalCompletedBytes: 0,
+  peakDownloadBytesPerSec: 0,
+  peakUploadBytesPerSec: 0,
+};
+
 export const EMPTY_DOWNLOAD_SNAPSHOT: DownloadManagerSnapshot = {
   tasks: [],
   downloadFolder: '',
   maxConcurrent: 3,
+  globalSpeedLimitKbps: 0,
+  notificationPrefs: DEFAULT_DOWNLOAD_NOTIFICATION_PREFS,
+  statistics: DEFAULT_DOWNLOAD_STATISTICS,
+  latestSpeedSample: null,
+  diskSpace: null,
   torrentConfig: DEFAULT_TORRENT_CONFIG,
   torrentConnected: false,
   torrentVersion: null,
   torrentWebApiVersion: null,
   torrentError: null,
+  torrentConnectionState: 'idle',
+  torrentConnectionDetail: {
+    reasonCode: 'disabled',
+    hint: null,
+    processRunning: false,
+    processName: null,
+    managedByApp: false,
+    webUiEnabledInConfig: null,
+    detectedConfigPort: null,
+    detectedOpenPorts: [],
+    httpsEnabledInConfig: false,
+    attempt: 0,
+    maxAttempts: 0,
+    lastConnectedAt: null,
+  },
+  qbitLifecyclePrefs: DEFAULT_QBIT_LIFECYCLE_PREFS,
 };
 
 const WEB_DOWNLOADS_STORAGE_KEY = 'secretarea_web_downloads_v1';
@@ -224,11 +313,38 @@ export function loadWebFallbackSnapshot(): DownloadManagerSnapshot {
     tasks,
     downloadFolder: 'Browser Downloads',
     maxConcurrent: 3,
+    globalSpeedLimitKbps: 0,
+    notificationPrefs: { ...DEFAULT_DOWNLOAD_NOTIFICATION_PREFS },
+    statistics: {
+      ...DEFAULT_DOWNLOAD_STATISTICS,
+      completedCount: tasks.filter((t) => t.status === 'completed').length,
+      totalCompletedBytes: tasks
+        .filter((t) => t.status === 'completed')
+        .reduce((acc, t) => acc + Number(t.totalBytes || t.downloadedBytes || 0), 0),
+    },
+    latestSpeedSample: null,
+    diskSpace: null,
     torrentConfig,
     torrentConnected: false,
     torrentVersion: null,
     torrentWebApiVersion: null,
     torrentError: null,
+    torrentConnectionState: 'idle',
+    torrentConnectionDetail: {
+      reasonCode: 'web_preview',
+      hint: null,
+      processRunning: false,
+      processName: null,
+      managedByApp: false,
+      webUiEnabledInConfig: null,
+      detectedConfigPort: null,
+      detectedOpenPorts: [],
+      httpsEnabledInConfig: false,
+      attempt: 0,
+      maxAttempts: 0,
+      lastConnectedAt: null,
+    },
+    qbitLifecyclePrefs: DEFAULT_QBIT_LIFECYCLE_PREFS,
   };
 }
 
