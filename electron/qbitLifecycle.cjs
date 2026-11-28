@@ -1,3 +1,4 @@
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -36,14 +37,25 @@ function normalizeVersionString(raw) {
 function validateQbitExecutablePath(exePath, platform = process.platform) {
   if (typeof exePath !== 'string' || !exePath.trim()) return '';
   if (/[\x00-\x1f\x7f]/.test(exePath)) return '';
+
   const cleaned = exePath.trim();
   const isWin = platform === 'win32';
-  const resolved = isWin ? path.win32.normalize(cleaned) : path.resolve(cleaned);
-  const isAbs = isWin ? path.win32.isAbsolute(resolved) : path.isAbsolute(resolved);
-  if (!isAbs) return '';
-  const base = (isWin ? path.win32.basename(resolved) : path.basename(resolved)).toLowerCase();
+
+  // Use the target platform's path implementation, not the host OS.
+  // This also allows Linux/macOS paths to be validated in Windows tests.
+  const pathModule = isWin ? path.win32 : path.posix;
+
+  const resolved = isWin
+    ? pathModule.normalize(cleaned)
+    : pathModule.resolve(cleaned);
+
+  if (!pathModule.isAbsolute(resolved)) return '';
+
+  const base = pathModule.basename(resolved).toLowerCase();
+
   if (isWin && base !== 'qbittorrent.exe') return '';
   if (!isWin && !ALLOWED_EXECUTABLE_BASENAMES.has(base)) return '';
+
   return resolved;
 }
 
@@ -57,7 +69,9 @@ function defaultExecFilePromise(cmd, args, options = {}, execFileFn = execFile) 
           timeout: options.timeoutMs || 5000,
           windowsHide: true,
           maxBuffer: 2 * 1024 * 1024,
-          env: options.env ? { ...(options.baseEnv || process.env), ...options.env } : options.baseEnv || process.env,
+          env: options.env
+            ? { ...(options.baseEnv || process.env), ...options.env }
+            : options.baseEnv || process.env,
         },
         (err, stdout, stderr) => {
           resolve({
@@ -94,9 +108,11 @@ function parseQbitIniWebUi(iniContent) {
     startMinimized: false,
     systrayEnabled: false,
   };
+
   if (typeof iniContent !== 'string' || !iniContent.trim()) {
     return result;
   }
+
   result.configFound = true;
   const lines = iniContent.split(/\r?\n/);
   let explicitAddress = '';
@@ -104,8 +120,10 @@ function parseQbitIniWebUi(iniContent) {
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#') || line.startsWith(';') || line.startsWith('[')) continue;
+
     const eqIdx = line.indexOf('=');
     if (eqIdx === -1) continue;
+
     const key = line.slice(0, eqIdx).trim();
     const val = line.slice(eqIdx + 1).trim();
     const normKey = key.replace(/\//g, '\\').toLowerCase();
@@ -122,7 +140,6 @@ function parseQbitIniWebUi(iniContent) {
     } else if (normKey === 'webui\\username') {
       if (val) result.username = val;
     } else if (normKey === 'webui\\localhostauth') {
-      // qBittorrent LocalHostAuth=false means localhost bypass is enabled
       result.localhostAuthDisabled = val.toLowerCase() === 'false';
     } else if (normKey === 'webui\\https\\enabled') {
       result.httpsEnabled = val.toLowerCase() === 'true';
@@ -137,9 +154,10 @@ function parseQbitIniWebUi(iniContent) {
     result.address = explicitAddress;
     const lowerAddr = explicitAddress.toLowerCase();
     result.isLoopbackOnly =
-      lowerAddr === '127.0.0.1' || lowerAddr === 'localhost' || lowerAddr === '::1';
+      lowerAddr === '127.0.0.1' ||
+      lowerAddr === 'localhost' ||
+      lowerAddr === '::1';
   } else {
-    // qBittorrent defaults WebUI\Address to "*" (all interfaces) unless bound explicitly
     result.address = '*';
     result.isLoopbackOnly = false;
   }
@@ -154,6 +172,7 @@ function resolveQbitIniCandidates(deps = {}) {
 
   if (platform === 'win32') {
     const appData = env.APPDATA || path.win32.join(homeDir, 'AppData', 'Roaming');
+
     return [
       path.win32.join(appData, 'qBittorrent', 'qBittorrent.ini'),
       path.win32.join(appData, 'qBittorrent', 'qBittorrent.conf'),
@@ -162,22 +181,31 @@ function resolveQbitIniCandidates(deps = {}) {
 
   if (platform === 'darwin') {
     return [
-      path.join(homeDir, 'Library', 'Preferences', 'qBittorrent', 'qBittorrent.ini'),
-      path.join(homeDir, 'Library', 'Preferences', 'qBittorrent', 'qBittorrent.conf'),
-      path.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.conf'),
+      path.posix.join(homeDir, 'Library', 'Preferences', 'qBittorrent', 'qBittorrent.ini'),
+      path.posix.join(homeDir, 'Library', 'Preferences', 'qBittorrent', 'qBittorrent.conf'),
+      path.posix.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.conf'),
     ];
   }
 
   const xdgConfig = env.XDG_CONFIG_HOME && String(env.XDG_CONFIG_HOME).trim()
     ? String(env.XDG_CONFIG_HOME).trim()
-    : path.join(homeDir, '.config');
+    : path.posix.join(homeDir, '.config');
 
   const candidates = [
-    path.join(xdgConfig, 'qBittorrent', 'qBittorrent.conf'),
-    path.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.conf'),
-    path.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.ini'),
-    path.join(homeDir, '.var', 'app', 'org.qbittorrent.qBittorrent', 'config', 'qBittorrent', 'qBittorrent.conf'),
+    path.posix.join(xdgConfig, 'qBittorrent', 'qBittorrent.conf'),
+    path.posix.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.conf'),
+    path.posix.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.ini'),
+    path.posix.join(
+      homeDir,
+      '.var',
+      'app',
+      'org.qbittorrent.qBittorrent',
+      'config',
+      'qBittorrent',
+      'qBittorrent.conf'
+    ),
   ];
+
   return Array.from(new Set(candidates));
 }
 
@@ -185,6 +213,7 @@ function inspectQbitWebUiConfig(deps = {}) {
   const fsModule = deps.fsModule || fs;
   const candidates = resolveQbitIniCandidates(deps);
   let iniPath = candidates[0] || null;
+
   for (const cand of candidates) {
     try {
       if (cand && fsModule.existsSync(cand)) {
@@ -192,7 +221,7 @@ function inspectQbitWebUiConfig(deps = {}) {
         break;
       }
     } catch {
-      // ignore access errors
+      // Ignore access errors.
     }
   }
 
@@ -214,6 +243,7 @@ function inspectQbitWebUiConfig(deps = {}) {
 
   try {
     const content = fsModule.readFileSync(iniPath, 'utf8');
+
     return {
       iniPath,
       ...parseQbitIniWebUi(content),
@@ -239,7 +269,8 @@ async function detectQbitProcessStatus(deps = {}) {
   const platform = deps.platform || process.platform;
   const execPromise =
     deps.execFilePromise ||
-    ((cmd, args, opts) => defaultExecFilePromise(cmd, args, opts, deps.execFileFn || execFile));
+    ((cmd, args, opts) =>
+      defaultExecFilePromise(cmd, args, opts, deps.execFileFn || execFile));
 
   const processes = [];
 
@@ -249,12 +280,15 @@ async function detectQbitProcessStatus(deps = {}) {
       ['/FI', 'IMAGENAME eq qbittorrent.exe', '/FO', 'CSV', '/NH'],
       { timeoutMs: 3500 }
     );
+
     if (res.ok && res.stdout) {
       for (const rawLine of res.stdout.split(/\r?\n/)) {
         const line = rawLine.trim();
         if (!line || !line.toLowerCase().includes('qbittorrent.exe')) continue;
+
         const pidMatch = line.match(/^"[^"]*qbittorrent\.exe"\s*,\s*"(\d+)"/i);
         const pid = pidMatch ? parseInt(pidMatch[1], 10) : null;
+
         processes.push({
           name: 'qbittorrent.exe',
           pid: Number.isFinite(pid) ? pid : null,
@@ -262,6 +296,7 @@ async function detectQbitProcessStatus(deps = {}) {
         });
       }
     }
+
     return {
       running: processes.length > 0,
       processName: processes[0]?.name || null,
@@ -275,22 +310,27 @@ async function detectQbitProcessStatus(deps = {}) {
       execPromise('pgrep', ['-ix', 'qbittorrent'], { timeoutMs: 2500 }),
       execPromise('pgrep', ['-x', 'qbittorrent-nox'], { timeoutMs: 2500 }),
     ]);
+
     if (guiRes.ok && guiRes.stdout) {
       for (const line of guiRes.stdout.split(/\r?\n/)) {
         const pid = parseInt(line.trim(), 10);
+
         if (Number.isFinite(pid)) {
           processes.push({ name: 'qbittorrent', pid, kind: 'gui' });
         }
       }
     }
+
     if (noxRes.ok && noxRes.stdout) {
       for (const line of noxRes.stdout.split(/\r?\n/)) {
         const pid = parseInt(line.trim(), 10);
+
         if (Number.isFinite(pid)) {
           processes.push({ name: 'qbittorrent-nox', pid, kind: 'nox' });
         }
       }
     }
+
     return {
       running: processes.length > 0,
       processName: processes[0]?.name || null,
@@ -299,7 +339,7 @@ async function detectQbitProcessStatus(deps = {}) {
     };
   }
 
-  // Linux: detect qbittorrent, qbittorrent-nox, Flatpak, or user systemd unit
+  // Linux: detect qbittorrent, qbittorrent-nox, or user systemd unit.
   const [guiRes, noxRes] = await Promise.all([
     execPromise('pgrep', ['-x', 'qbittorrent'], { timeoutMs: 2500 }),
     execPromise('pgrep', ['-x', 'qbittorrent-nox'], { timeoutMs: 2500 }),
@@ -308,14 +348,17 @@ async function detectQbitProcessStatus(deps = {}) {
   if (guiRes.ok && guiRes.stdout) {
     for (const line of guiRes.stdout.split(/\r?\n/)) {
       const pid = parseInt(line.trim(), 10);
+
       if (Number.isFinite(pid)) {
         processes.push({ name: 'qbittorrent', pid, kind: 'gui' });
       }
     }
   }
+
   if (noxRes.ok && noxRes.stdout) {
     for (const line of noxRes.stdout.split(/\r?\n/)) {
       const pid = parseInt(line.trim(), 10);
+
       if (Number.isFinite(pid)) {
         processes.push({ name: 'qbittorrent-nox', pid, kind: 'nox' });
       }
@@ -328,6 +371,7 @@ async function detectQbitProcessStatus(deps = {}) {
       ['--user', 'is-active', 'qbittorrent-nox'],
       { timeoutMs: 2000 }
     );
+
     if (sysRes.ok && String(sysRes.stdout || '').trim().toLowerCase() === 'active') {
       processes.push({ name: 'qbittorrent-nox', pid: null, kind: 'systemd' });
     }
@@ -346,9 +390,11 @@ async function detectInstalledQbitPaths(deps = {}) {
   const fsModule = deps.fsModule || fs;
   const env = deps.env || process.env;
   const homeDir = deps.homeDir || (deps.osModule || os).homedir();
+
   const execPromise =
     deps.execFilePromise ||
-    ((cmd, args, opts) => defaultExecFilePromise(cmd, args, opts, deps.execFileFn || execFile));
+    ((cmd, args, opts) =>
+      defaultExecFilePromise(cmd, args, opts, deps.execFileFn || execFile));
 
   if (platform === 'win32') {
     let executablePath = null;
@@ -377,31 +423,54 @@ async function detectInstalledQbitPaths(deps = {}) {
     if (regRes.ok && regRes.stdout) {
       try {
         const parsed = JSON.parse(regRes.stdout);
+
         if (parsed?.entry?.DisplayVersion) {
           registryVersion = normalizeVersionString(parsed.entry.DisplayVersion) || null;
         }
+
         const rawCandidates = [];
+
         if (parsed?.entry?.InstallLocation) {
-          rawCandidates.push(path.win32.join(String(parsed.entry.InstallLocation), 'qbittorrent.exe'));
+          rawCandidates.push(
+            path.win32.join(String(parsed.entry.InstallLocation), 'qbittorrent.exe')
+          );
         }
+
         if (parsed?.qbitReg?.InstallLocation) {
-          rawCandidates.push(path.win32.join(String(parsed.qbitReg.InstallLocation), 'qbittorrent.exe'));
+          rawCandidates.push(
+            path.win32.join(String(parsed.qbitReg.InstallLocation), 'qbittorrent.exe')
+          );
         }
-        for (const cmdVal of [parsed?.magnetCmd, parsed?.classCmd, parsed?.entry?.UninstallString]) {
+
+        for (const cmdVal of [
+          parsed?.magnetCmd,
+          parsed?.classCmd,
+          parsed?.entry?.UninstallString,
+        ]) {
           const str = String(cmdVal || '');
+
           const exeMatch =
             str.match(/"([^"]*qbittorrent\.exe)"/i) ||
             str.match(/([A-Za-z]:\\[^\r\n"]*qbittorrent\.exe)/i);
+
           if (exeMatch && exeMatch[1]) {
             rawCandidates.push(exeMatch[1]);
-          } else if (str.toLowerCase().includes('qbittorrent') && str.toLowerCase().includes('uninst.exe')) {
+          } else if (
+            str.toLowerCase().includes('qbittorrent') &&
+            str.toLowerCase().includes('uninst.exe')
+          ) {
             const uninstMatch =
-              str.match(/"([^"]*uninst\.exe)"/i) || str.match(/([A-Za-z]:\\[^\r\n"]*uninst\.exe)/i);
+              str.match(/"([^"]*uninst\.exe)"/i) ||
+              str.match(/([A-Za-z]:\\[^\r\n"]*uninst\.exe)/i);
+
             if (uninstMatch && uninstMatch[1]) {
-              rawCandidates.push(path.win32.join(path.win32.dirname(uninstMatch[1]), 'qbittorrent.exe'));
+              rawCandidates.push(
+                path.win32.join(path.win32.dirname(uninstMatch[1]), 'qbittorrent.exe')
+              );
             }
           }
         }
+
         for (const cand of rawCandidates) {
           if (cand && fsModule.existsSync(cand)) {
             executablePath = cand;
@@ -409,7 +478,7 @@ async function detectInstalledQbitPaths(deps = {}) {
           }
         }
       } catch {
-        // continue to fallback path checks
+        // Continue to fallback path checks.
       }
     }
 
@@ -417,11 +486,15 @@ async function detectInstalledQbitPaths(deps = {}) {
       const localAppData = env.LOCALAPPDATA || '';
       const programFiles = env.ProgramFiles || 'C:\\Program Files';
       const programFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+
       const fallbackPaths = [
         path.win32.join(programFiles, 'qBittorrent', 'qbittorrent.exe'),
         path.win32.join(programFilesX86, 'qBittorrent', 'qbittorrent.exe'),
-        localAppData ? path.win32.join(localAppData, 'Programs', 'qBittorrent', 'qbittorrent.exe') : '',
+        localAppData
+          ? path.win32.join(localAppData, 'Programs', 'qBittorrent', 'qbittorrent.exe')
+          : '',
       ].filter(Boolean);
+
       for (const cand of fallbackPaths) {
         if (fsModule.existsSync(cand)) {
           executablePath = cand;
@@ -431,6 +504,7 @@ async function detectInstalledQbitPaths(deps = {}) {
     }
 
     let exeVersion = null;
+
     if (executablePath && fsModule.existsSync(executablePath)) {
       const verRes = await execPromise(
         'powershell.exe',
@@ -444,15 +518,17 @@ async function detectInstalledQbitPaths(deps = {}) {
         ],
         { timeoutMs: 4500, env: { QBIT_EXE_PATH: executablePath } }
       );
+
       if (verRes.ok && verRes.stdout) {
         try {
           const parsedVer = JSON.parse(verRes.stdout);
+
           exeVersion =
             normalizeVersionString(parsedVer?.ProductVersion) ||
             normalizeVersionString(parsedVer?.FileVersion) ||
             null;
         } catch {
-          // ignore
+          // Ignore version parsing errors.
         }
       }
     }
@@ -468,15 +544,17 @@ async function detectInstalledQbitPaths(deps = {}) {
   if (platform === 'darwin') {
     const bundleCandidates = [
       '/Applications/qBittorrent.app',
-      path.join(homeDir, 'Applications', 'qBittorrent.app'),
+      path.posix.join(homeDir, 'Applications', 'qBittorrent.app'),
       '/Applications/qbittorrent.app',
     ];
+
     const cliCandidates = [
       '/opt/homebrew/bin/qbittorrent',
       '/opt/homebrew/bin/qbittorrent-nox',
       '/usr/local/bin/qbittorrent',
       '/usr/local/bin/qbittorrent-nox',
     ];
+
     let executablePath = null;
     let noxExecutablePath = null;
 
@@ -486,11 +564,13 @@ async function detectInstalledQbitPaths(deps = {}) {
         break;
       }
     }
+
     for (const cand of cliCandidates) {
       if (fsModule.existsSync(cand)) {
         if (cand.endsWith('-nox') && !noxExecutablePath) {
           noxExecutablePath = cand;
         }
+
         if (!executablePath) {
           executablePath = cand;
         }
@@ -499,27 +579,36 @@ async function detectInstalledQbitPaths(deps = {}) {
 
     if (!executablePath) {
       const whichRes = await execPromise('which', ['qbittorrent'], { timeoutMs: 2000 });
-      if (whichRes.ok && whichRes.stdout && fsModule.existsSync(whichRes.stdout.split(/\r?\n/)[0])) {
+
+      if (
+        whichRes.ok &&
+        whichRes.stdout &&
+        fsModule.existsSync(whichRes.stdout.split(/\r?\n/)[0])
+      ) {
         executablePath = whichRes.stdout.split(/\r?\n/)[0];
       }
     }
 
     let installedVersion = null;
+
     if (executablePath) {
       if (executablePath.toLowerCase().endsWith('.app')) {
-        const plistPath = path.join(executablePath, 'Contents', 'Info.plist');
+        const plistPath = path.posix.join(executablePath, 'Contents', 'Info.plist');
+
         if (fsModule.existsSync(plistPath)) {
           const plistOut = await execPromise(
             'plutil',
             ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', plistPath],
             { timeoutMs: 2500 }
           );
+
           if (plistOut.ok && plistOut.stdout) {
             installedVersion = normalizeVersionString(plistOut.stdout) || null;
           }
         }
       } else {
         const out = await execPromise(executablePath, ['--version'], { timeoutMs: 2500 });
+
         if (out.ok && out.stdout) {
           installedVersion = normalizeVersionString(out.stdout) || null;
         }
@@ -534,13 +623,22 @@ async function detectInstalledQbitPaths(deps = {}) {
     };
   }
 
-  // Linux: check standard binaries, qbittorrent-nox, PATH via which, and Flatpak
+  // Linux: check standard binaries, qbittorrent-nox, PATH via which, and Flatpak.
   const guiCandidates = [
     '/usr/bin/qbittorrent',
     '/usr/local/bin/qbittorrent',
     '/var/lib/flatpak/exports/bin/org.qbittorrent.qBittorrent',
-    path.join(homeDir, '.local', 'share', 'flatpak', 'exports', 'bin', 'org.qbittorrent.qBittorrent'),
+    path.posix.join(
+      homeDir,
+      '.local',
+      'share',
+      'flatpak',
+      'exports',
+      'bin',
+      'org.qbittorrent.qBittorrent'
+    ),
   ];
+
   const noxCandidates = [
     '/usr/bin/qbittorrent-nox',
     '/usr/local/bin/qbittorrent-nox',
@@ -552,22 +650,30 @@ async function detectInstalledQbitPaths(deps = {}) {
   if (!guiPath) {
     const whichGui = await execPromise('which', ['qbittorrent'], { timeoutMs: 2000 });
     const cand = whichGui.ok ? whichGui.stdout.split(/\r?\n/)[0].trim() : '';
-    if (cand && fsModule.existsSync(cand)) guiPath = cand;
+
+    if (cand && fsModule.existsSync(cand)) {
+      guiPath = cand;
+    }
   }
+
   if (!noxPath) {
     const whichNox = await execPromise('which', ['qbittorrent-nox'], { timeoutMs: 2000 });
     const cand = whichNox.ok ? whichNox.stdout.split(/\r?\n/)[0].trim() : '';
-    if (cand && fsModule.existsSync(cand)) noxPath = cand;
+
+    if (cand && fsModule.existsSync(cand)) {
+      noxPath = cand;
+    }
   }
 
-  // Prefer GUI unless headless (no DISPLAY/WAYLAND_DISPLAY) or only qbittorrent-nox is installed
   const hasDisplay = Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
   const preferredPath = (!hasDisplay && noxPath) ? noxPath : (guiPath || noxPath);
 
   let installedVersion = null;
   const verTarget = preferredPath || noxPath || guiPath;
+
   if (verTarget && !verTarget.includes('flatpak')) {
     const out = await execPromise(verTarget, ['--version'], { timeoutMs: 2500 });
+
     if (out.ok && out.stdout) {
       installedVersion = normalizeVersionString(out.stdout) || null;
     }
@@ -588,10 +694,11 @@ function selectPreferredLaunchTarget(installInfo, deps = {}) {
 
   if (platform === 'linux') {
     const hasDisplay = Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
-    // On headless Linux, or when qbittorrent-nox is installed alongside minimized preference and no GUI is strictly needed:
+
     if (!hasDisplay && installInfo.noxExecutablePath) {
       return installInfo.noxExecutablePath;
     }
+
     if (preferBackground && installInfo.noxExecutablePath && !installInfo.executablePath) {
       return installInfo.noxExecutablePath;
     }
@@ -605,14 +712,21 @@ async function launchQbitProcess(options = {}, deps = {}) {
   const fsModule = deps.fsModule || fs;
   const env = deps.env || process.env;
   const spawnFn = deps.spawnFn || spawn;
+
   const execPromise =
     deps.execFilePromise ||
-    ((cmd, args, opts) => defaultExecFilePromise(cmd, args, opts, deps.execFileFn || execFile));
+    ((cmd, args, opts) =>
+      defaultExecFilePromise(cmd, args, opts, deps.execFileFn || execFile));
+
   const shellModule = deps.shellModule || null;
   const minimized = options.minimized !== false;
 
-  // 1. Pre-launch duplicate check
-  const runningBefore = await detectQbitProcessStatus({ platform, execFilePromise: execPromise });
+  // 1. Pre-launch duplicate check.
+  const runningBefore = await detectQbitProcessStatus({
+    platform,
+    execFilePromise: execPromise,
+  });
+
   if (runningBefore.running) {
     return {
       ok: true,
@@ -626,9 +740,15 @@ async function launchQbitProcess(options = {}, deps = {}) {
 
   const rawExe = options.executablePath;
   const safeExe = validateQbitExecutablePath(rawExe, platform);
+
   if (!safeExe || !fsModule.existsSync(safeExe)) {
     const targetOsLabel =
-      platform === 'darwin' ? 'this Mac' : platform === 'linux' ? 'this Linux system' : 'this PC';
+      platform === 'darwin'
+        ? 'this Mac'
+        : platform === 'linux'
+          ? 'this Linux system'
+          : 'this PC';
+
     return {
       ok: false,
       launched: false,
@@ -638,18 +758,25 @@ async function launchQbitProcess(options = {}, deps = {}) {
     };
   }
 
-  // 2. Platform-specific launch
+  // 2. Platform-specific launch.
   if (platform === 'win32') {
     if (minimized) {
       const psCmd =
         '$p = Start-Process -FilePath $env:QBIT_EXE_PATH -WindowStyle Minimized -PassThru; if ($p) { $p.Id }';
+
       const psRes = await execPromise(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psCmd],
-        { timeoutMs: 6000, env: { QBIT_EXE_PATH: safeExe }, baseEnv: env }
+        {
+          timeoutMs: 6000,
+          env: { QBIT_EXE_PATH: safeExe },
+          baseEnv: env,
+        }
       );
+
       if (psRes.ok) {
         const pidNum = parseInt(psRes.stdout, 10);
+
         return {
           ok: true,
           launched: true,
@@ -669,9 +796,11 @@ async function launchQbitProcess(options = {}, deps = {}) {
         windowsHide: minimized,
         shell: false,
       });
+
       if (child && typeof child.unref === 'function') {
         child.unref();
       }
+
       return {
         ok: true,
         launched: true,
@@ -684,6 +813,7 @@ async function launchQbitProcess(options = {}, deps = {}) {
     } catch (err) {
       if (shellModule && typeof shellModule.openPath === 'function') {
         const errMsg = await shellModule.openPath(safeExe);
+
         if (!errMsg) {
           return {
             ok: true,
@@ -695,8 +825,15 @@ async function launchQbitProcess(options = {}, deps = {}) {
             pid: null,
           };
         }
-        return { ok: false, launched: false, alreadyRunning: false, error: errMsg };
+
+        return {
+          ok: false,
+          launched: false,
+          alreadyRunning: false,
+          error: errMsg,
+        };
       }
+
       return {
         ok: false,
         launched: false,
@@ -709,16 +846,37 @@ async function launchQbitProcess(options = {}, deps = {}) {
   if (platform === 'darwin') {
     const appBundleMatch = safeExe.match(/^(.*\.app)(?:\/Contents\/MacOS\/[^/]+)?$/i);
     const appBundlePath = appBundleMatch ? appBundleMatch[1] : null;
+
     if (appBundlePath) {
-      const args = minimized ? ['-g', '-j', '-a', appBundlePath] : ['-a', appBundlePath];
-      let openRes = await execPromise('open', args, { timeoutMs: 5000, baseEnv: env });
+      const args = minimized
+        ? ['-g', '-j', '-a', appBundlePath]
+        : ['-a', appBundlePath];
+
+      let openRes = await execPromise('open', args, {
+        timeoutMs: 5000,
+        baseEnv: env,
+      });
+
       if (!openRes.ok && minimized) {
-        openRes = await execPromise('open', ['-g', '-a', appBundlePath], { timeoutMs: 5000, baseEnv: env });
+        openRes = await execPromise(
+          'open',
+          ['-g', '-a', appBundlePath],
+          { timeoutMs: 5000, baseEnv: env }
+        );
       }
-      if (!openRes.ok && shellModule && typeof shellModule.openPath === 'function') {
+
+      if (
+        !openRes.ok &&
+        shellModule &&
+        typeof shellModule.openPath === 'function'
+      ) {
         const shellErr = await shellModule.openPath(appBundlePath);
-        if (!shellErr) openRes = { ok: true, stdout: '', stderr: '' };
+
+        if (!shellErr) {
+          openRes = { ok: true, stdout: '', stderr: '' };
+        }
       }
+
       if (openRes.ok) {
         return {
           ok: true,
@@ -730,6 +888,7 @@ async function launchQbitProcess(options = {}, deps = {}) {
           pid: null,
         };
       }
+
       return {
         ok: false,
         launched: false,
@@ -739,7 +898,7 @@ async function launchQbitProcess(options = {}, deps = {}) {
     }
   }
 
-  // Linux & macOS CLI / Homebrew / qbittorrent-nox
+  // Linux & macOS CLI / Homebrew / qbittorrent-nox.
   try {
     const child = spawnFn(safeExe, [], {
       detached: true,
@@ -747,16 +906,18 @@ async function launchQbitProcess(options = {}, deps = {}) {
       env,
       shell: false,
     });
+
     if (child && typeof child.unref === 'function') {
       child.unref();
     }
+
     return {
       ok: true,
       launched: true,
       alreadyRunning: false,
       minimized,
       executablePath: safeExe,
-      processName: path.basename(safeExe),
+      processName: path.posix.basename(safeExe),
       pid: child?.pid ?? null,
     };
   } catch (err) {

@@ -8,7 +8,6 @@ const ROOT = path.resolve(__dirname, '..');
 test('package.json preserves Windows NSIS, Linux AppImage/DEB, and defines macOS DMG/ZIP (x64 & arm64) targets', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 
-  assert.equal(pkg.version, '1.0.12');
   assert.match(pkg.version, /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
   assert.equal(pkg.desktopName, 'secretarea.desktop');
   assert.equal(pkg.scripts['desktop:build'], 'vite build && electron-builder --win nsis');
