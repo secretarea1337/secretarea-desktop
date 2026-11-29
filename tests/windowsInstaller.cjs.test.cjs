@@ -76,11 +76,36 @@ test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom ar
   assert.equal(bmp.readUInt16LE(28), 24);
 
   // Verify every ICO has 5 valid multi-resolution entries
+    // Verify generated ICO resources.
+  // Progress must exactly match the original SecretArea installer logo.
+  const sourceInstallerIconPath = path.join(
+    REPO_ROOT,
+    'build',
+    'installer',
+    'installer-icon.ico'
+  );
+
+  const sourceInstallerIcon = fs.readFileSync(sourceInstallerIconPath);
+
   for (const icoPath of report.icons) {
     const buf = fs.readFileSync(icoPath);
-    assert.equal(buf.readUInt16LE(0), 0);
-    assert.equal(buf.readUInt16LE(2), 1);
-    assert.equal(buf.readUInt16LE(4), 5);
+
+    assert.equal(buf.readUInt16LE(0), 0, `${icoPath}: invalid ICO reserved field`);
+    assert.equal(buf.readUInt16LE(2), 1, `${icoPath}: invalid ICO type`);
+
+    if (path.basename(icoPath) === 'progress.ico') {
+      assert.deepEqual(
+        buf,
+        sourceInstallerIcon,
+        'progress.ico must exactly match the original SecretArea installer logo'
+      );
+    } else {
+      assert.equal(
+        buf.readUInt16LE(4),
+        5,
+        `${icoPath}: expected 5 multi-resolution entries`
+      );
+    }
   }
 
   // Verify fallback path succeeds cleanly without throwing when custom PNG is missing
@@ -103,9 +128,10 @@ test('secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand pale
   }
 
   assert.match(content, /Welcome to SecretArea Desktop/);
-  assert.match(content, /Your gaming world, your way\./);
+  assert.match(content, /Everything in One Launcher/);
+  assert.match(content, /Installation Progress/);
   assert.match(content, /Welcome to the Pack!/);
-  assert.match(content, /SecretArea Desktop is ready\./);
+  assert.match(content, /Ready to Launch/);
   assert.match(content, /Launch SecretArea Desktop now/);
   assert.match(content, /StdUtils\.ExecShellAsUser/);
   assert.match(content, /--updated/);
@@ -119,7 +145,7 @@ test('secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand pale
     if (!byKey.has(m[1])) byKey.set(m[1], new Set());
     byKey.get(m[1]).add(m[2]);
   }
-  assert.ok(byKey.size >= 25, 'Expected comprehensive SA_ localization keys');
+  assert.ok(byKey.size >= 18, 'Expected comprehensive SA_ localization keys across all 4 LCIDs');
   for (const [key, lcids] of byKey.entries()) {
     for (const lcid of ['1033', '1036', '3082', '1025']) {
       assert.ok(lcids.has(lcid), `LangString ${key} missing LCID ${lcid}`);
@@ -132,6 +158,110 @@ test('secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand pale
   assert.doesNotMatch(content, /MapDialogRect\([^)]*\)\s+i\.r0/, 'SA_MapRect must not clobber $0');
   assert.match(content, /0xFFFFFFE0/, 'Header icon style switch must mask SS_TYPEMASK before setting SA_SS_ICON');
   assert.match(content, /Pop \$0\r?\n\s*Pop \$1\r?\n\s*Push \$saTmpBmp/, 'SecretAreaRenderSidebarBitmap must restore $0 and $1 without leaking stack items');
+
+  // Phase 1 Win32 Z-order, STM_SETICON, progress card, Finish label, and simplified card/header guards
+  assert.doesNotMatch(
+    content,
+    /\$\{SA_STM_SETICON\}\s+\$\{SA_IMAGE_ICON\}/,
+    'STM_SETICON must pass HICON in wParam and 0 in lParam, never SA_IMAGE_ICON in wParam'
+  );
+  assert.match(content, /SendMessage\s+\$mui\.Header\.Image\s+\$\{SA_STM_SETICON\}\s+\$1\s+0/);
+  assert.match(content, /SendMessage\s+\$saCardHwnd\s+\$\{SA_STM_SETICON\}\s+\$0\s+0/);
+  assert.match(content, /SA_SS_CENTERIMAGE/);
+  assert.match(content, /SA_SS_ENDELLIPSIS/);
+
+  // Header subtext hidden globally and all native pages snapped strictly inside 1018 bounds
+  assert.match(content, /Function SecretAreaGuiInit[\s\S]*?Call SecretAreaEnableSingleLineLabel[\s\S]*?Call SecretAreaHideHeaderSubText/);
+  assert.match(content, /Function SecretAreaInstallModeShow[\s\S]*?Call SecretAreaHideHeaderSubText[\s\S]*?Call SecretAreaSnapPageTo1018/);
+  assert.match(content, /Function \.onVerifyInstDir[\s\S]*?Call SecretAreaHideHeaderSubText[\s\S]*?Call SecretAreaSnapPageTo1018/);
+
+  // Feature cards, Welcome hero, InstFiles card, and Finish hero/checkbox must create foreground controls BEFORE background bitmaps
+  // and render ONLY icon + single concise title (no subtitles, badges, or description lines)
+  const featureMacroMatch = content.match(/!macro SA_RenderFeatureCard[\s\S]*?!macroend/);
+  assert.ok(featureMacroMatch, 'Expected !macro SA_RenderFeatureCard');
+  assert.match(
+    featureMacroMatch[0],
+    /!macro SA_RenderFeatureCard COL YPCT HPCT ICON_FILE TITLE_TXT OUT_BMP OUT_ICON[\s\S]*?\$\{NSD_CreateIcon\}[\s\S]*?SetCtlColors \$saCardHwnd "" "171B2B"[\s\S]*?\$\{NSD_CreateLabel\}[\s\S]*?Call SecretAreaEnableSingleLineLabel[\s\S]*?\$\{NSD_CreateBitmap\}[\s\S]*?Call SecretAreaPrepBoxBitmapStyle[\s\S]*?SetWindowPos\(p \$saCardHwnd, p 1/
+  );
+  assert.equal(
+    (featureMacroMatch[0].match(/\$\{NSD_CreateLabel\}/g) || []).length,
+    1,
+    'SA_RenderFeatureCard must create only one label (icon + concise title only)'
+  );
+
+     assert.match(
+    content,
+    /Function SecretAreaWelcomeShow[\s\S]*?!insertmacro MUI_HEADER_TEXT "\$\(SA_WELCOME_TITLE\)" ""[\s\S]*?Call SecretAreaSetHeaderIcon[\s\S]*?Push "\$\(SA_WELCOME_BRAND_TITLE\)"[\s\S]*?Call SecretAreaSetHeaderTitle[\s\S]*?Call SecretAreaHideHeaderSubText[\s\S]*?Call SecretAreaMeasureClient[\s\S]*?\$\{NSD_CreateIcon\}[\s\S]*?\$\{NSD_CreateLabel\}[\s\S]*?\$\(SA_WELCOME_HERO_T\)[\s\S]*?Call SecretAreaEnableSingleLineLabel[\s\S]*?\$\{NSD_CreateBitmap\}[\s\S]*?SetWindowPos\(p \$saCardHwnd, p 1/
+  );
+
+  assert.match(
+    content,
+    /Function SecretAreaInstFilesShow[\s\S]*?!insertmacro MUI_HEADER_TEXT "\$\(SA_PROGRESS_H_TITLE\)" ""[\s\S]*?SA_PROGRESS_BRAND_TITLE[\s\S]*?WM_SETTEXT[\s\S]*?SA_PROGRESS_H_TITLE[\s\S]*?EnableWindow \$mui\.Button\.Back 0[\s\S]*?EnableWindow \$mui\.Button\.Next 0[\s\S]*?SA_BM_SETSTYLE[\s\S]*?Call SecretAreaSnapPageTo1018[\s\S]*?ShowWindow \$mui\.InstFilesPage\.Text \$\{SW_HIDE\}[\s\S]*?SA_WS_CLIPSIBLINGS[\s\S]*?p 3002[\s\S]*?SetCtlColors \$saCardHwnd "" "171B2B"[\s\S]*?p 3003[\s\S]*?p 3001[\s\S]*?SetWindowPos\(p \$saCardHwnd, p 1/
+  );
+  
+    assert.match(
+    content,
+    /Function SecretAreaFinishShow[\s\S]*?!insertmacro MUI_HEADER_TEXT "\$\(SA_FINISH_HEADER_TITLE\)" ""[\s\S]*?Push "\$PLUGINSDIR\\sa-completion.ico"[\s\S]*?Call SecretAreaSetHeaderIcon[\s\S]*?Push "\$\(SA_FINISH_HEADER_TITLE\)"[\s\S]*?Call SecretAreaSetHeaderTitle[\s\S]*?Call SecretAreaHideHeaderSubText[\s\S]*?EnableWindow \$mui\.Button\.Next 1[\s\S]*?SA_BM_SETSTYLE[\s\S]*?Call SecretAreaMeasureClient[\s\S]*?\$\{NSD_CreateIcon\}[\s\S]*?\$\(SA_FINISH_HERO_T\)[\s\S]*?Call SecretAreaEnableSingleLineLabel[\s\S]*?\$\{NSD_CreateBitmap\}[\s\S]*?SetWindowPos\(p \$saCardHwnd, p 1[\s\S]*?\$\{NSD_CreateCheckbox\}[\s\S]*?\$\{NSD_CreateBitmap\}[\s\S]*?SetWindowPos\(p \$saCardHwnd, p 1/
+  );
+
+  // Visual layout correction invariants: pixel-measured non-overlapping columns, SS_NOPREFIX, WS_CLIPSIBLINGS, no duplicate hero heading
+  assert.match(content, /Function SecretAreaMeasureClient[\s\S]*?IntOp \$saColW \$saUsableW - \$saGapPx[\s\S]*?IntOp \$saCol2X \$saColW \+ \$saGapPx[\s\S]*?IntOp \$saCol2W \$saUsableW - \$saCol2X/);
+  assert.match(content, /SA_SS_NOPREFIX/);
+  assert.match(content, /SA_SS_REALSIZECONTROL/);
+  assert.match(content, /SA_WS_CLIPSIBLINGS/);
+  assert.doesNotMatch(
+    content,
+    /Function SecretAreaWelcomeShow[\s\S]*?nsDialogs::Create 1018[\s\S]*?\$\(SA_WELCOME_TITLE\)[\s\S]*?\$\{NSD_CreateBitmap\}/,
+    'Welcome hero panel must not repeat the top header SA_WELCOME_TITLE verbatim'
+  );
+
+  // Removed subtitles, secondary card descriptions, and progress phase label must not exist
+  for (const removedSymbol of [
+    'SA_WELCOME_SUB',
+    'SA_WELCOME_BADGE',
+    'SA_WELCOME_HERO_S',
+    'SA_WELCOME_INTRO',
+    'SA_FEAT_DOWNLOADS_D',
+    'SA_PROGRESS_H_SUB',
+    'SA_PHASE_PREPARING',
+    'SA_FINISH_SUB',
+    'SA_FINISH_BADGE',
+    'SA_FINISH_HERO_S',
+    'SA_FINISH_DESC',
+    '\\$saPhaseLabel',
+  ]) {
+    assert.doesNotMatch(content, new RegExp(removedSymbol), `Removed secondary text/control ${removedSymbol} must remain absent`);
+  }
+  assert.doesNotMatch(content, /\bp 3004\b/, 'Progress card must not create secondary phase control 3004');
+
+  // Ensure no literal underscore characters appear inside user-facing LangString texts
+  for (const m of content.matchAll(/^LangString\s+(SA_[A-Z0-9_]+)\s+\d+\s+"([^"]*)"/gm)) {
+    assert.ok(!m[2].includes('_'), `LangString ${m[1]} must not contain literal underscore: ${m[2]}`);
+  }
+
+  // Ensure InstFiles auto-closes into Finish page cleanly and updates final phase status
+  assert.match(content, /!macro customInstall[\s\S]*?\$\(SA_PHASE_COMPLETE\)[\s\S]*?SetAutoClose true/);
+  assert.match(content, /Function SecretAreaInstFilesShow[\s\S]*?ShowWindow \$mui\.InstFilesPage\.Log \$\{SW_HIDE\}/);
+
+  // Unwanted 2u marquee glow bar removed & Finish button/hint aligned
+  assert.doesNotMatch(content, /\$saGlowBar|SA_PBS_MARQUEE/, '2u marquee bar caused corner border artifacts and must remain removed');
+  assert.match(content, /SendMessage \$mui\.Button\.Next \$\{WM_SETTEXT\} 0 "STR:\$\(SA_FINISH_BTN\)"/);
+  assert.doesNotMatch(content, /STR:\$\(\^CloseBtn\)/);
+
+  // Completion page advertises only verified capabilities and never claims an OS Game Mode toggle
+  for (const verifiedCard of [
+    'SA_FEAT_DOWNLOADS_T',
+    'SA_FEAT_HARDWARE_T',
+    'SA_FEAT_DESKTOP_T',
+    'SA_FEAT_UPDATES_T',
+  ]) {
+    assert.match(content, new RegExp(`Function SecretAreaFinishShow[\\s\\S]*?${verifiedCard}`));
+  }
+  assert.doesNotMatch(
+    content,
+    /Gaming mode|Mode jeu|Modo juego|وضع اللعب/i,
+    'Installer copy must not advertise an OS Game Mode toggle'
+  );
 });
 
 test('NSIS compiler builds uninstaller and full installer cleanly with -WX (warnings as errors)', async (t) => {
