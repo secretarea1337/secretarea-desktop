@@ -163,7 +163,7 @@
       "icon": "packaging/mac/icon.icns",
       "background": "packaging/mac/dmg-background.png",
       "iconSize": 108,
-      "textSize": 13,
+      "iconTextSize": 13,
       "window": {
         "width": 660,
         "height": 420
