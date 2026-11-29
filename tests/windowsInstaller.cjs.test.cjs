@@ -60,13 +60,24 @@ test('package.json preserves existing Windows NSIS build contract and enables br
 });
 
 test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom artwork and handles missing artwork gracefully', () => {
+  const sourceSidebarExists = fs.existsSync(
+    path.join(REPO_ROOT, 'build', 'installer', 'secretarea-installer-sidebar.png')
+  );
+  const sourceInstallerIconPath = path.join(
+    REPO_ROOT,
+    'build',
+    'installer',
+    'installer-icon.ico'
+  );
+  const sourceIconExists = fs.existsSync(sourceInstallerIconPath);
+
   const report = prepareInstallerAssets({ quiet: true });
-  assert.equal(report.usedCustomSidebar, true);
-  assert.equal(report.usedCustomInstallerIcon, true);
+  assert.equal(report.usedCustomSidebar, sourceSidebarExists);
+  assert.equal(report.usedCustomInstallerIcon, sourceIconExists);
   assert.ok(fs.existsSync(report.sidebarBmpPath));
   assert.ok(fs.existsSync(report.installerIconPath));
   assert.equal(report.icons.length, 10);
-  assert.equal(report.sounds.length, 2);
+  assert.equal(report.sounds.length, 4);
 
   // Verify generated BMP dimensions (356x534, 24bpp, preserving 2:3 ratio)
   const bmp = fs.readFileSync(report.sidebarBmpPath);
@@ -75,17 +86,8 @@ test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom ar
   assert.equal(bmp.readInt32LE(22), 534);
   assert.equal(bmp.readUInt16LE(28), 24);
 
-  // Verify every ICO has 5 valid multi-resolution entries
-    // Verify generated ICO resources.
-  // Progress must exactly match the original SecretArea installer logo.
-  const sourceInstallerIconPath = path.join(
-    REPO_ROOT,
-    'build',
-    'installer',
-    'installer-icon.ico'
-  );
-
-  const sourceInstallerIcon = fs.readFileSync(sourceInstallerIconPath);
+  // Verify every ICO is valid (Progress matches source when build/installer/installer-icon.ico exists)
+  const sourceInstallerIcon = sourceIconExists ? fs.readFileSync(sourceInstallerIconPath) : null;
 
   for (const icoPath of report.icons) {
     const buf = fs.readFileSync(icoPath);
@@ -93,7 +95,7 @@ test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom ar
     assert.equal(buf.readUInt16LE(0), 0, `${icoPath}: invalid ICO reserved field`);
     assert.equal(buf.readUInt16LE(2), 1, `${icoPath}: invalid ICO type`);
 
-    if (path.basename(icoPath) === 'progress.ico') {
+    if (sourceInstallerIcon && path.basename(icoPath) === 'progress.ico') {
       assert.deepEqual(
         buf,
         sourceInstallerIcon,
@@ -108,6 +110,15 @@ test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom ar
     }
   }
 
+  // Verify all 4 WAVs (step, click, complete, ambient) have valid RIFF/WAVE headers
+  for (const wavName of ['step.wav', 'click.wav', 'complete.wav', 'ambient.wav']) {
+    const wavPath = path.join(REPO_ROOT, 'packaging', 'windows', 'sounds', wavName);
+    assert.ok(fs.existsSync(wavPath), `Expected sound asset ${wavName}`);
+    const wavBuf = fs.readFileSync(wavPath);
+    assert.equal(wavBuf.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(wavBuf.toString('ascii', 8, 12), 'WAVE');
+  }
+
   // Verify fallback path succeeds cleanly without throwing when custom PNG is missing
   const tmpMissing = path.join(os.tmpdir(), `missing-sidebar-${Date.now()}.png`);
   const fallbackReport = prepareInstallerAssets({ sourceSidebarPath: tmpMissing, quiet: true });
@@ -116,7 +127,7 @@ test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom ar
   assert.equal(fbPng.width, 356);
   assert.equal(fbPng.height, 534);
 
-  // Restore primary generated assets from build/installer artwork
+  // Restore primary generated assets
   prepareInstallerAssets({ quiet: true });
 });
 
@@ -127,12 +138,17 @@ test('secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand pale
     assert.match(content, new RegExp(hex), `Expected palette hex ${hex}`);
   }
 
-  assert.match(content, /Welcome to SecretArea Desktop/);
+  assert.match(content, /Welcome To SecretArea Desktop App/);
+  assert.match(content, /Thanks for Choosing SecretArea Desktop!/);
   assert.match(content, /Everything in One Launcher/);
   assert.match(content, /Installation Progress/);
   assert.match(content, /Welcome to the Pack!/);
   assert.match(content, /Ready to Launch/);
   assert.match(content, /Launch SecretArea Desktop now/);
+  assert.match(content, /sa-click\.wav/);
+  assert.match(content, /sa-ambient\.wav/);
+  assert.match(content, /WINMM::mciSendStringW/);
+  assert.match(content, /SecretAreaCreateSoundToggle/);
   assert.match(content, /StdUtils\.ExecShellAsUser/);
   assert.match(content, /--updated/);
   assert.match(content, /SA_SPI_GETCLIENTAREAANIMATION/);

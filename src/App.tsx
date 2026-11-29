@@ -188,6 +188,8 @@ import {
   playCursorClickSound,
   playCursorHoverSound,
   setUiCursorVolume,
+  startCalmAmbientSound,
+  stopCalmAmbientSound,
 } from './utils/uiCursorSounds';
 import { CustomCursorOverlay } from './components/CustomCursorOverlay';
 import {
@@ -849,25 +851,38 @@ export default function App() {
     setUiCursorVolume(normalized);
   }, [launcherSettings.soundVolume]);
 
-  // Ambient console background music/soundscape based on active Settings theme & ambient music toggle
+  // Ambient console / calm background music based on active theme, onboarding & ambient toggle
   useEffect(() => {
     const canPlayAmbient =
       soundEnabled && launcherSettings.ambientMusicEnabled && hasSoundVolume;
+    const canPlayDefaultCalm =
+      soundEnabled &&
+      hasSoundVolume &&
+      (onboardingPhase === 'active' || launcherSettings.ambientMusicEnabled);
+
     if (activeTheme === 'ps5' && canPlayAmbient) {
       stopXboxAmbientSound();
+      stopCalmAmbientSound();
       startPsAmbientSound();
     } else if (activeTheme === 'xbox' && canPlayAmbient) {
       stopPsAmbientSound();
+      stopCalmAmbientSound();
       startXboxAmbientSound();
+    } else if (activeTheme === 'default' && canPlayDefaultCalm) {
+      stopPsAmbientSound();
+      stopXboxAmbientSound();
+      startCalmAmbientSound();
     } else {
       stopPsAmbientSound();
       stopXboxAmbientSound();
+      stopCalmAmbientSound();
     }
     return () => {
       stopPsAmbientSound();
       stopXboxAmbientSound();
+      stopCalmAmbientSound();
     };
-  }, [activeTheme, soundEnabled, launcherSettings.ambientMusicEnabled, hasSoundVolume]);
+  }, [activeTheme, onboardingPhase, soundEnabled, launcherSettings.ambientMusicEnabled, hasSoundVolume]);
 
   // Global interactive & custom cursor click + hover sound effects across all themes
   useEffect(() => {
@@ -2473,6 +2488,8 @@ export default function App() {
             settings={launcherSettings}
             activeTheme={activeTheme}
             activeOsTheme={activeOsTheme}
+            soundEnabled={effectiveSoundEnabled}
+            onToggleSound={handleToggleSound}
             setupState={qbitSetupState}
             torrentConfig={downloadSnapshot.torrentConfig}
             torrentConnected={downloadSnapshot.torrentConnected}

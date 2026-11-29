@@ -141,6 +141,30 @@ interface SecretAreaSystemBridge {
   getSpecs: (forceRefresh?: boolean) => Promise<DesktopSystemSpecsPayload | null>;
 }
 
+export interface DesktopInstallerStatusPayload {
+  platform: string;
+  packageType: string;
+  isPackaged: boolean;
+  isInstalled: boolean;
+  canInstall: boolean;
+  targetPath: string | null;
+  sourcePath: string | null;
+}
+
+export interface DesktopInstallerResult {
+  ok: boolean;
+  alreadyInstalled?: boolean;
+  targetPath?: string | null;
+  needsRelaunch?: boolean;
+  error?: string;
+  status?: DesktopInstallerStatusPayload;
+}
+
+interface SecretAreaInstallerBridge {
+  getStatus: () => Promise<DesktopInstallerStatusPayload | null>;
+  installApp: () => Promise<DesktopInstallerResult | null>;
+}
+
 interface SecretAreaDesktopGlobal {
   isDesktop?: boolean;
   platform?: string;
@@ -149,6 +173,18 @@ interface SecretAreaDesktopGlobal {
   system?: SecretAreaSystemBridge;
   settings?: SecretAreaSettingsBridge;
   appearance?: SecretAreaAppearanceBridge;
+  installer?: SecretAreaInstallerBridge;
+}
+
+export function getDesktopInstallerBridge(): SecretAreaInstallerBridge | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    secretAreaDesktop?: SecretAreaDesktopGlobal;
+  };
+  if (!win.secretAreaDesktop?.isDesktop || !win.secretAreaDesktop?.installer) {
+    return null;
+  }
+  return win.secretAreaDesktop.installer;
 }
 
 export function getDesktopAppearanceBridge(): SecretAreaAppearanceBridge | null {

@@ -816,6 +816,13 @@ export interface LauncherTranslations {
     step4Guide: string;
     step5Guide: string;
     platformHint: string;
+    soundOnLabel: string;
+    soundOffLabel: string;
+    osInstallTitle: string;
+    osInstallDesc: string;
+    osInstallBtn: string;
+    osInstallingBtn: string;
+    osInstalledMsg: string;
   };
   updater: {
     title: string;
@@ -2365,7 +2372,7 @@ const EN: LauncherTranslations = {
     stepReady: 'Ready',
     firstTimeNotice: 'One-time first-launch setup',
     welcomeEyebrow: 'SecretArea Desktop',
-    welcomeTitle: 'Welcome to SecretArea',
+    welcomeTitle: 'Welcome To SecretArea Desktop App',
     welcomeSubtitle: 'Personalize your launcher style, language, and download tools in under a minute before entering the workspace.',
     welcomeFeature1Title: '01. Theme & Language',
     welcomeFeature1Desc: 'Pick Dark, Light, PlayStation 5, Xbox Nexus, or build your own Custom Theme in 4 languages.',
@@ -2411,7 +2418,7 @@ const EN: LauncherTranslations = {
     finalizingPhase2: 'Syncing download workspace...',
     finalizingPhase3: 'Launch checks verified!',
     congratsEyebrow: 'Setup Complete',
-    congratsTitle: 'Congratulations! SecretArea Desktop is ready.',
+    congratsTitle: 'Thanks for Choosing SecretArea — Ready to Play!',
     congratsSubtitle: 'Configured for fast downloads and live FPS telemetry.',
     summaryThemeLabel: 'Active Theme',
     summaryLanguageLabel: 'Language',
@@ -2450,6 +2457,13 @@ const EN: LauncherTranslations = {
     step4Guide: 'Connect SecretArea to qBittorrent local Web UI (127.0.0.1 only) so magnet links and .torrent files show live speed, seeds, peers, ETA, and ratio right inside SecretArea.',
     step5Guide: 'Review the summary of choices you just configured. All of these options stay unlocked anytime inside the Settings page.',
     platformHint: 'Adaptive desktop & compact viewport UI',
+    soundOnLabel: 'Sound: On',
+    soundOffLabel: 'Sound: Off',
+    osInstallTitle: 'Desktop Integration Ready',
+    osInstallDesc: 'Install SecretArea into your system applications menu with icons and deep links.',
+    osInstallBtn: 'Install to System',
+    osInstallingBtn: 'Installing...',
+    osInstalledMsg: 'Integrated with your system launcher!',
   },
   updater: {
     title: 'About & Updates',
@@ -4017,7 +4031,7 @@ const FR: LauncherTranslations = {
     stepReady: 'Prêt',
     firstTimeNotice: 'Configuration unique au premier lancement',
     welcomeEyebrow: 'SecretArea Desktop',
-    welcomeTitle: 'Bienvenue dans SecretArea',
+    welcomeTitle: 'Bienvenue dans l’application SecretArea Desktop',
     welcomeSubtitle: 'Personnalisez votre thème, votre langue et vos outils de téléchargement en moins d’une minute avant d’ouvrir le lanceur.',
     welcomeFeature1Title: '01. Thème & Langue',
     welcomeFeature1Desc: 'Choisissez Sombre, Clair, PS5, Xbox Nexus ou créez votre Thème personnalisé en 4 langues.',
@@ -4063,7 +4077,7 @@ const FR: LauncherTranslations = {
     finalizingPhase2: 'Préparation des téléchargements...',
     finalizingPhase3: 'Vérifications terminées !',
     congratsEyebrow: 'Configuration terminée',
-    congratsTitle: 'Félicitations ! SecretArea Desktop est prêt.',
+    congratsTitle: 'Merci d’avoir choisi SecretArea — Prêt à jouer !',
     congratsSubtitle: 'Configuré pour des téléchargements rapides et le suivi FPS.',
     summaryThemeLabel: 'Thème actif',
     summaryLanguageLabel: 'Langue',
@@ -4102,6 +4116,13 @@ const FR: LauncherTranslations = {
     step4Guide: 'Connectez SecretArea à la Web UI locale (127.0.0.1 uniquement) pour afficher vitesse, sources, pairs, ETA et ratio des magnets et .torrent.',
     step5Guide: 'Vérifiez le récapitulatif de vos choix ci-dessous. Tous ces réglages restent modifiables à tout moment dans les Paramètres.',
     platformHint: 'Interface réactive petit et grand écran',
+    soundOnLabel: 'Son : Activé',
+    soundOffLabel: 'Son : Coupé',
+    osInstallTitle: 'Intégration système disponible',
+    osInstallDesc: 'Installez SecretArea dans votre menu d’applications avec son icône et les liens profonds.',
+    osInstallBtn: 'Installer sur le système',
+    osInstallingBtn: 'Installation...',
+    osInstalledMsg: 'Intégré au lanceur système !',
   },
   updater: {
     title: 'À propos & Mises à jour',
@@ -5669,7 +5690,7 @@ const ES: LauncherTranslations = {
     stepReady: 'Listo',
     firstTimeNotice: 'Configuración única tras instalar',
     welcomeEyebrow: 'SecretArea Desktop',
-    welcomeTitle: 'Bienvenido a SecretArea',
+    welcomeTitle: 'Bienvenido a la aplicación SecretArea Desktop',
     welcomeSubtitle: 'Personaliza tu estilo, idioma y herramientas de descarga en menos de un minuto antes de entrar en el lanzador.',
     welcomeFeature1Title: '01. Tema e Idioma',
     welcomeFeature1Desc: 'Elige Oscuro, Claro, PlayStation 5, Xbox Nexus o crea tu Tema Personalizado en 4 idiomas.',
@@ -5715,7 +5736,7 @@ const ES: LauncherTranslations = {
     finalizingPhase2: 'Preparando descargas y torrent...',
     finalizingPhase3: '¡Verificaciones listas!',
     congratsEyebrow: 'Configuración completada',
-    congratsTitle: '¡Felicidades! SecretArea Desktop está listo.',
+    congratsTitle: '¡Gracias por elegir SecretArea — Listo para jugar!',
     congratsSubtitle: 'Listo para descargas rápidas y telemetría FPS en vivo.',
     summaryThemeLabel: 'Tema activo',
     summaryLanguageLabel: 'Idioma',
@@ -5754,6 +5775,13 @@ const ES: LauncherTranslations = {
     step4Guide: 'Conecta SecretArea con la Web UI local (solo 127.0.0.1) para ver velocidad DL/UL, semillas, pares, ETA y ratio en enlaces magnet y .torrent.',
     step5Guide: 'Revisa el resumen de tu configuración inicial. Todos estos ajustes se pueden modificar en cualquier momento desde Ajustes.',
     platformHint: 'Diseño adaptable a pantallas pequeñas y grandes',
+    soundOnLabel: 'Sonido: Sí',
+    soundOffLabel: 'Sonido: No',
+    osInstallTitle: 'Integración del sistema lista',
+    osInstallDesc: 'Instala SecretArea en tu menú de aplicaciones con icono y enlaces directos.',
+    osInstallBtn: 'Instalar en el sistema',
+    osInstallingBtn: 'Instalando...',
+    osInstalledMsg: '¡Integrado en el sistema!',
   },
   updater: {
     title: 'Acerca de y Actualizaciones',
@@ -7321,7 +7349,7 @@ const AR: LauncherTranslations = {
     stepReady: 'جاهز',
     firstTimeNotice: 'إعداد لمرة واحدة عند أول تشغيل بعد التثبيت',
     welcomeEyebrow: 'SecretArea لسطح المكتب',
-    welcomeTitle: 'مرحباً بك في SecretArea',
+    welcomeTitle: 'مرحباً بك في تطبيق SecretArea Desktop',
     welcomeSubtitle: 'خصّص المظهر واللغة وأدوات التحميل في أقل من دقيقة قبل الدخول إلى مساحة العمل.',
     welcomeFeature1Title: '01. المظهر واللغة',
     welcomeFeature1Desc: 'اختر الوضع الداكن أو الفاتح أو PS5 أو Xbox Nexus أو أنشئ مظهرك المخصص بـ 4 لغات.',
@@ -7367,7 +7395,7 @@ const AR: LauncherTranslations = {
     finalizingPhase2: 'تجهيز التنزيلات والتورنت...',
     finalizingPhase3: 'تم تجهيز كل شيء بنجاح!',
     congratsEyebrow: 'اكتمل الإعداد',
-    congratsTitle: 'تهانينا! SecretArea Desktop جاهز الآن.',
+    congratsTitle: 'شكراً لاختيارك SecretArea — جاهز للعب الآن!',
     congratsSubtitle: 'جاهز للتنزيلات السريعة ومراقبة الإطارات والعتاد.',
     summaryThemeLabel: 'المظهر النشط',
     summaryLanguageLabel: 'اللغة',
@@ -7406,6 +7434,13 @@ const AR: LauncherTranslations = {
     step4Guide: 'اربط SecretArea بواجهة الويب المحلية (127.0.0.1 فقط) لمتابعة روابط Magnet وملفات .torrent بالسرعة والبذور والأقران والوقت المتبقي مباشرة.',
     step5Guide: 'راجع ملخص الاختيارات التي قمت بضبطها الآن. ويمكنك تعديل أي إعداد منها لاحقاً في أي وقت من صفحة الإعدادات.',
     platformHint: 'تصميم متجاوب للشاشات الصغيرة والكبيرة',
+    soundOnLabel: 'الصوت: يعمل',
+    soundOffLabel: 'الصوت: صامت',
+    osInstallTitle: 'التكامل مع النظام جاهز',
+    osInstallDesc: 'ثبّت SecretArea في قائمة تطبيقات النظام مع الأيقونة وروابط التشغيل.',
+    osInstallBtn: 'تثبيت في النظام',
+    osInstallingBtn: 'جارٍ التثبيت...',
+    osInstalledMsg: 'تم التثبيت في قائمة النظام بنجاح!',
   },
   updater: {
     title: 'حول التطبيق والتحديثات',

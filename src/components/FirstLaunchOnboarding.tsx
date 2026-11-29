@@ -24,10 +24,16 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkle,
+  SpeakerHigh,
+  SpeakerSlash,
   SpinnerGap,
   Sun,
   WarningCircle,
 } from '@phosphor-icons/react';
+import {
+  getDesktopInstallerBridge,
+  type DesktopInstallerStatusPayload,
+} from '../services/desktopUpdater';
 import type {
   QbitSetupStage,
   QbitSetupState,
@@ -62,6 +68,8 @@ interface FirstLaunchOnboardingProps {
   settings: LauncherSettings;
   activeTheme: AppThemeMode;
   activeOsTheme?: ResolvedOsTheme;
+  soundEnabled?: boolean;
+  onToggleSound?: () => void;
   setupState: QbitSetupState;
   torrentConfig: TorrentIntegrationConfig;
   torrentConnected: boolean;
@@ -118,6 +126,8 @@ export function FirstLaunchOnboarding({
   settings,
   activeTheme,
   activeOsTheme = 'windows',
+  soundEnabled = true,
+  onToggleSound,
   setupState,
   torrentConfig,
   torrentConnected,
@@ -158,6 +168,45 @@ export function FirstLaunchOnboarding({
   const [congratsProgress, setCongratsProgress] = useState(0);
   const [launchTarget, setLaunchTarget] = useState<'store' | 'settings'>('store');
   const [isLaunchingOut, setIsLaunchingOut] = useState(false);
+
+  const [osInstallerStatus, setOsInstallerStatus] = useState<DesktopInstallerStatusPayload | null>(null);
+  const [isInstallingOsApp, setIsInstallingOsApp] = useState(false);
+  const [osInstallMessage, setOsInstallMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isDesktopApp) return;
+    const bridge = getDesktopInstallerBridge();
+    if (!bridge) return;
+    let active = true;
+    void bridge.getStatus().then((status) => {
+      if (active && status) {
+        setOsInstallerStatus(status);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isDesktopApp]);
+
+  const handleInstallToSystem = async () => {
+    const bridge = getDesktopInstallerBridge();
+    if (!bridge || isInstallingOsApp) return;
+    setIsInstallingOsApp(true);
+    setOsInstallMessage(null);
+    try {
+      const res = await bridge.installApp();
+      if (res?.status) {
+        setOsInstallerStatus(res.status);
+      }
+      if (res?.ok) {
+        setOsInstallMessage(t.osInstalledMsg);
+      } else if (res?.error) {
+        setOsInstallMessage(res.error);
+      }
+    } finally {
+      setIsInstallingOsApp(false);
+    }
+  };
 
   const currentThemeChoice: OnboardingThemeChoice = settings.alwaysPs5Theme
     ? 'ps5'
@@ -472,8 +521,24 @@ export function FirstLaunchOnboarding({
             })}
           </nav>
 
-          {/* Compact Language Quick-Switch */}
+          {/* Compact Sound & Language Quick-Switch */}
           <div className="flex items-center gap-2 shrink-0">
+            {onToggleSound && (
+              <button
+                type="button"
+                onClick={onToggleSound}
+                aria-pressed={soundEnabled}
+                title={soundEnabled ? t.soundOnLabel : t.soundOffLabel}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--sa-btn-radius)] bg-[var(--sa-bg-subsurface)] border border-[var(--sa-border-subtle)] text-[11px] font-semibold text-slate-700 dark:text-[#c7d5e8] hover:border-[var(--sa-accent-ring)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {soundEnabled ? (
+                  <SpeakerHigh weight="bold" className="w-3.5 h-3.5 text-[var(--sa-accent)] shrink-0" />
+                ) : (
+                  <SpeakerSlash weight="bold" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                )}
+                <span className="hidden sm:inline">{soundEnabled ? t.soundOnLabel : t.soundOffLabel}</span>
+              </button>
+            )}
             <div
               role="group"
               aria-label={tr.nav.selectLanguage}
@@ -583,6 +648,34 @@ export function FirstLaunchOnboarding({
                     </span>
                     <span>{t.step1Guide}</span>
                   </div>
+
+                  {(osInstallerStatus?.canInstall || osInstallMessage) && (
+                    <div className="p-3 sm:p-3.5 rounded-[var(--sa-card-inner-radius)] bg-[var(--sa-bg-subsurface)] border border-[var(--sa-border-subtle)] flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="text-[12.5px] font-bold text-slate-900 dark:text-white truncate">
+                          {t.osInstallTitle}
+                        </div>
+                        <div className="text-[11.5px] text-slate-600 dark:text-[#9cb0c9] leading-snug">
+                          {osInstallMessage || t.osInstallDesc}
+                        </div>
+                      </div>
+                      {osInstallerStatus?.canInstall && (
+                        <button
+                          type="button"
+                          disabled={isInstallingOsApp}
+                          onClick={handleInstallToSystem}
+                          className="sa-btn-primary inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {isInstallingOsApp ? (
+                            <SpinnerGap className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <DownloadSimple weight="bold" className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>{isInstallingOsApp ? t.osInstallingBtn : t.osInstallBtn}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* 3 Editorial Setup Pillars (Responsive Single-Line Headings) */}

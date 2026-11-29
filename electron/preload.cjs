@@ -62,6 +62,10 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
       };
     },
   },
+  installer: {
+    getStatus: () => ipcRenderer.invoke('installer:get-status'),
+    installApp: () => ipcRenderer.invoke('installer:install-app'),
+  },
   settings: {
     getDesktopSettings: () => ipcRenderer.invoke('settings:get-desktop'),
     setStartWithComputer: (enabled) =>

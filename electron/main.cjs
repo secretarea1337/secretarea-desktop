@@ -753,6 +753,215 @@ function registerUpdaterIpc() {
     applyWindowDesktopGlass(payload || {});
     return { ok: true };
   });
+
+  ipcMain.handle('installer:get-status', (event) => {
+    if (!isTrustedSender(event)) return null;
+    return getDesktopInstallerStatus();
+  });
+
+  ipcMain.handle('installer:install-app', async (event) => {
+    if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender' };
+    return performDesktopSystemInstall();
+  });
+}
+
+function execFileSafe(cmd, args) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 60000, windowsHide: true }, (err) => {
+      resolve(!err);
+    });
+  });
+}
+
+function resolveMacAppBundlePath() {
+  if (process.platform !== 'darwin' || !app.isPackaged) return null;
+  const bundlePath = path.resolve(process.execPath, '..', '..', '..');
+  if (!bundlePath.endsWith('.app') || /[\r\n\0"]/.test(bundlePath)) return null;
+  return fs.existsSync(bundlePath) ? bundlePath : null;
+}
+
+function getDesktopInstallerStatus() {
+  const platform = process.platform;
+  if (platform === 'darwin') {
+    const bundlePath = resolveMacAppBundlePath();
+    const systemTarget = '/Applications/SecretArea.app';
+    const userTarget = path.join(os.homedir(), 'Applications', 'SecretArea.app');
+    const inApplications =
+      Boolean(bundlePath) &&
+      (bundlePath.startsWith('/Applications/') ||
+        bundlePath.startsWith(`${path.join(os.homedir(), 'Applications')}${path.sep}`));
+    const installedOnDisk = fs.existsSync(systemTarget) || fs.existsSync(userTarget);
+    const runningFromDmg = Boolean(bundlePath && bundlePath.startsWith('/Volumes/'));
+    const isInstalled = inApplications || (app.isPackaged && !runningFromDmg && installedOnDisk);
+    return {
+      platform,
+      packageType: 'dmg',
+      isPackaged: app.isPackaged,
+      isInstalled,
+      canInstall: Boolean(app.isPackaged && bundlePath && !inApplications && runningFromDmg),
+      targetPath: fs.existsSync(systemTarget) ? systemTarget : userTarget,
+      sourcePath: bundlePath,
+    };
+  }
+
+  if (platform === 'linux') {
+    const packageType = detectLinuxPackageType() || 'unpacked';
+    const appImageSrc =
+      typeof process.env.APPIMAGE === 'string' && process.env.APPIMAGE.trim()
+        ? path.resolve(process.env.APPIMAGE.trim())
+        : null;
+    const xdgDataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+    const targetAppImage = path.join(xdgDataHome, 'SecretArea', 'SecretArea.AppImage');
+    const desktopFile = path.join(xdgDataHome, 'applications', 'secretarea.desktop');
+    const alreadySystemPkg =
+      packageType === 'deb' || packageType === 'rpm' || packageType === 'pacman' || packageType === 'snap';
+    const appImageInstalled =
+      fs.existsSync(targetAppImage) && fs.existsSync(desktopFile);
+    const isInstalled = alreadySystemPkg || appImageInstalled;
+    const validSrc =
+      Boolean(appImageSrc) && !/[\r\n\0"]/.test(appImageSrc) && fs.existsSync(appImageSrc);
+    return {
+      platform,
+      packageType,
+      isPackaged: app.isPackaged,
+      isInstalled,
+      canInstall: Boolean(app.isPackaged && packageType === 'appimage' && validSrc && !appImageInstalled),
+      targetPath: targetAppImage,
+      sourcePath: validSrc ? appImageSrc : null,
+    };
+  }
+
+  return {
+    platform,
+    packageType: 'nsis',
+    isPackaged: app.isPackaged,
+    isInstalled: app.isPackaged,
+    canInstall: false,
+    targetPath: process.execPath,
+    sourcePath: null,
+  };
+}
+
+async function performDesktopSystemInstall() {
+  const status = getDesktopInstallerStatus();
+  if (!status.isPackaged) {
+    return { ok: false, error: 'System installation is only available in packaged desktop builds.', status };
+  }
+  if (status.isInstalled) {
+    return { ok: true, alreadyInstalled: true, targetPath: status.targetPath, status };
+  }
+
+  if (process.platform === 'darwin') {
+    const bundlePath = status.sourcePath;
+    if (!bundlePath || !fs.existsSync(bundlePath)) {
+      return { ok: false, error: 'Could not locate SecretArea.app bundle.', status };
+    }
+    const candidates = [
+      '/Applications/SecretArea.app',
+      path.join(os.homedir(), 'Applications', 'SecretArea.app'),
+    ];
+    for (const target of candidates) {
+      try {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        if (fs.existsSync(target)) {
+          fs.rmSync(target, { recursive: true, force: true });
+        }
+        const copied = await execFileSafe('ditto', [bundlePath, target]);
+        if (copied && fs.existsSync(target)) {
+          return {
+            ok: true,
+            targetPath: target,
+            needsRelaunch: false,
+            status: getDesktopInstallerStatus(),
+          };
+        }
+      } catch {
+        // try next candidate (e.g., ~/Applications)
+      }
+    }
+    return {
+      ok: false,
+      error: 'Drag SecretArea.app into Applications to complete system installation.',
+      status,
+    };
+  }
+
+  if (process.platform === 'linux') {
+    const appImageSrc = status.sourcePath;
+    if (!appImageSrc || !fs.existsSync(appImageSrc) || /[\r\n\0"]/.test(appImageSrc)) {
+      return { ok: false, error: 'AppImage source path is unavailable.', status };
+    }
+    try {
+      const xdgDataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+      const installDir = path.join(xdgDataHome, 'SecretArea');
+      const targetAppImage = path.join(installDir, 'SecretArea.AppImage');
+      const appsDir = path.join(xdgDataHome, 'applications');
+      const desktopFile = path.join(appsDir, 'secretarea.desktop');
+      const iconDir = path.join(xdgDataHome, 'icons', 'hicolor', '256x256', 'apps');
+      const binDir = path.join(os.homedir(), '.local', 'bin');
+      const symlinkPath = path.join(binDir, 'secretarea');
+
+      fs.mkdirSync(installDir, { recursive: true });
+      fs.mkdirSync(appsDir, { recursive: true });
+      fs.mkdirSync(iconDir, { recursive: true });
+      fs.mkdirSync(binDir, { recursive: true });
+
+      if (path.resolve(appImageSrc) !== path.resolve(targetAppImage)) {
+        fs.copyFileSync(appImageSrc, targetAppImage);
+      }
+      fs.chmodSync(targetAppImage, 0o755);
+
+      const iconCandidates = [
+        path.join(__dirname, '..', 'packaging', 'linux', 'icons', '256x256.png'),
+        path.join(process.resourcesPath || '', 'icons', '256x256.png'),
+      ];
+      const iconSrc = iconCandidates.find((p) => p && fs.existsSync(p));
+      if (iconSrc) {
+        fs.copyFileSync(iconSrc, path.join(iconDir, 'secretarea.png'));
+      }
+
+      const desktopEntry = [
+        '[Desktop Entry]',
+        'Type=Application',
+        'Name=SecretArea',
+        'Comment=SecretArea Desktop Game Launcher',
+        `Exec="${targetAppImage}" %U`,
+        'Icon=secretarea',
+        'Categories=Game;Utility;',
+        'StartupWMClass=SecretArea',
+        'MimeType=x-scheme-handler/secretarea;',
+        'Terminal=false',
+        '',
+      ].join('\n');
+      fs.writeFileSync(desktopFile, desktopEntry, { mode: 0o644 });
+
+      try {
+        if (fs.existsSync(symlinkPath) || fs.lstatSync(symlinkPath)) {
+          fs.unlinkSync(symlinkPath);
+        }
+      } catch {
+        // ignore missing symlink
+      }
+      fs.symlinkSync(targetAppImage, symlinkPath);
+
+      await execFileSafe('update-desktop-database', ['-q', appsDir]);
+      await execFileSafe('xdg-mime', ['default', 'secretarea.desktop', 'x-scheme-handler/secretarea']);
+
+      return {
+        ok: true,
+        targetPath: targetAppImage,
+        status: getDesktopInstallerStatus(),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err && err.message ? err.message : 'Failed to install AppImage to user applications.',
+        status,
+      };
+    }
+  }
+
+  return { ok: true, alreadyInstalled: true, targetPath: process.execPath, status };
 }
 
 function applyWindowDesktopGlass(payload) {
