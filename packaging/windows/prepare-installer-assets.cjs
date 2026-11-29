@@ -1,3 +1,4 @@
+
 'use strict';
 
 const fs = require('fs');
@@ -183,8 +184,8 @@ function encodePngRgba(width, height, rgba) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   ihdr[10] = 0;
   ihdr[11] = 0;
   ihdr[12] = 0;
@@ -192,7 +193,7 @@ function encodePngRgba(width, height, rgba) {
   const rawStride = width * 4 + 1;
   const raw = Buffer.alloc(rawStride * height);
   for (let y = 0; y < height; y++) {
-    raw[y * rawStride] = 0; // filter None
+    raw[y * rawStride] = 0;
     rgba.copy(raw, y * rawStride + 1, y * width * 4, (y + 1) * width * 4);
   }
   const idat = zlib.deflateSync(raw, { level: 9 });
@@ -212,7 +213,6 @@ function resizeCoverRgba(src, targetW, targetH, bg = [9, 11, 24]) {
   const scale = Math.max(targetW / src.width, targetH / src.height);
   const scaledW = src.width * scale;
   const scaledH = src.height * scale;
-  // Center horizontally; keep top biased slightly so mascot crown never clips
   const offsetX = (scaledW - targetW) * 0.5;
   const offsetY = (scaledH - targetH) * 0.28;
 
@@ -261,15 +261,12 @@ function encodeBmp24(width, height, rgba) {
   const fileSize = 54 + pixelSize;
   const buf = Buffer.alloc(fileSize);
 
-  // BITMAPFILEHEADER (14 bytes)
   buf.write('BM', 0, 'ascii');
   buf.writeUInt32LE(fileSize, 2);
   buf.writeUInt32LE(54, 10);
-
-  // BITMAPINFOHEADER (40 bytes)
   buf.writeUInt32LE(40, 14);
   buf.writeInt32LE(width, 18);
-  buf.writeInt32LE(height, 22); // bottom-up
+  buf.writeInt32LE(height, 22);
   buf.writeUInt16LE(1, 26);
   buf.writeUInt16LE(24, 28);
   buf.writeUInt32LE(0, 30);
@@ -283,9 +280,9 @@ function encodeBmp24(width, height, rgba) {
     for (let x = 0; x < width; x++) {
       const s = srcRow + x * 4;
       const d = dstRow + x * 3;
-      buf[d] = rgba[s + 2];     // B
-      buf[d + 1] = rgba[s + 1]; // G
-      buf[d + 2] = rgba[s];     // R
+      buf[d] = rgba[s + 2];
+      buf[d + 1] = rgba[s + 1];
+      buf[d + 2] = rgba[s];
     }
   }
   return buf;
@@ -337,7 +334,7 @@ function sdTriangle(px, py, ax, ay, bx, by, cx, cy) {
 
   const d0 = Math.hypot(v0x - e0x * pq0t, v0y - e0y * pq0t);
   const d1 = Math.hypot(v1x - e1x * pq1t, v1y - e1y * pq1t);
-  const d2 = Math.hypot(v2x - e2x * pq2t, v2y - e2y * pq2t);
+  const d2 = Math.hypot(v2x - e2x * pq2t, v2y - pq2t * 0 - e2y * pq2t);
 
   const s = (e0x * e2y - e0y * e2x) >= 0 ? 1 : -1;
   const c0 = s * (v0x * e0y - v0y * e0x);
@@ -371,8 +368,6 @@ function renderCustomIconFrame(kind, size) {
     const y = (py + 0.5) / size;
     for (let px = 0; px < size; px++) {
       const x = (px + 0.5) / size;
-
-      // Normalized [-1, 1] space
       const u = x * 2 - 1;
       const v = y * 2 - 1;
 
@@ -381,14 +376,12 @@ function renderCustomIconFrame(kind, size) {
 
       const pixel = [0, 0, 0, 0];
       if (tileAlpha > 0.001) {
-        // Subtle dark gradient across badge
         const tGrad = clamp01((v + 1) * 0.5);
         const baseColor = [
           C_BG[0] * (1 - tGrad * 0.45) + C_DEEP[0] * (tGrad * 0.45),
           C_BG[1] * (1 - tGrad * 0.45) + C_DEEP[1] * (tGrad * 0.45),
           C_BG[2] * (1 - tGrad * 0.45) + C_DEEP[2] * (tGrad * 0.45),
         ];
-        // Subtle purple glow near top
         const glow = clamp01(1 - Math.hypot(u, v + 0.45) / 1.25) * 0.22;
         baseColor[0] = baseColor[0] * (1 - glow) + C_PURPLE[0] * glow;
         baseColor[1] = baseColor[1] * (1 - glow) + C_PURPLE[1] * glow;
@@ -399,7 +392,6 @@ function renderCustomIconFrame(kind, size) {
         pixel[2] = baseColor[2];
         pixel[3] = tileAlpha * 255;
 
-        // Neon purple rim inside badge
         const rimSd = Math.abs(tileSd + 0.045) - 0.045;
         const rimAlpha = (1 - smoothstep(-aa, aa, rimSd)) * tileAlpha;
         const rimGrad = clamp01((u + v + 2) * 0.25);
@@ -410,9 +402,7 @@ function renderCustomIconFrame(kind, size) {
         ];
         blendOver(pixel, rimCol, rimAlpha * 0.95);
 
-        // Foreground glyph by icon kind
         if (kind === 'welcome') {
-          // Crown base + 3 royal spikes
           const base = sdRoundedRect(u, v, 0, 0.34, 0.46, 0.10, 0.04);
           const left = sdTriangle(u, v, -0.46, 0.28, -0.52, -0.28, -0.14, 0.20);
           const mid = sdTriangle(u, v, -0.24, 0.24, 0.0, -0.44, 0.24, 0.24);
@@ -441,7 +431,6 @@ function renderCustomIconFrame(kind, size) {
           blendOver(pixel, C_GOLD, (1 - smoothstep(-aa, aa, ringStroke)) * tileAlpha);
           blendOver(pixel, C_TEXT, (1 - smoothstep(-aa, aa, Math.min(c1, c2))) * tileAlpha);
         } else if (kind === 'launcher') {
-          // Futuristic game controller
           const body = sdRoundedRect(u, v, 0, -0.02, 0.42, 0.26, 0.18);
           const gripL = sdCircle(u, v, -0.34, 0.16, 0.21);
           const gripR = sdCircle(u, v, 0.34, 0.16, 0.21);
@@ -517,12 +506,11 @@ function renderCustomIconFrame(kind, size) {
 }
 
 function encodeIcoFrames(frames) {
-  // Multi-size uncompressed DIB ICO frames (works natively with LoadImageW, Shell, and NSIS!)
   const headerSize = 6 + frames.length * 16;
   const parts = [];
   const header = Buffer.alloc(6);
   header.writeUInt16LE(0, 0);
-  header.writeUInt16LE(1, 2); // ICON
+  header.writeUInt16LE(1, 2);
   header.writeUInt16LE(frames.length, 4);
   parts.push(header);
 
@@ -538,7 +526,7 @@ function encodeIcoFrames(frames) {
 
     dib.writeUInt32LE(40, 0);
     dib.writeInt32LE(size, 4);
-    dib.writeInt32LE(size * 2, 8); // XOR + AND mask height
+    dib.writeInt32LE(size * 2, 8);
     dib.writeUInt16LE(1, 12);
     dib.writeUInt16LE(32, 14);
     dib.writeUInt32LE(0, 16);
@@ -549,10 +537,10 @@ function encodeIcoFrames(frames) {
       for (let x = 0; x < size; x++) {
         const s = (srcY * size + x) * 4;
         const d = 40 + (y * size + x) * 4;
-        dib[d] = rgba[s + 2];     // B
-        dib[d + 1] = rgba[s + 1]; // G
-        dib[d + 2] = rgba[s];     // R
-        dib[d + 3] = rgba[s + 3]; // A
+        dib[d] = rgba[s + 2];
+        dib[d + 1] = rgba[s + 1];
+        dib[d + 2] = rgba[s];
+        dib[d + 3] = rgba[s + 3];
 
         if (rgba[s + 3] < 16) {
           const byteIdx = 40 + xorSize + y * andRowBytes + (x >> 3);
@@ -586,7 +574,7 @@ function buildMultiResIcon(kind) {
 }
 
 // ---------------------------------------------------------------------------
-// Clean fallback sidebar artwork builder (used ONLY if user PNG is missing)
+// Clean fallback sidebar artwork builder
 // ---------------------------------------------------------------------------
 
 function buildFallbackSidebar(width, height) {
@@ -619,7 +607,6 @@ function buildFallbackSidebar(width, height) {
   }
 
   if (logo) {
-    // Place centered badge without distortion
     const badgeSize = Math.round(width * 0.62);
     const startX = Math.round((width - badgeSize) * 0.5);
     const startY = Math.round(height * 0.24);
@@ -648,7 +635,6 @@ function buildFallbackSidebar(width, height) {
     }
   }
 
-  // Subtle gold horizon accent bar at lower 22%
   const barY = Math.round(height * 0.78);
   const barPad = Math.round(width * 0.20);
   for (let y = barY; y < barY + 3 && y < height; y++) {
@@ -664,7 +650,7 @@ function buildFallbackSidebar(width, height) {
 }
 
 // ---------------------------------------------------------------------------
-// Minimal soft PCM WAV synthesizer (zero autoplay music; optional UI chimes)
+// Minimal soft PCM WAV synthesizer
 // ---------------------------------------------------------------------------
 
 function encodeWavPcm16(samples, sampleRate = 44100) {
@@ -674,8 +660,8 @@ function encodeWavPcm16(samples, sampleRate = 44100) {
   buf.writeUInt32LE(36 + dataSize, 4);
   buf.write('WAVE', 8, 'ascii');
   buf.write('fmt ', 12, 'ascii');
-  buf.writeUInt32LE(16, 16); // PCM
-  buf.writeUInt16LE(1, 20);  // Mono
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
   buf.writeUInt16LE(1, 22);
   buf.writeUInt32LE(sampleRate, 24);
   buf.writeUInt32LE(sampleRate * 2, 28);
@@ -704,7 +690,6 @@ function generateSoundWav(kind) {
     return encodeWavPcm16(out, sampleRate);
   }
 
-  // 'complete' warm subtle fifth chime
   const len = Math.floor(sampleRate * 0.34);
   const out = new Float32Array(len);
   for (let i = 0; i < len; i++) {
@@ -720,7 +705,7 @@ function generateSoundWav(kind) {
 }
 
 // ---------------------------------------------------------------------------
-// Main asset preparation entrypoint (also runs as electron-builder beforePack)
+// Main asset preparation entrypoint
 // ---------------------------------------------------------------------------
 
 function ensureDir(dir) {
@@ -748,7 +733,6 @@ function prepareInstallerAssets(options = {}) {
     sounds: [],
   };
 
-  // 1. Sidebar artwork (178u x 246u -> 2x proportional BMP: 356x534, preserving 2:3 ratio)
   const targetBmpW = 356;
   const targetBmpH = 534;
 
@@ -777,14 +761,13 @@ function prepareInstallerAssets(options = {}) {
     }
   }
 
-  // Always ensure tracked fallback exists even when primary artwork is present
   if (!fs.existsSync(path.join(FALLBACK_DIR, 'sidebar-fallback.png')) || !fs.existsSync(path.join(FALLBACK_DIR, 'sidebar-fallback.bmp'))) {
     const fb = buildFallbackSidebar(targetBmpW, targetBmpH);
     fs.writeFileSync(path.join(FALLBACK_DIR, 'sidebar-fallback.png'), encodePngRgba(fb.width, fb.height, fb.rgba));
     fs.writeFileSync(path.join(FALLBACK_DIR, 'sidebar-fallback.bmp'), encodeBmp24(fb.width, fb.height, fb.rgba));
   }
 
-  // 2. Main installer / uninstaller icon
+  // Main installer / uninstaller icon
   if (fs.existsSync(sourceIcoPath)) {
     fs.copyFileSync(sourceIcoPath, TARGET_INSTALLER_ICO);
     report.usedCustomInstallerIcon = true;
@@ -792,7 +775,7 @@ function prepareInstallerAssets(options = {}) {
     fs.writeFileSync(TARGET_INSTALLER_ICO, buildMultiResIcon('welcome'));
   }
 
-  // 3. All 10 consistent custom UI .ico resources
+  // Generate the UI icons. Progress uses the actual SecretArea installer logo.
   const iconKinds = [
     'welcome',
     'install',
@@ -805,13 +788,20 @@ function prepareInstallerAssets(options = {}) {
     'updates',
     'settings',
   ];
+
   for (const kind of iconKinds) {
     const outPath = path.join(ICONS_DIR, `${kind}.ico`);
-    fs.writeFileSync(outPath, buildMultiResIcon(kind));
+
+    if (kind === 'progress' && fs.existsSync(sourceIcoPath)) {
+      fs.copyFileSync(sourceIcoPath, outPath);
+    } else {
+      fs.writeFileSync(outPath, buildMultiResIcon(kind));
+    }
+
     report.icons.push(outPath);
   }
 
-  // 4. Optional subtle WAV UI sounds
+  // Optional subtle WAV UI sounds
   for (const soundKind of ['step', 'complete']) {
     const outPath = path.join(SOUNDS_DIR, `${soundKind}.wav`);
     fs.writeFileSync(outPath, generateSoundWav(soundKind));
