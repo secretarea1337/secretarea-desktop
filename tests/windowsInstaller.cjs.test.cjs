@@ -125,6 +125,13 @@ test('secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand pale
       assert.ok(lcids.has(lcid), `LangString ${key} missing LCID ${lcid}`);
     }
   }
+
+  // Regression guards against invalid NSIS System::Call register syntax & HWND clobbering
+  assert.doesNotMatch(content, /\brR[0-9]\b/, 'System::Call must use R0..R9 (never invalid rR0..rR9)');
+  assert.doesNotMatch(content, /\*i\s+1\s+r[0-9]\b/, 'System::Call out-param must include dot before register (e.g. *i 1 .r0)');
+  assert.doesNotMatch(content, /MapDialogRect\([^)]*\)\s+i\.r0/, 'SA_MapRect must not clobber $0');
+  assert.match(content, /0xFFFFFFE0/, 'Header icon style switch must mask SS_TYPEMASK before setting SA_SS_ICON');
+  assert.match(content, /Pop \$0\r?\n\s*Pop \$1\r?\n\s*Push \$saTmpBmp/, 'SecretAreaRenderSidebarBitmap must restore $0 and $1 without leaking stack items');
 });
 
 test('NSIS compiler builds uninstaller and full installer cleanly with -WX (warnings as errors)', async (t) => {

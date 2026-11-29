@@ -277,10 +277,18 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
 ; Helper Macros
 ; ---------------------------------------------------------------------------
 !macro SA_MapRect HWND X Y W H
+  StrCpy $R1 0
+  StrCpy $R2 0
+  StrCpy $R3 0
+  StrCpy $R4 0
   System::Call '*(i ${X}, i ${Y}, i ${W}, i ${H}) p.R9'
-  System::Call 'USER32::MapDialogRect(p ${HWND}, p R9) i.r0'
-  System::Call '*$R9(i.R1, i.R2, i.R3, i.R4)'
-  System::Free $R9
+  ${If} $R9 != 0
+    System::Call 'USER32::MapDialogRect(p ${HWND}, p R9) i.R0'
+    ${If} $R0 != 0
+      System::Call '*$R9(i.R1, i.R2, i.R3, i.R4)'
+    ${EndIf}
+    System::Free $R9
+  ${EndIf}
 !macroend
 
 ; Map right-pane control coordinates (X >= 178 in LTR, shifted by -178 in RTL parent
@@ -515,37 +523,48 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     Push $R9
 
     StrCpy $saTmpBmp 0
+    StrCpy $3 0
+    StrCpy $4 0
+    StrCpy $5 0
+    StrCpy $6 0
     ${If} $saGdipToken != 0
     ${AndIf} $R3 > 4
     ${AndIf} $R4 > 4
-      System::Call 'gdiplus::GdipCreateBitmapFromScan0(i rR3, i rR4, i 0, i 0x0026200A, p 0, *p.r3) i.r5'
+      System::Call 'gdiplus::GdipCreateBitmapFromScan0(i R3, i R4, i 0, i 0x0026200A, p 0, *p.r3) i.r5'
       ${If} $5 == 0
       ${AndIf} $3 != 0
+        StrCpy $5 0
         System::Call 'gdiplus::GdipGetImageGraphicsContext(p r3, *p.r4) i.r5'
         ${If} $5 == 0
         ${AndIf} $4 != 0
-          System::Call 'gdiplus::GdipGraphicsClear(p r4, i rR6)'
+          System::Call 'gdiplus::GdipGraphicsClear(p r4, i R6)'
 
           IntOp $6 $R3 - 2
           IntOp $R8 $R4 - 2
+          StrCpy $5 0
           System::Call 'gdiplus::GdipCreateSolidFill(i 0xFF171B2B, *p.r5) i.R9'
-          ${If} $5 != 0
-            System::Call 'gdiplus::GdipFillRectangleI(p r4, p r5, i 1, i 1, i r6, i rR8)'
+          ${If} $R9 == 0
+          ${AndIf} $5 != 0
+            System::Call 'gdiplus::GdipFillRectangleI(p r4, p r5, i 1, i 1, i r6, i R8)'
             System::Call 'gdiplus::GdipDeleteBrush(p r5)'
           ${EndIf}
 
           ${If} $R5 > 0
-            System::Call 'gdiplus::GdipCreateSolidFill(i rR7, *p.r5) i.R9'
-            ${If} $5 != 0
-              System::Call 'gdiplus::GdipFillRectangleI(p r4, p r5, i 0, i 0, i rR3, i rR5)'
+            StrCpy $5 0
+            System::Call 'gdiplus::GdipCreateSolidFill(i R7, *p.r5) i.R9'
+            ${If} $R9 == 0
+            ${AndIf} $5 != 0
+              System::Call 'gdiplus::GdipFillRectangleI(p r4, p r5, i 0, i 0, i R3, i R5)'
               System::Call 'gdiplus::GdipDeleteBrush(p r5)'
             ${EndIf}
           ${EndIf}
 
           System::Call 'gdiplus::GdipDeleteGraphics(p r4)'
         ${EndIf}
+        StrCpy $6 0
         System::Call 'gdiplus::GdipCreateHBITMAPFromBitmap(p r3, *p.r6, i 0xFF090B18) i.r5'
         ${If} $5 == 0
+        ${AndIf} $6 != 0
           StrCpy $saTmpBmp $6
         ${EndIf}
         System::Call 'gdiplus::GdipDisposeImage(p r3)'
@@ -577,9 +596,15 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     Push $R9
 
     StrCpy $7 0
+    StrCpy $2 0
+    StrCpy $3 0
+    StrCpy $4 0
+    StrCpy $5 0
+    StrCpy $6 0
     ${If} $saGdipToken != 0
     ${AndIf} $0 > 0
     ${AndIf} $1 > 0
+    ${AndIf} ${FileExists} "$PLUGINSDIR\sa-sidebar.png"
       System::Call 'gdiplus::GdipCreateBitmapFromFile(w "$PLUGINSDIR\sa-sidebar.png", *p.r2) i.r5'
       ${If} $5 == 0
       ${AndIf} $2 != 0
@@ -612,16 +637,20 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
           System::Call 'gdiplus::GdipCreateBitmapFromScan0(i r0, i r1, i 0, i 0x0026200A, p 0, *p.r5) i.r6'
           ${If} $6 == 0
           ${AndIf} $5 != 0
+            StrCpy $6 0
             System::Call 'gdiplus::GdipGetImageGraphicsContext(p r5, *p.r6) i.r4'
             ${If} $4 == 0
             ${AndIf} $6 != 0
               System::Call 'gdiplus::GdipGraphicsClear(p r6, i 0xFF090B18)'
               System::Call 'gdiplus::GdipSetInterpolationMode(p r6, i 7)'
               System::Call 'gdiplus::GdipSetPixelOffsetMode(p r6, i 4)'
-              System::Call 'gdiplus::GdipDrawImageRectRectI(p r6, p r2, i 0, i 0, i r0, i r1, i rR8, i rR9, i rR7, i rR5, i 2, p 0, p 0, p 0)'
+              System::Call 'gdiplus::GdipDrawImageRectRectI(p r6, p r2, i 0, i 0, i r0, i r1, i R8, i R9, i R7, i R5, i 2, p 0, p 0, p 0)'
               System::Call 'gdiplus::GdipDeleteGraphics(p r6)'
             ${EndIf}
             System::Call 'gdiplus::GdipCreateHBITMAPFromBitmap(p r5, *p.r7, i 0xFF090B18) i.r6'
+            ${If} $6 != 0
+              StrCpy $7 0
+            ${EndIf}
             System::Call 'gdiplus::GdipDisposeImage(p r5)'
           ${EndIf}
         ${EndIf}
@@ -630,10 +659,11 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     ${EndIf}
 
     ${If} $7 == 0
-      System::Call 'USER32::LoadImageW(p 0, w "$PLUGINSDIR\sa-sidebar.bmp", i ${IMAGE_BITMAP}, i r0, i r1, i ${LR_LOADFROMFILE}) p.r7'
+    ${AndIf} ${FileExists} "$PLUGINSDIR\sa-sidebar.bmp"
+      System::Call 'USER32::LoadImageW(p 0, w "$PLUGINSDIR\sa-sidebar.bmp", i ${IMAGE_BITMAP}, i r0, i r1, i ${SA_LR_LOADFROMFILE}) p.r7'
     ${EndIf}
 
-    StrCpy $0 $7
+    StrCpy $saTmpBmp $7
     Pop $R9
     Pop $R8
     Pop $R7
@@ -645,7 +675,9 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     Pop $4
     Pop $3
     Pop $2
+    Pop $0
     Pop $1
+    Push $saTmpBmp
   FunctionEnd
 
   Function SecretAreaCleanupPageGdi
@@ -670,18 +702,23 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     Call SecretAreaEnsureAssets
 
     StrCpy $saReducedMotion "0"
-    System::Call 'USER32::SystemParametersInfoW(i ${SA_SPI_GETCLIENTAREAANIMATION}, i 0, *i 1 r0, i 0) i.r1'
+    StrCpy $0 1
+    System::Call 'USER32::SystemParametersInfoW(i ${SA_SPI_GETCLIENTAREAANIMATION}, i 0, *i 1 .r0, i 0) i.r1'
     ${If} $1 != 0
     ${AndIf} $0 == 0
       StrCpy $saReducedMotion "1"
     ${EndIf}
 
     StrCpy $saGdipToken 0
+    StrCpy $2 0
     System::Call '*(i 1, p 0, i 0, i 0) p.r1'
-    System::Call 'gdiplus::GdiplusStartup(*p.r2, p r1, p 0) i.r0'
-    System::Free $1
-    ${If} $0 == 0
-      StrCpy $saGdipToken $2
+    ${If} $1 != 0
+      System::Call 'gdiplus::GdiplusStartup(*p.r2, p r1, p 0) i.r0'
+      System::Free $1
+      ${If} $0 == 0
+      ${AndIf} $2 != 0
+        StrCpy $saGdipToken $2
+      ${EndIf}
     ${EndIf}
 
     System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 1, i 4) i.r0'
@@ -698,35 +735,45 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     StrCpy $R5 $R3
     StrCpy $R6 $R4
 
-    System::Call '*(i,i,i,i) p.r1'
-    System::Call '*(i,i,i,i) p.r2'
-    System::Call 'USER32::GetWindowRect(p $HWNDPARENT, p r1)'
-    System::Call 'USER32::GetClientRect(p $HWNDPARENT, p r2)'
-    System::Call '*$1(i.r3, i.r4, i.r5, i.r6)'
-    System::Call '*$2(i, i, i.r7, i.r8)'
-    System::Free $1
-    System::Free $2
+    ${If} $R5 > 100
+    ${AndIf} $R6 > 100
+      System::Call '*(i,i,i,i) p.r1'
+      System::Call '*(i,i,i,i) p.r2'
+      ${If} $1 != 0
+      ${AndIf} $2 != 0
+        System::Call 'USER32::GetWindowRect(p $HWNDPARENT, p r1)'
+        System::Call 'USER32::GetClientRect(p $HWNDPARENT, p r2)'
+        System::Call '*$1(i.r3, i.r4, i.r5, i.r6)'
+        System::Call '*$2(i, i, i.r7, i.r8)'
 
-    IntOp $5 $5 - $3
-    IntOp $6 $6 - $4
-    IntOp $7 $5 - $7
-    IntOp $8 $6 - $8
-    IntOp $R7 $R5 + $7
-    IntOp $R8 $R6 + $8
+        IntOp $5 $5 - $3
+        IntOp $6 $6 - $4
+        IntOp $7 $5 - $7
+        IntOp $8 $6 - $8
+        IntOp $R7 $R5 + $7
+        IntOp $R8 $R6 + $8
 
-    IntOp $5 $5 - $R7
-    IntOp $5 $5 / 2
-    IntOp $3 $3 + $5
-    IntOp $6 $6 - $R8
-    IntOp $6 $6 / 2
-    IntOp $4 $4 + $6
-    ${If} $3 < 16
-      StrCpy $3 16
+        IntOp $5 $5 - $R7
+        IntOp $5 $5 / 2
+        IntOp $3 $3 + $5
+        IntOp $6 $6 - $R8
+        IntOp $6 $6 / 2
+        IntOp $4 $4 + $6
+        ${If} $3 < 16
+          StrCpy $3 16
+        ${EndIf}
+        ${If} $4 < 16
+          StrCpy $4 16
+        ${EndIf}
+        System::Call 'USER32::SetWindowPos(p $HWNDPARENT, p 0, i r3, i r4, i R7, i R8, i 0x0014)'
+      ${EndIf}
+      ${If} $1 != 0
+        System::Free $1
+      ${EndIf}
+      ${If} $2 != 0
+        System::Free $2
+      ${EndIf}
     ${EndIf}
-    ${If} $4 < 16
-      StrCpy $4 16
-    ${EndIf}
-    System::Call 'USER32::SetWindowPos(p $HWNDPARENT, p 0, i r3, i r4, i rR7, i rR8, i 0x0014)'
 
     SetCtlColors $HWNDPARENT "F5F3FF" "090B18"
 
@@ -739,15 +786,18 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
       StrCpy $R1 0
     ${EndIf}
 
-    System::Call 'USER32::CreateWindowExW(i ${SA_WS_EX_NOINHERITLAYOUT}, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_BITMAP}, i rR1, i 0, i rR7, i rR8, p $HWNDPARENT, i 2001, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i ${SA_WS_EX_NOINHERITLAYOUT}, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_BITMAP}, i R1, i 0, i R7, i R8, p $HWNDPARENT, p 2001, p 0, p 0) p.s'
     Pop $saSidebarCtrl
     Push $R7
     Push $R8
     Call SecretAreaRenderSidebarBitmap
-    StrCpy $saSidebarBmp $0
+    Pop $saSidebarBmp
     ${If} $saSidebarCtrl != 0
-    ${AndIf} $saSidebarBmp != 0
-      SendMessage $saSidebarCtrl ${STM_SETIMAGE} ${IMAGE_BITMAP} $saSidebarBmp
+      ${If} $saSidebarBmp != 0
+        SendMessage $saSidebarCtrl ${STM_SETIMAGE} ${IMAGE_BITMAP} $saSidebarBmp
+      ${Else}
+        SetCtlColors $saSidebarCtrl "" "090B18"
+      ${EndIf}
     ${EndIf}
 
     ${If} $(^RTL) == 1
@@ -756,7 +806,7 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     ${Else}
       StrCpy $R1 $R7
     ${EndIf}
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}, i rR1, i 0, i 1, i rR8, p $HWNDPARENT, i 2002, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}, i R1, i 0, i 1, i R8, p $HWNDPARENT, p 2002, p 0, p 0) p.s'
     Pop $saDividerCtrl
     ${If} $saDividerCtrl != 0
       SetCtlColors $saDividerCtrl "7000FF" "7000FF"
@@ -764,10 +814,10 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
 
     !insertmacro SA_MapRightRect $HWNDPARENT 178 0 278 38
     SetCtlColors $mui.Header.Background "" "171B2B"
-    System::Call 'USER32::SetWindowPos(p $mui.Header.Background, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $mui.Header.Background, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
 
     StrCpy $R2 $R4
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}, i rR1, i rR2, i rR3, i 1, p $HWNDPARENT, i 2003, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}, i R1, i R2, i R3, i 1, p $HWNDPARENT, p 2003, p 0, p 0) p.s'
     Pop $saHeaderAccentCtrl
     ${If} $saHeaderAccentCtrl != 0
       SetCtlColors $saHeaderAccentCtrl "7000FF" "7000FF"
@@ -775,31 +825,32 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
 
     !insertmacro SA_MapRightRect $HWNDPARENT 188 8 20 20
     SetCtlColors $mui.Header.Image "" "171B2B"
-    System::Call 'USER32::SetWindowPos(p $mui.Header.Image, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $mui.Header.Image, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
     System::Call 'USER32::GetWindowLongW(p $mui.Header.Image, i -16) i.r0'
+    IntOp $0 $0 & 0xFFFFFFE0
     IntOp $0 $0 | ${SA_SS_ICON}
     System::Call 'USER32::SetWindowLongW(p $mui.Header.Image, i -16, i r0)'
 
     !insertmacro SA_MapRightRect $HWNDPARENT 214 6 234 13
-    SetCtlColors $mui.Header.Text "F5F3FF" "transparent"
+    SetCtlColors $mui.Header.Text "F5F3FF" "171B2B"
     SendMessage $mui.Header.Text ${WM_SETFONT} $saCardTitleFont 0
-    System::Call 'USER32::SetWindowPos(p $mui.Header.Text, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $mui.Header.Text, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
 
     !insertmacro SA_MapRightRect $HWNDPARENT 214 20 234 12
-    SetCtlColors $mui.Header.SubText "C4B5FD" "transparent"
-    System::Call 'USER32::SetWindowPos(p $mui.Header.SubText, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    SetCtlColors $mui.Header.SubText "C4B5FD" "171B2B"
+    System::Call 'USER32::SetWindowPos(p $mui.Header.SubText, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
 
     ShowWindow $mui.Line.Standard ${SW_HIDE}
     ShowWindow $mui.Line.FullWindow ${SW_HIDE}
 
-    GetDlgItem $0 $HWNDPARENT 1018
-    ${If} $0 != 0
+    GetDlgItem $1 $HWNDPARENT 1018
+    ${If} $1 != 0
       !insertmacro SA_MapRightRect $HWNDPARENT 186 44 262 166
-      System::Call 'USER32::SetWindowPos(p r0, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+      System::Call 'USER32::SetWindowPos(p r1, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
     ${EndIf}
 
     !insertmacro SA_MapRightRect $HWNDPARENT 178 215 278 1
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}, i rR1, i rR2, i rR3, i 1, p $HWNDPARENT, i 2004, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}, i R1, i R2, i R3, i 1, p $HWNDPARENT, p 2004, p 0, p 0) p.s'
     Pop $saFooterDividerCtrl
     ${If} $saFooterDividerCtrl != 0
       SetCtlColors $saFooterDividerCtrl "171B2B" "171B2B"
@@ -807,20 +858,20 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
 
     !insertmacro SA_MapRightRect $HWNDPARENT 186 225 108 12
     SetCtlColors $mui.Branding.Text "9D7BFF" "090B18"
-    System::Call 'USER32::SetWindowPos(p $mui.Branding.Text, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $mui.Branding.Text, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
     ShowWindow $mui.Branding.Background ${SW_HIDE}
 
     !insertmacro SA_MapRightRect $HWNDPARENT 296 223 49 16
-    System::Call 'USER32::SetWindowPos(p $mui.Button.Back, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $mui.Button.Back, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
     System::Call 'UXTHEME::SetWindowTheme(p $mui.Button.Back, w "DarkMode_Explorer", p 0)'
 
     !insertmacro SA_MapRightRect $HWNDPARENT 349 223 49 16
-    System::Call 'USER32::SetWindowPos(p $mui.Button.Next, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $mui.Button.Next, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
     System::Call 'UXTHEME::SetWindowTheme(p $mui.Button.Next, w "DarkMode_Explorer", p 0)'
     SendMessage $mui.Button.Next ${WM_SETFONT} $saBoldFont 0
 
     !insertmacro SA_MapRightRect $HWNDPARENT 402 223 49 16
-    System::Call 'USER32::SetWindowPos(p $mui.Button.Cancel, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $mui.Button.Cancel, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
     System::Call 'UXTHEME::SetWindowTheme(p $mui.Button.Cancel, w "DarkMode_Explorer", p 0)'
   FunctionEnd
 
@@ -837,6 +888,22 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     ${If} $saHeaderIcon != 0
       System::Call 'USER32::DestroyIcon(p $saHeaderIcon)'
       StrCpy $saHeaderIcon 0
+    ${EndIf}
+    ${If} $saTitleFont != 0
+      System::Call 'GDI32::DeleteObject(p $saTitleFont)'
+      StrCpy $saTitleFont 0
+    ${EndIf}
+    ${If} $saCardTitleFont != 0
+      System::Call 'GDI32::DeleteObject(p $saCardTitleFont)'
+      StrCpy $saCardTitleFont 0
+    ${EndIf}
+    ${If} $saBoldFont != 0
+      System::Call 'GDI32::DeleteObject(p $saBoldFont)'
+      StrCpy $saBoldFont 0
+    ${EndIf}
+    ${If} $saSmallFont != 0
+      System::Call 'GDI32::DeleteObject(p $saSmallFont)'
+      StrCpy $saSmallFont 0
     ${EndIf}
     ${If} $saGdipToken != 0
       System::Call 'gdiplus::GdiplusShutdown(p $saGdipToken)'
@@ -866,14 +933,14 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     GetDlgItem $2 $0 1006
     ${If} $2 != 0
       !insertmacro SA_MapRect $0 0 2 260 28
-      System::Call 'USER32::SetWindowPos(p r2, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+      System::Call 'USER32::SetWindowPos(p r2, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
       SetCtlColors $2 "C4B5FD" "090B18"
     ${EndIf}
 
     GetDlgItem $2 $0 1020
     ${If} $2 != 0
       !insertmacro SA_MapRect $0 0 38 260 44
-      System::Call 'USER32::SetWindowPos(p r2, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+      System::Call 'USER32::SetWindowPos(p r2, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
       System::Call 'UXTHEME::SetWindowTheme(p r2, w " ", w " ")'
       SetCtlColors $2 "FFC000" "090B18"
     ${EndIf}
@@ -881,28 +948,28 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     GetDlgItem $2 $0 1019
     ${If} $2 != 0
       !insertmacro SA_MapRect $0 8 54 188 14
-      System::Call 'USER32::SetWindowPos(p r2, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+      System::Call 'USER32::SetWindowPos(p r2, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
       SetCtlColors $2 "F5F3FF" "171B2B"
     ${EndIf}
 
     GetDlgItem $2 $0 1001
     ${If} $2 != 0
       !insertmacro SA_MapRect $0 202 53 50 16
-      System::Call 'USER32::SetWindowPos(p r2, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+      System::Call 'USER32::SetWindowPos(p r2, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
       System::Call 'UXTHEME::SetWindowTheme(p r2, w "DarkMode_Explorer", p 0)'
     ${EndIf}
 
     GetDlgItem $2 $0 1023
     ${If} $2 != 0
       !insertmacro SA_MapRect $0 0 92 260 12
-      System::Call 'USER32::SetWindowPos(p r2, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+      System::Call 'USER32::SetWindowPos(p r2, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
       SetCtlColors $2 "C4B5FD" "090B18"
     ${EndIf}
 
     GetDlgItem $2 $0 1024
     ${If} $2 != 0
       !insertmacro SA_MapRect $0 0 108 260 12
-      System::Call 'USER32::SetWindowPos(p r2, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+      System::Call 'USER32::SetWindowPos(p r2, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
       SetCtlColors $2 "FFC000" "090B18"
     ${EndIf}
 
@@ -995,7 +1062,7 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     SetCtlColors $MultiUser.InstallModePage "F5F3FF" "090B18"
 
     !insertmacro SA_MapRect $MultiUser.InstallModePage 0 0 260 24
-    System::Call 'USER32::SetWindowPos(p $MultiUser.InstallModePage.Text, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $MultiUser.InstallModePage.Text, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
     SetCtlColors $MultiUser.InstallModePage.Text "C4B5FD" "090B18"
 
     ${NSD_CreateBitmap} 0u 28u 260u 120u ""
@@ -1012,17 +1079,17 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     System::Call 'USER32::SetWindowPos(p $saCardHwnd, p 1, i 0, i 0, i 0, i 0, i 0x0013)'
 
     !insertmacro SA_MapRect $MultiUser.InstallModePage 12 40 236 18
-    System::Call 'USER32::SetWindowPos(p $MultiUser.InstallModePage.AllUsers, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $MultiUser.InstallModePage.AllUsers, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
     System::Call 'UXTHEME::SetWindowTheme(p $MultiUser.InstallModePage.AllUsers, w " ", w " ")'
     SetCtlColors $MultiUser.InstallModePage.AllUsers "F5F3FF" "171B2B"
 
     !insertmacro SA_MapRect $MultiUser.InstallModePage 12 62 236 18
-    System::Call 'USER32::SetWindowPos(p $MultiUser.InstallModePage.CurrentUser, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $MultiUser.InstallModePage.CurrentUser, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
     System::Call 'UXTHEME::SetWindowTheme(p $MultiUser.InstallModePage.CurrentUser, w " ", w " ")'
     SetCtlColors $MultiUser.InstallModePage.CurrentUser "F5F3FF" "171B2B"
 
     !insertmacro SA_MapRect $MultiUser.InstallModePage 12 90 236 48
-    System::Call 'USER32::SetWindowPos(p $RadioButtonLabel1, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0014)'
+    System::Call 'USER32::SetWindowPos(p $RadioButtonLabel1, p 0, i R1, i R2, i R3, i R4, i 0x0014)'
     SetCtlColors $RadioButtonLabel1 "FFC000" "171B2B"
 
     nsDialogs::SetRTL $(^RTL)
@@ -1042,7 +1109,7 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     SetCtlColors $mui.InstFilesPage "F5F3FF" "090B18"
 
     !insertmacro SA_MapRect $mui.InstFilesPage 0 2 260 88
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_BITMAP}, i rR1, i rR2, i rR3, i rR4, p $mui.InstFilesPage, i 3001, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_BITMAP}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, p 3001, p 0, p 0) p.s'
     Pop $saCardHwnd
     StrCpy $R5 2
     StrCpy $R6 0xFF7000FF
@@ -1056,14 +1123,15 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     ${EndIf}
 
     !insertmacro SA_MapRect $mui.InstFilesPage 10 11 20 20
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_ICON}, i rR1, i rR2, i rR3, i rR4, p $mui.InstFilesPage, i 3002, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_ICON}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, p 3002, p 0, p 0) p.s'
     Pop $saCardHwnd
     StrCpy $saTmpIconPath "$PLUGINSDIR\sa-progress.ico"
     Call SecretAreaLoadCardIcon
     StrCpy $saTempIcon0 $saTmpIcon
 
     !insertmacro SA_MapRect $mui.InstFilesPage 36 10 214 13
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_PROGRESS_CARD_TITLE)", i ${WS_CHILD}|${WS_VISIBLE}, i rR1, i rR2, i rR3, i rR4, p $mui.InstFilesPage, i 3003, p 0, p 0) p.s'
+    StrCpy $1 "$(SA_PROGRESS_CARD_TITLE)"
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w r1, i ${WS_CHILD}|${WS_VISIBLE}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, p 3003, p 0, p 0) p.s'
     Pop $0
     ${If} $0 != 0
       SendMessage $0 ${WM_SETFONT} $saCardTitleFont 0
@@ -1071,7 +1139,8 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     ${EndIf}
 
     !insertmacro SA_MapRect $mui.InstFilesPage 36 24 214 12
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_PHASE_PREPARING)", i ${WS_CHILD}|${WS_VISIBLE}, i rR1, i rR2, i rR3, i rR4, p $mui.InstFilesPage, i 3004, p 0, p 0) p.s'
+    StrCpy $1 "$(SA_PHASE_PREPARING)"
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w r1, i ${WS_CHILD}|${WS_VISIBLE}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, p 3004, p 0, p 0) p.s'
     Pop $saPhaseLabel
     ${If} $saPhaseLabel != 0
       SendMessage $saPhaseLabel ${WM_SETFONT} $saSmallFont 0
@@ -1079,13 +1148,13 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     ${EndIf}
 
     !insertmacro SA_MapRect $mui.InstFilesPage 10 46 240 12
-    System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.ProgressBar, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0010)'
+    System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.ProgressBar, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
     System::Call 'UXTHEME::SetWindowTheme(p $mui.InstFilesPage.ProgressBar, w " ", w " ")'
     SendMessage $mui.InstFilesPage.ProgressBar ${SA_PBM_SETBARCOLOR} 0 0x00FF2CB5
     SendMessage $mui.InstFilesPage.ProgressBar ${SA_PBM_SETBKCOLOR} 0 0x00180B09
 
     !insertmacro SA_MapRect $mui.InstFilesPage 10 59 240 2
-    System::Call 'USER32::CreateWindowExW(i 0, w "msctls_progress32", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_PBS_MARQUEE}, i rR1, i rR2, i rR3, i rR4, p $mui.InstFilesPage, i 3005, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "msctls_progress32", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_PBS_MARQUEE}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, p 3005, p 0, p 0) p.s'
     Pop $saGlowBar
     ${If} $saGlowBar != 0
       System::Call 'UXTHEME::SetWindowTheme(p $saGlowBar, w " ", w " ")'
@@ -1097,12 +1166,13 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
     ${EndIf}
 
     !insertmacro SA_MapRect $mui.InstFilesPage 10 67 240 15
-    System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.Text, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0010)'
+    System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.Text, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
     SendMessage $mui.InstFilesPage.Text ${WM_SETFONT} $saBoldFont 0
     SetCtlColors $mui.InstFilesPage.Text "F5F3FF" "171B2B"
 
     !insertmacro SA_MapRect $mui.InstFilesPage 0 94 176 14
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_INSTALL_TARGET_PREFIX) $INSTDIR", i ${WS_CHILD}|${WS_VISIBLE}|0x00008000, i rR1, i rR2, i rR3, i rR4, p $mui.InstFilesPage, i 3006, p 0, p 0) p.s'
+    StrCpy $1 "$(SA_INSTALL_TARGET_PREFIX) $INSTDIR"
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w r1, i ${WS_CHILD}|${WS_VISIBLE}|0x00008000, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, p 3006, p 0, p 0) p.s'
     Pop $0
     ${If} $0 != 0
       SendMessage $0 ${WM_SETFONT} $saSmallFont 0
@@ -1111,13 +1181,13 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
 
     ${If} $mui.InstFilesPage.ShowLogButton != 0
       !insertmacro SA_MapRect $mui.InstFilesPage 180 93 80 15
-      System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.ShowLogButton, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0010)'
+      System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.ShowLogButton, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
       System::Call 'UXTHEME::SetWindowTheme(p $mui.InstFilesPage.ShowLogButton, w "DarkMode_Explorer", p 0)'
     ${EndIf}
 
     ${If} $mui.InstFilesPage.Log != 0
       !insertmacro SA_MapRect $mui.InstFilesPage 0 112 260 52
-      System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.Log, p 0, i rR1, i rR2, i rR3, i rR4, i 0x0010)'
+      System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.Log, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
       System::Call 'UXTHEME::SetWindowTheme(p $mui.InstFilesPage.Log, w "DarkMode_Explorer", p 0)'
       SendMessage $mui.InstFilesPage.Log ${SA_LVM_SETBKCOLOR} 0 0x002B1B17
       SendMessage $mui.InstFilesPage.Log ${SA_LVM_SETTEXTBKCOLOR} 0 0x002B1B17
@@ -1149,7 +1219,7 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
 
     ${If} $saFinishHaloCtrl == 0
       !insertmacro SA_MapRightRect $HWNDPARENT 347 221 53 20
-      System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_BITMAP}, i rR1, i rR2, i rR3, i rR4, p $HWNDPARENT, i 2005, p 0, p 0) p.s'
+      System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_BITMAP}, i R1, i R2, i R3, i R4, p $HWNDPARENT, p 2005, p 0, p 0) p.s'
       Pop $saFinishHaloCtrl
       StrCpy $R5 2
       StrCpy $R6 0xFFFFC000
@@ -1255,7 +1325,10 @@ LangString SA_FINISH_HINT 1025 "اضغط إنهاء لإكمال الإعداد 
       ShowWindow $saFinishHaloCtrl ${SW_HIDE}
     ${EndIf}
 
-    SendMessage $saLaunchCheck ${BM_GETCHECK} 0 0 $saShouldLaunch
+    StrCpy $saShouldLaunch 0
+    ${If} $saLaunchCheck != 0
+      SendMessage $saLaunchCheck ${BM_GETCHECK} 0 0 $saShouldLaunch
+    ${EndIf}
     Call SecretAreaCleanupPageGdi
 
     ${If} $saShouldLaunch = ${BST_CHECKED}
