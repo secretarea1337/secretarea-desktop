@@ -379,29 +379,6 @@ export interface LauncherTranslations {
     detailManageBtn: string;
     detailOpenExternal: string;
     detailStartInApp: string;
-    removeModalTitle: string;
-    removeModalBody: string;
-    removeModalKeepBtn: string;
-    removeModalDeleteBtn: string;
-    removeModalTorrentNote: string;
-    removeModalFileWarning: string;
-    removeModalCancelBtn: string;
-    actionDeleteFile: string;
-    actionRetryNow: string;
-    actionCancelRetry: string;
-    retryingInLabel: string;
-    lowDiskBannerTitle: string;
-    lowDiskBannerBody: string;
-    insufficientSpaceLabel: string;
-    maxConcurrentLabel: string;
-    concurrentLimitTitle: string;
-    concurrentLimitDesc: string;
-    actionPauseAll: string;
-    actionResumeAll: string;
-    actionRetryFailed: string;
-    actionMoveToFront: string;
-    completedToast: string;
-    retryingToast: string;
   };
   store: {
     featuredSpotlight: string;
@@ -816,13 +793,6 @@ export interface LauncherTranslations {
     step4Guide: string;
     step5Guide: string;
     platformHint: string;
-    soundOnLabel: string;
-    soundOffLabel: string;
-    osInstallTitle: string;
-    osInstallDesc: string;
-    osInstallBtn: string;
-    osInstallingBtn: string;
-    osInstalledMsg: string;
   };
   updater: {
     title: string;
@@ -2020,29 +1990,6 @@ const EN: LauncherTranslations = {
     detailManageBtn: 'Open Download Manager',
     detailOpenExternal: 'Open in External Browser',
     detailStartInApp: 'Download in SecretArea',
-    removeModalTitle: 'Remove Download',
-    removeModalBody: 'Choose whether to remove this entry from the list only or permanently delete the downloaded file(s) from disk.',
-    removeModalKeepBtn: 'Remove from List Only',
-    removeModalDeleteBtn: 'Delete File(s) from Disk',
-    removeModalTorrentNote: 'This will also remove the torrent entry from qBittorrent.',
-    removeModalFileWarning: 'Deleted files on disk cannot be recovered.',
-    removeModalCancelBtn: 'Cancel',
-    actionDeleteFile: 'Delete File',
-    actionRetryNow: 'Retry Now',
-    actionCancelRetry: 'Stop Auto-Retry',
-    retryingInLabel: 'Auto-retry',
-    lowDiskBannerTitle: 'Low Disk Space',
-    lowDiskBannerBody: 'Free disk space in your download folder is running low. Free up space or select another drive before large downloads.',
-    insufficientSpaceLabel: 'Insufficient disk space',
-    maxConcurrentLabel: 'Concurrent Limit',
-    concurrentLimitTitle: 'Max Concurrent Downloads',
-    concurrentLimitDesc: 'Maximum number of direct or MEGA downloads running simultaneously before queueing.',
-    actionPauseAll: 'Pause All',
-    actionResumeAll: 'Resume All',
-    actionRetryFailed: 'Retry Failed',
-    actionMoveToFront: 'Start Next',
-    completedToast: 'Download completed',
-    retryingToast: 'Download interrupted — auto-retrying',
   },
   store: {
     featuredSpotlight: 'Featured Spotlight',
@@ -2372,7 +2319,7 @@ const EN: LauncherTranslations = {
     stepReady: 'Ready',
     firstTimeNotice: 'One-time first-launch setup',
     welcomeEyebrow: 'SecretArea Desktop',
-    welcomeTitle: 'Welcome To SecretArea Desktop App',
+    welcomeTitle: 'Welcome to SecretArea',
     welcomeSubtitle: 'Personalize your launcher style, language, and download tools in under a minute before entering the workspace.',
     welcomeFeature1Title: '01. Theme & Language',
     welcomeFeature1Desc: 'Pick Dark, Light, PlayStation 5, Xbox Nexus, or build your own Custom Theme in 4 languages.',
@@ -2418,7 +2365,7 @@ const EN: LauncherTranslations = {
     finalizingPhase2: 'Syncing download workspace...',
     finalizingPhase3: 'Launch checks verified!',
     congratsEyebrow: 'Setup Complete',
-    congratsTitle: 'Thanks for Choosing SecretArea — Ready to Play!',
+    congratsTitle: 'Congratulations! SecretArea Desktop is ready.',
     congratsSubtitle: 'Configured for fast downloads and live FPS telemetry.',
     summaryThemeLabel: 'Active Theme',
     summaryLanguageLabel: 'Language',
@@ -2457,13 +2404,6 @@ const EN: LauncherTranslations = {
     step4Guide: 'Connect SecretArea to qBittorrent local Web UI (127.0.0.1 only) so magnet links and .torrent files show live speed, seeds, peers, ETA, and ratio right inside SecretArea.',
     step5Guide: 'Review the summary of choices you just configured. All of these options stay unlocked anytime inside the Settings page.',
     platformHint: 'Adaptive desktop & compact viewport UI',
-    soundOnLabel: 'Sound: On',
-    soundOffLabel: 'Sound: Off',
-    osInstallTitle: 'Desktop Integration Ready',
-    osInstallDesc: 'Install SecretArea into your system applications menu with icons and deep links.',
-    osInstallBtn: 'Install to System',
-    osInstallingBtn: 'Installing...',
-    osInstalledMsg: 'Integrated with your system launcher!',
   },
   updater: {
     title: 'About & Updates',
@@ -3679,29 +3619,6 @@ const FR: LauncherTranslations = {
     detailManageBtn: 'Ouvrir le gestionnaire',
     detailOpenExternal: 'Ouvrir dans le navigateur externe',
     detailStartInApp: 'Télécharger dans SecretArea',
-    removeModalTitle: 'Retirer le téléchargement',
-    removeModalBody: 'Choisissez de retirer uniquement l’entrée de la liste ou de supprimer définitivement les fichiers du disque.',
-    removeModalKeepBtn: 'Retirer de la liste uniquement',
-    removeModalDeleteBtn: 'Supprimer les fichiers du disque',
-    removeModalTorrentNote: 'Le torrent sera également retiré de qBittorrent.',
-    removeModalFileWarning: 'Les fichiers supprimés du disque sont irrécupérables.',
-    removeModalCancelBtn: 'Annuler',
-    actionDeleteFile: 'Supprimer le fichier',
-    actionRetryNow: 'Réessayer maintenant',
-    actionCancelRetry: 'Arrêter l’essai auto',
-    retryingInLabel: 'Nouvel essai auto',
-    lowDiskBannerTitle: 'Espace disque faible',
-    lowDiskBannerBody: 'L’espace libre dans votre dossier de téléchargement est faible. Libérez de l’espace ou changez de lecteur.',
-    insufficientSpaceLabel: 'Espace disque insuffisant',
-    maxConcurrentLabel: 'Téléchargements simultanés',
-    concurrentLimitTitle: 'Téléchargements simultanés max',
-    concurrentLimitDesc: 'Nombre maximal de téléchargements directs ou MEGA actifs avant mise en file.',
-    actionPauseAll: 'Tout mettre en pause',
-    actionResumeAll: 'Tout reprendre',
-    actionRetryFailed: 'Réessayer les échecs',
-    actionMoveToFront: 'Passer en premier',
-    completedToast: 'Téléchargement terminé',
-    retryingToast: 'Téléchargement interrompu — nouvel essai auto',
   },
   store: {
     featuredSpotlight: 'À la une',
@@ -4031,7 +3948,7 @@ const FR: LauncherTranslations = {
     stepReady: 'Prêt',
     firstTimeNotice: 'Configuration unique au premier lancement',
     welcomeEyebrow: 'SecretArea Desktop',
-    welcomeTitle: 'Bienvenue dans l’application SecretArea Desktop',
+    welcomeTitle: 'Bienvenue dans SecretArea',
     welcomeSubtitle: 'Personnalisez votre thème, votre langue et vos outils de téléchargement en moins d’une minute avant d’ouvrir le lanceur.',
     welcomeFeature1Title: '01. Thème & Langue',
     welcomeFeature1Desc: 'Choisissez Sombre, Clair, PS5, Xbox Nexus ou créez votre Thème personnalisé en 4 langues.',
@@ -4077,7 +3994,7 @@ const FR: LauncherTranslations = {
     finalizingPhase2: 'Préparation des téléchargements...',
     finalizingPhase3: 'Vérifications terminées !',
     congratsEyebrow: 'Configuration terminée',
-    congratsTitle: 'Merci d’avoir choisi SecretArea — Prêt à jouer !',
+    congratsTitle: 'Félicitations ! SecretArea Desktop est prêt.',
     congratsSubtitle: 'Configuré pour des téléchargements rapides et le suivi FPS.',
     summaryThemeLabel: 'Thème actif',
     summaryLanguageLabel: 'Langue',
@@ -4116,13 +4033,6 @@ const FR: LauncherTranslations = {
     step4Guide: 'Connectez SecretArea à la Web UI locale (127.0.0.1 uniquement) pour afficher vitesse, sources, pairs, ETA et ratio des magnets et .torrent.',
     step5Guide: 'Vérifiez le récapitulatif de vos choix ci-dessous. Tous ces réglages restent modifiables à tout moment dans les Paramètres.',
     platformHint: 'Interface réactive petit et grand écran',
-    soundOnLabel: 'Son : Activé',
-    soundOffLabel: 'Son : Coupé',
-    osInstallTitle: 'Intégration système disponible',
-    osInstallDesc: 'Installez SecretArea dans votre menu d’applications avec son icône et les liens profonds.',
-    osInstallBtn: 'Installer sur le système',
-    osInstallingBtn: 'Installation...',
-    osInstalledMsg: 'Intégré au lanceur système !',
   },
   updater: {
     title: 'À propos & Mises à jour',
@@ -5338,29 +5248,6 @@ const ES: LauncherTranslations = {
     detailManageBtn: 'Abrir gestor de descargas',
     detailOpenExternal: 'Abrir en navegador externo',
     detailStartInApp: 'Descargar en SecretArea',
-    removeModalTitle: 'Eliminar descarga',
-    removeModalBody: 'Elige si deseas quitar esta entrada solo de la lista o eliminar permanentemente los archivos del disco.',
-    removeModalKeepBtn: 'Quitar solo de la lista',
-    removeModalDeleteBtn: 'Eliminar archivo(s) del disco',
-    removeModalTorrentNote: 'También eliminará el torrent de qBittorrent.',
-    removeModalFileWarning: 'Los archivos eliminados del disco no se pueden recuperar.',
-    removeModalCancelBtn: 'Cancelar',
-    actionDeleteFile: 'Eliminar archivo',
-    actionRetryNow: 'Reintentar ahora',
-    actionCancelRetry: 'Detener reintento',
-    retryingInLabel: 'Reintento automático',
-    lowDiskBannerTitle: 'Espacio en disco bajo',
-    lowDiskBannerBody: 'El espacio libre en tu carpeta de descargas es bajo. Libera espacio o elige otra unidad antes de descargas grandes.',
-    insufficientSpaceLabel: 'Espacio en disco insuficiente',
-    maxConcurrentLabel: 'Límite simultáneo',
-    concurrentLimitTitle: 'Descargas simultáneas máximas',
-    concurrentLimitDesc: 'Número máximo de descargas directas o de MEGA activas antes de pasar a la cola.',
-    actionPauseAll: 'Pausar todo',
-    actionResumeAll: 'Reanudar todo',
-    actionRetryFailed: 'Reintentar fallidas',
-    actionMoveToFront: 'Priorizar siguiente',
-    completedToast: 'Descarga completada',
-    retryingToast: 'Descarga interrumpida — reintentando automáticamente',
   },
   store: {
     featuredSpotlight: 'Destacado',
@@ -5690,7 +5577,7 @@ const ES: LauncherTranslations = {
     stepReady: 'Listo',
     firstTimeNotice: 'Configuración única tras instalar',
     welcomeEyebrow: 'SecretArea Desktop',
-    welcomeTitle: 'Bienvenido a la aplicación SecretArea Desktop',
+    welcomeTitle: 'Bienvenido a SecretArea',
     welcomeSubtitle: 'Personaliza tu estilo, idioma y herramientas de descarga en menos de un minuto antes de entrar en el lanzador.',
     welcomeFeature1Title: '01. Tema e Idioma',
     welcomeFeature1Desc: 'Elige Oscuro, Claro, PlayStation 5, Xbox Nexus o crea tu Tema Personalizado en 4 idiomas.',
@@ -5736,7 +5623,7 @@ const ES: LauncherTranslations = {
     finalizingPhase2: 'Preparando descargas y torrent...',
     finalizingPhase3: '¡Verificaciones listas!',
     congratsEyebrow: 'Configuración completada',
-    congratsTitle: '¡Gracias por elegir SecretArea — Listo para jugar!',
+    congratsTitle: '¡Felicidades! SecretArea Desktop está listo.',
     congratsSubtitle: 'Listo para descargas rápidas y telemetría FPS en vivo.',
     summaryThemeLabel: 'Tema activo',
     summaryLanguageLabel: 'Idioma',
@@ -5775,13 +5662,6 @@ const ES: LauncherTranslations = {
     step4Guide: 'Conecta SecretArea con la Web UI local (solo 127.0.0.1) para ver velocidad DL/UL, semillas, pares, ETA y ratio en enlaces magnet y .torrent.',
     step5Guide: 'Revisa el resumen de tu configuración inicial. Todos estos ajustes se pueden modificar en cualquier momento desde Ajustes.',
     platformHint: 'Diseño adaptable a pantallas pequeñas y grandes',
-    soundOnLabel: 'Sonido: Sí',
-    soundOffLabel: 'Sonido: No',
-    osInstallTitle: 'Integración del sistema lista',
-    osInstallDesc: 'Instala SecretArea en tu menú de aplicaciones con icono y enlaces directos.',
-    osInstallBtn: 'Instalar en el sistema',
-    osInstallingBtn: 'Instalando...',
-    osInstalledMsg: '¡Integrado en el sistema!',
   },
   updater: {
     title: 'Acerca de y Actualizaciones',
@@ -6997,29 +6877,6 @@ const AR: LauncherTranslations = {
     detailManageBtn: 'فتح مدير التنزيلات',
     detailOpenExternal: 'فتح في متصفح خارجي',
     detailStartInApp: 'التحميل داخل SecretArea',
-    removeModalTitle: 'إزالة التنزيل',
-    removeModalBody: 'اختر ما إذا كنت تريد إزالة هذا العنصر من القائمة فقط أو حذف الملفات نهائياً من القرص.',
-    removeModalKeepBtn: 'إزالة من القائمة فقط',
-    removeModalDeleteBtn: 'حذف الملف من القرص نهائياً',
-    removeModalTorrentNote: 'سيؤدي هذا أيضاً إلى إزالة التورنت من qBittorrent.',
-    removeModalFileWarning: 'لا يمكن استعادة الملفات المحذوفة من القرص.',
-    removeModalCancelBtn: 'إلغاء',
-    actionDeleteFile: 'حذف الملف',
-    actionRetryNow: 'إعادة المحاولة الآن',
-    actionCancelRetry: 'إيقاف الإعادة التلقائية',
-    retryingInLabel: 'إعادة تلقائية',
-    lowDiskBannerTitle: 'مساحة القرص منخفضة',
-    lowDiskBannerBody: 'المساحة الحرة في مجلد التنزيلات منخفضة. حرّر بعض المساحة أو اختر قرصاً آخر قبل التنزيلات الكبيرة.',
-    insufficientSpaceLabel: 'مساحة القرص غير كافية',
-    maxConcurrentLabel: 'الحد المتزامن',
-    concurrentLimitTitle: 'الحد الأقصى للتنزيلات المتزامنة',
-    concurrentLimitDesc: 'العدد الأقصى للتنزيلات المباشرة أو عبر MEGA النشطة معاً قبل وضع البقية في قائمة الانتظار.',
-    actionPauseAll: 'إيقاف الكل مؤقتاً',
-    actionResumeAll: 'استئناف الكل',
-    actionRetryFailed: 'إعادة الفاشلة',
-    actionMoveToFront: 'بدء التالي',
-    completedToast: 'اكتمل التنزيل',
-    retryingToast: 'انقطع التنزيل — جارٍ إعادة المحاولة تلقائياً',
   },
   store: {
     featuredSpotlight: 'اختيار مميز',
@@ -7349,7 +7206,7 @@ const AR: LauncherTranslations = {
     stepReady: 'جاهز',
     firstTimeNotice: 'إعداد لمرة واحدة عند أول تشغيل بعد التثبيت',
     welcomeEyebrow: 'SecretArea لسطح المكتب',
-    welcomeTitle: 'مرحباً بك في تطبيق SecretArea Desktop',
+    welcomeTitle: 'مرحباً بك في SecretArea',
     welcomeSubtitle: 'خصّص المظهر واللغة وأدوات التحميل في أقل من دقيقة قبل الدخول إلى مساحة العمل.',
     welcomeFeature1Title: '01. المظهر واللغة',
     welcomeFeature1Desc: 'اختر الوضع الداكن أو الفاتح أو PS5 أو Xbox Nexus أو أنشئ مظهرك المخصص بـ 4 لغات.',
@@ -7395,7 +7252,7 @@ const AR: LauncherTranslations = {
     finalizingPhase2: 'تجهيز التنزيلات والتورنت...',
     finalizingPhase3: 'تم تجهيز كل شيء بنجاح!',
     congratsEyebrow: 'اكتمل الإعداد',
-    congratsTitle: 'شكراً لاختيارك SecretArea — جاهز للعب الآن!',
+    congratsTitle: 'تهانينا! SecretArea Desktop جاهز الآن.',
     congratsSubtitle: 'جاهز للتنزيلات السريعة ومراقبة الإطارات والعتاد.',
     summaryThemeLabel: 'المظهر النشط',
     summaryLanguageLabel: 'اللغة',
@@ -7434,13 +7291,6 @@ const AR: LauncherTranslations = {
     step4Guide: 'اربط SecretArea بواجهة الويب المحلية (127.0.0.1 فقط) لمتابعة روابط Magnet وملفات .torrent بالسرعة والبذور والأقران والوقت المتبقي مباشرة.',
     step5Guide: 'راجع ملخص الاختيارات التي قمت بضبطها الآن. ويمكنك تعديل أي إعداد منها لاحقاً في أي وقت من صفحة الإعدادات.',
     platformHint: 'تصميم متجاوب للشاشات الصغيرة والكبيرة',
-    soundOnLabel: 'الصوت: يعمل',
-    soundOffLabel: 'الصوت: صامت',
-    osInstallTitle: 'التكامل مع النظام جاهز',
-    osInstallDesc: 'ثبّت SecretArea في قائمة تطبيقات النظام مع الأيقونة وروابط التشغيل.',
-    osInstallBtn: 'تثبيت في النظام',
-    osInstallingBtn: 'جارٍ التثبيت...',
-    osInstalledMsg: 'تم التثبيت في قائمة النظام بنجاح!',
   },
   updater: {
     title: 'حول التطبيق والتحديثات',

@@ -1,4 +1,3 @@
-
 'use strict';
 
 const fs = require('fs');
@@ -184,8 +183,8 @@ function encodePngRgba(width, height, rgba) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
   ihdr[10] = 0;
   ihdr[11] = 0;
   ihdr[12] = 0;
@@ -193,7 +192,7 @@ function encodePngRgba(width, height, rgba) {
   const rawStride = width * 4 + 1;
   const raw = Buffer.alloc(rawStride * height);
   for (let y = 0; y < height; y++) {
-    raw[y * rawStride] = 0;
+    raw[y * rawStride] = 0; // filter None
     rgba.copy(raw, y * rawStride + 1, y * width * 4, (y + 1) * width * 4);
   }
   const idat = zlib.deflateSync(raw, { level: 9 });
@@ -213,6 +212,7 @@ function resizeCoverRgba(src, targetW, targetH, bg = [9, 11, 24]) {
   const scale = Math.max(targetW / src.width, targetH / src.height);
   const scaledW = src.width * scale;
   const scaledH = src.height * scale;
+  // Center horizontally; keep top biased slightly so mascot crown never clips
   const offsetX = (scaledW - targetW) * 0.5;
   const offsetY = (scaledH - targetH) * 0.28;
 
@@ -261,12 +261,15 @@ function encodeBmp24(width, height, rgba) {
   const fileSize = 54 + pixelSize;
   const buf = Buffer.alloc(fileSize);
 
+  // BITMAPFILEHEADER (14 bytes)
   buf.write('BM', 0, 'ascii');
   buf.writeUInt32LE(fileSize, 2);
   buf.writeUInt32LE(54, 10);
+
+  // BITMAPINFOHEADER (40 bytes)
   buf.writeUInt32LE(40, 14);
   buf.writeInt32LE(width, 18);
-  buf.writeInt32LE(height, 22);
+  buf.writeInt32LE(height, 22); // bottom-up
   buf.writeUInt16LE(1, 26);
   buf.writeUInt16LE(24, 28);
   buf.writeUInt32LE(0, 30);
@@ -280,12 +283,23 @@ function encodeBmp24(width, height, rgba) {
     for (let x = 0; x < width; x++) {
       const s = srcRow + x * 4;
       const d = dstRow + x * 3;
-      buf[d] = rgba[s + 2];
-      buf[d + 1] = rgba[s + 1];
-      buf[d + 2] = rgba[s];
+      buf[d] = rgba[s + 2];     // B
+      buf[d + 1] = rgba[s + 1]; // G
+      buf[d + 2] = rgba[s];     // R
     }
   }
   return buf;
+}
+
+function applyRightAccentBorder(width, height, rgba, borderRgb = [112, 0, 255]) {
+  if (width < 1) return;
+  for (let y = 0; y < height; y++) {
+    const idx = (y * width + (width - 1)) * 4;
+    rgba[idx] = borderRgb[0];
+    rgba[idx + 1] = borderRgb[1];
+    rgba[idx + 2] = borderRgb[2];
+    rgba[idx + 3] = 255;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -334,15 +348,15 @@ function sdTriangle(px, py, ax, ay, bx, by, cx, cy) {
 
   const d0 = Math.hypot(v0x - e0x * pq0t, v0y - e0y * pq0t);
   const d1 = Math.hypot(v1x - e1x * pq1t, v1y - e1y * pq1t);
-  const d2 = Math.hypot(v2x - e2x * pq2t, v2y - pq2t * 0 - e2y * pq2t);
+  const d2 = Math.hypot(v2x - e2x * pq2t, v2y - e2y * pq2t);
 
-  const c0 = v0x * e0y - v0y * e0x;
-  const c1 = v1x * e1y - v1y * e1x;
-  const c2 = v2x * e2y - v2y * e2x;
+  const s = (e0x * e2y - e0y * e2x) >= 0 ? 1 : -1;
+  const c0 = s * (v0x * e0y - v0y * e0x);
+  const c1 = s * (v1x * e1y - v1y * e1x);
+  const c2 = s * (v2x * e2y - v2y * e2x);
 
   const d = Math.min(d0, d1, d2);
-  const inside = (c0 >= 0 && c1 >= 0 && c2 >= 0) || (c0 <= 0 && c1 <= 0 && c2 <= 0);
-  return inside ? -d : d;
+  return (c0 < 0 && c1 < 0 && c2 < 0) ? -d : d;
 }
 
 const C_BG = [23, 27, 43];
@@ -368,6 +382,8 @@ function renderCustomIconFrame(kind, size) {
     const y = (py + 0.5) / size;
     for (let px = 0; px < size; px++) {
       const x = (px + 0.5) / size;
+
+      // Normalized [-1, 1] space
       const u = x * 2 - 1;
       const v = y * 2 - 1;
 
@@ -376,12 +392,14 @@ function renderCustomIconFrame(kind, size) {
 
       const pixel = [0, 0, 0, 0];
       if (tileAlpha > 0.001) {
+        // Subtle dark gradient across badge
         const tGrad = clamp01((v + 1) * 0.5);
         const baseColor = [
           C_BG[0] * (1 - tGrad * 0.45) + C_DEEP[0] * (tGrad * 0.45),
           C_BG[1] * (1 - tGrad * 0.45) + C_DEEP[1] * (tGrad * 0.45),
           C_BG[2] * (1 - tGrad * 0.45) + C_DEEP[2] * (tGrad * 0.45),
         ];
+        // Subtle purple glow near top
         const glow = clamp01(1 - Math.hypot(u, v + 0.45) / 1.25) * 0.22;
         baseColor[0] = baseColor[0] * (1 - glow) + C_PURPLE[0] * glow;
         baseColor[1] = baseColor[1] * (1 - glow) + C_PURPLE[1] * glow;
@@ -392,6 +410,7 @@ function renderCustomIconFrame(kind, size) {
         pixel[2] = baseColor[2];
         pixel[3] = tileAlpha * 255;
 
+        // Neon purple rim inside badge
         const rimSd = Math.abs(tileSd + 0.045) - 0.045;
         const rimAlpha = (1 - smoothstep(-aa, aa, rimSd)) * tileAlpha;
         const rimGrad = clamp01((u + v + 2) * 0.25);
@@ -402,7 +421,9 @@ function renderCustomIconFrame(kind, size) {
         ];
         blendOver(pixel, rimCol, rimAlpha * 0.95);
 
+        // Foreground glyph by icon kind
         if (kind === 'welcome') {
+          // Crown base + 3 royal spikes
           const base = sdRoundedRect(u, v, 0, 0.34, 0.46, 0.10, 0.04);
           const left = sdTriangle(u, v, -0.46, 0.28, -0.52, -0.28, -0.14, 0.20);
           const mid = sdTriangle(u, v, -0.24, 0.24, 0.0, -0.44, 0.24, 0.24);
@@ -431,6 +452,7 @@ function renderCustomIconFrame(kind, size) {
           blendOver(pixel, C_GOLD, (1 - smoothstep(-aa, aa, ringStroke)) * tileAlpha);
           blendOver(pixel, C_TEXT, (1 - smoothstep(-aa, aa, Math.min(c1, c2))) * tileAlpha);
         } else if (kind === 'launcher') {
+          // Futuristic game controller
           const body = sdRoundedRect(u, v, 0, -0.02, 0.42, 0.26, 0.18);
           const gripL = sdCircle(u, v, -0.34, 0.16, 0.21);
           const gripR = sdCircle(u, v, 0.34, 0.16, 0.21);
@@ -506,11 +528,12 @@ function renderCustomIconFrame(kind, size) {
 }
 
 function encodeIcoFrames(frames) {
+  // Multi-size uncompressed DIB ICO frames (works natively with LoadImageW, Shell, and NSIS!)
   const headerSize = 6 + frames.length * 16;
   const parts = [];
   const header = Buffer.alloc(6);
   header.writeUInt16LE(0, 0);
-  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(1, 2); // ICON
   header.writeUInt16LE(frames.length, 4);
   parts.push(header);
 
@@ -526,7 +549,7 @@ function encodeIcoFrames(frames) {
 
     dib.writeUInt32LE(40, 0);
     dib.writeInt32LE(size, 4);
-    dib.writeInt32LE(size * 2, 8);
+    dib.writeInt32LE(size * 2, 8); // XOR + AND mask height
     dib.writeUInt16LE(1, 12);
     dib.writeUInt16LE(32, 14);
     dib.writeUInt32LE(0, 16);
@@ -537,10 +560,10 @@ function encodeIcoFrames(frames) {
       for (let x = 0; x < size; x++) {
         const s = (srcY * size + x) * 4;
         const d = 40 + (y * size + x) * 4;
-        dib[d] = rgba[s + 2];
-        dib[d + 1] = rgba[s + 1];
-        dib[d + 2] = rgba[s];
-        dib[d + 3] = rgba[s + 3];
+        dib[d] = rgba[s + 2];     // B
+        dib[d + 1] = rgba[s + 1]; // G
+        dib[d + 2] = rgba[s];     // R
+        dib[d + 3] = rgba[s + 3]; // A
 
         if (rgba[s + 3] < 16) {
           const byteIdx = 40 + xorSize + y * andRowBytes + (x >> 3);
@@ -574,7 +597,7 @@ function buildMultiResIcon(kind) {
 }
 
 // ---------------------------------------------------------------------------
-// Clean fallback sidebar artwork builder
+// Clean fallback sidebar artwork builder (used ONLY if user PNG is missing)
 // ---------------------------------------------------------------------------
 
 function buildFallbackSidebar(width, height) {
@@ -607,6 +630,7 @@ function buildFallbackSidebar(width, height) {
   }
 
   if (logo) {
+    // Place centered badge without distortion
     const badgeSize = Math.round(width * 0.62);
     const startX = Math.round((width - badgeSize) * 0.5);
     const startY = Math.round(height * 0.24);
@@ -635,6 +659,7 @@ function buildFallbackSidebar(width, height) {
     }
   }
 
+  // Subtle gold horizon accent bar at lower 22%
   const barY = Math.round(height * 0.78);
   const barPad = Math.round(width * 0.20);
   for (let y = barY; y < barY + 3 && y < height; y++) {
@@ -650,7 +675,7 @@ function buildFallbackSidebar(width, height) {
 }
 
 // ---------------------------------------------------------------------------
-// Minimal soft PCM WAV synthesizer
+// Minimal soft PCM WAV synthesizer (zero autoplay music; optional UI chimes)
 // ---------------------------------------------------------------------------
 
 function encodeWavPcm16(samples, sampleRate = 44100) {
@@ -660,8 +685,8 @@ function encodeWavPcm16(samples, sampleRate = 44100) {
   buf.writeUInt32LE(36 + dataSize, 4);
   buf.write('WAVE', 8, 'ascii');
   buf.write('fmt ', 12, 'ascii');
-  buf.writeUInt32LE(16, 16);
-  buf.writeUInt16LE(1, 20);
+  buf.writeUInt32LE(16, 16); // PCM
+  buf.writeUInt16LE(1, 20);  // Mono
   buf.writeUInt16LE(1, 22);
   buf.writeUInt32LE(sampleRate, 24);
   buf.writeUInt32LE(sampleRate * 2, 28);
@@ -678,96 +703,6 @@ function encodeWavPcm16(samples, sampleRate = 44100) {
 }
 
 function generateSoundWav(kind) {
-  if (kind === 'click') {
-    const sampleRate = 44100;
-    const len = Math.floor(sampleRate * 0.038);
-    const out = new Float32Array(len);
-    for (let i = 0; i < len; i++) {
-      const t = i / sampleRate;
-      const attack = Math.min(1, t / 0.0018);
-      const decaySnap = Math.exp(-t * 165);
-      const decayTail = Math.exp(-t * 72);
-      const snap = Math.sin(2 * Math.PI * (1420 - t * 24000) * t) * decaySnap * 0.065;
-      const body = Math.sin(2 * Math.PI * 860 * t) * decayTail * 0.055;
-      out[i] = (snap + body) * attack;
-    }
-    return encodeWavPcm16(out, sampleRate);
-  }
-
-  if (kind === 'ambient') {
-    // Calm, warm, seamless-looping cosmic synth pad + soft harmonic chimes (12.0s @ 22050Hz)
-    const sampleRate = 22050;
-    const durationSec = 12.0;
-    const len = Math.floor(sampleRate * durationSec);
-    const out = new Float32Array(len);
-
-    // 4-chord warm progression (Cmaj9 -> Am9 -> Fmaj9 -> G6), 3 seconds each
-    const chords = [
-      [130.81, 196.0, 246.94, 293.66, 329.63], // C3 G3 B3 D4 E4
-      [110.0, 164.81, 220.0, 246.94, 261.63],  // A2 E3 A3 B3 C4
-      [87.31, 174.61, 220.0, 261.63, 329.63],  // F2 F3 A3 C4 E4
-      [98.0, 146.83, 196.0, 246.94, 329.63],   // G2 D3 G3 B3 E4
-    ];
-
-    const bellTimes = [0.4, 2.2, 3.5, 5.4, 6.7, 8.6, 9.8];
-    const bellFreqs = [659.25, 587.33, 523.25, 659.25, 440.0, 587.33, 783.99];
-
-    const fadeSec = 0.75;
-    for (let i = 0; i < len; i++) {
-      const t = i / sampleRate;
-      const chordPos = t / 3.0;
-      const idxA = Math.floor(chordPos) % chords.length;
-      const idxB = (idxA + 1) % chords.length;
-      const localT = chordPos - Math.floor(chordPos);
-      // Smooth crossfade between chords over the final 1.1s of each 3s bar
-      const xf = localT > 1.9 / 3.0 ? smoothstep(1.9 / 3.0, 1.0, localT) : 0;
-
-      const padMotion = 0.85 + 0.15 * Math.sin(2 * Math.PI * (t / 6.0));
-      let padSample = 0;
-      const cA = chords[idxA];
-      const cB = chords[idxB];
-      for (let voice = 0; voice < 5; voice++) {
-        const w = voice === 0 ? 0.34 : voice < 3 ? 0.22 : 0.14;
-        const sA = Math.sin(2 * Math.PI * cA[voice] * t) + 0.18 * Math.sin(2 * Math.PI * (cA[voice] * 2) * t);
-        const sB = Math.sin(2 * Math.PI * cB[voice] * t) + 0.18 * Math.sin(2 * Math.PI * (cB[voice] * 2) * t);
-        padSample += (sA * (1 - xf) + sB * xf) * w;
-      }
-      padSample *= 0.055 * padMotion;
-
-      // Gentle cosmic shimmer bells
-      let bellSample = 0;
-      for (let b = 0; b < bellTimes.length; b++) {
-        const dt = t - bellTimes[b];
-        if (dt >= 0 && dt < 2.4) {
-          const bEnv = Math.min(1, dt / 0.03) * Math.exp(-dt * 2.2);
-          bellSample += Math.sin(2 * Math.PI * bellFreqs[b] * dt) * bEnv * 0.022;
-        }
-      }
-
-      // Cross-fade loop edges seamlessly
-      let loopGain = 1.0;
-      if (t < fadeSec) loopGain = t / fadeSec;
-      else if (durationSec - t < fadeSec) loopGain = (durationSec - t) / fadeSec;
-
-      out[i] = (padSample + bellSample) * loopGain;
-    }
-
-    // Wrap-blend first/last 0.75s so repeat has zero seam
-    const fadeSamples = Math.floor(sampleRate * fadeSec);
-    const seamless = new Float32Array(len);
-    for (let i = 0; i < len; i++) {
-      seamless[i] = out[i];
-    }
-    for (let i = 0; i < fadeSamples; i++) {
-      const alpha = i / fadeSamples;
-      const tailIdx = len - fadeSamples + i;
-      const mixed = out[i] * alpha + out[tailIdx] * (1 - alpha);
-      seamless[i] = mixed;
-      seamless[tailIdx] = mixed;
-    }
-    return encodeWavPcm16(seamless, sampleRate);
-  }
-
   const sampleRate = 44100;
   if (kind === 'step') {
     const len = Math.floor(sampleRate * 0.065);
@@ -780,6 +715,7 @@ function generateSoundWav(kind) {
     return encodeWavPcm16(out, sampleRate);
   }
 
+  // 'complete' warm subtle fifth chime
   const len = Math.floor(sampleRate * 0.34);
   const out = new Float32Array(len);
   for (let i = 0; i < len; i++) {
@@ -795,141 +731,11 @@ function generateSoundWav(kind) {
 }
 
 // ---------------------------------------------------------------------------
-// Modern macOS DMG Background Renderer (660x420 @1x & 1320x840 @2x)
-// Matches Windows installer dark purple/gold aesthetic
-// ---------------------------------------------------------------------------
-
-function buildMacDmgBackground(scale = 1) {
-  const width = 660 * scale;
-  const height = 420 * scale;
-  const rgba = Buffer.alloc(width * height * 4);
-  const aa = 1.5 / Math.min(width, height);
-
-  let logo = null;
-  if (fs.existsSync(SOURCE_LOGO_PNG)) {
-    try {
-      logo = decodePng(fs.readFileSync(SOURCE_LOGO_PNG));
-    } catch {
-      logo = null;
-    }
-  }
-
-  for (let py = 0; py < height; py++) {
-    const ny = py / height;
-    const v = ny * 2 - 1;
-    for (let px = 0; px < width; px++) {
-      const nx = px / width;
-      const u = nx * 2 - 1;
-
-      const topMist = clamp01(1 - Math.hypot(nx - 0.5, (ny - 0.15) * 1.45) / 0.65);
-      const leftGlow = clamp01(1 - Math.hypot((nx - 0.265) * 1.3, (ny - 0.58) * 1.4) / 0.36);
-      const rightGlow = clamp01(1 - Math.hypot((nx - 0.735) * 1.3, (ny - 0.58) * 1.4) / 0.36);
-      const glow = clamp01(topMist * 0.55 + Math.max(leftGlow, rightGlow) * 0.28);
-
-      const pxBuf = [
-        C_DEEP[0] + glow * 58,
-        C_DEEP[1] + glow * 10,
-        C_DEEP[2] + glow * 124,
-        255,
-      ];
-
-      // Subtle top gold accent line
-      if (py >= Math.round(height * 0.025) && py < Math.round(height * 0.032) && nx > 0.12 && nx < 0.88) {
-        const lineFade = 1 - Math.abs(nx - 0.5) / 0.38;
-        blendOver(pxBuf, C_GOLD, clamp01(lineFade * 1.4) * 0.85);
-      }
-
-      // Left & Right rounded drop-zone cards matching dmg icon coords (175,245) & (485,245)
-      const cardCenters = [-0.47, 0.47];
-      for (const cx of cardCenters) {
-        const cardSd = sdRoundedRect(u, v, cx, 0.165, 0.255, 0.42, 0.055);
-        const cardAlpha = 1 - smoothstep(-aa, aa, cardSd);
-        if (cardAlpha > 0.001) {
-          blendOver(pxBuf, C_BG, cardAlpha * 0.85);
-          const rimSd = Math.abs(cardSd + 0.005) - 0.0045;
-          const rimAlpha = 1 - smoothstep(-aa, aa, rimSd);
-          blendOver(pxBuf, cx < 0 ? C_VIOLET : C_GOLD, rimAlpha * 0.90);
-        }
-      }
-
-      // Central glowing drag-to-install arrow (left -> right) aligned with card centers
-      const normY = (ny - 0.5825) * (height / width) * 2;
-      const normX = (nx - 0.5) * 2;
-      const shaft = sdSegment(normX, normY, -0.105, 0, 0.065, 0) - 0.016;
-      const head = sdTriangle(normX, normY, 0.042, -0.056, 0.042, 0.056, 0.125, 0);
-      const arrowSd = Math.min(shaft, head);
-      const arrowGlow = clamp01(1 - Math.max(0, arrowSd) / 0.06) * 0.48;
-      if (arrowGlow > 0.001) {
-        blendOver(pxBuf, C_VIOLET, arrowGlow);
-      }
-      const arrowAlpha = 1 - smoothstep(-aa * 1.4, aa * 1.4, arrowSd);
-      if (arrowAlpha > 0.001) {
-        blendOver(pxBuf, C_GOLD, arrowAlpha);
-      }
-
-      const idx = (py * width + px) * 4;
-      rgba[idx] = Math.round(clamp01(pxBuf[0] / 255) * 255);
-      rgba[idx + 1] = Math.round(clamp01(pxBuf[1] / 255) * 255);
-      rgba[idx + 2] = Math.round(clamp01(pxBuf[2] / 255) * 255);
-      rgba[idx + 3] = 255;
-    }
-  }
-
-  // Composite SecretArea emblem cleanly at top center
-  if (logo) {
-    const badgeSize = 68 * scale;
-    const startX = Math.round((width - badgeSize) * 0.5);
-    const startY = Math.round(height * 0.10);
-    for (let dy = 0; dy < badgeSize; dy++) {
-      const sy = Math.min(logo.height - 1, Math.floor((dy / badgeSize) * logo.height));
-      for (let dx = 0; dx < badgeSize; dx++) {
-        const sx = Math.min(logo.width - 1, Math.floor((dx / badgeSize) * logo.width));
-        const u = (dx / badgeSize) * 2 - 1;
-        const v = (dy / badgeSize) * 2 - 1;
-        const dist = Math.hypot(u, v);
-        if (dist > 0.98) continue;
-
-        const si = (sy * logo.width + sx) * 4;
-        const di = ((startY + dy) * width + (startX + dx)) * 4;
-        if (dist > 0.90) {
-          rgba[di] = C_GOLD[0];
-          rgba[di + 1] = C_GOLD[1];
-          rgba[di + 2] = C_GOLD[2];
-        } else {
-          const alpha = logo.rgba[si + 3] / 255;
-          rgba[di] = Math.round(logo.rgba[si] * alpha + rgba[di] * (1 - alpha));
-          rgba[di + 1] = Math.round(logo.rgba[si + 1] * alpha + rgba[di + 1] * (1 - alpha));
-          rgba[di + 2] = Math.round(logo.rgba[si + 2] * alpha + rgba[di + 2] * (1 - alpha));
-        }
-      }
-    }
-  }
-
-  return { width, height, rgba };
-}
-
-// ---------------------------------------------------------------------------
-// Main asset preparation entrypoint
+// Main asset preparation entrypoint (also runs as electron-builder beforePack)
 // ---------------------------------------------------------------------------
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
-}
-
-function prepareMacDmgAssets(options = {}) {
-  const macDir = path.join(REPO_ROOT, 'packaging', 'mac');
-  ensureDir(macDir);
-  const bg1xPath = path.join(macDir, 'dmg-background.png');
-  const bg2xPath = path.join(macDir, 'dmg-background@2x.png');
-
-  const bg1x = buildMacDmgBackground(1);
-  const bg2x = buildMacDmgBackground(2);
-  fs.writeFileSync(bg1xPath, encodePngRgba(bg1x.width, bg1x.height, bg1x.rgba));
-  fs.writeFileSync(bg2xPath, encodePngRgba(bg2x.width, bg2x.height, bg2x.rgba));
-  if (!options.quiet) {
-    console.log(`[SecretArea Installer] Prepared macOS Retina DMG background assets in ${path.relative(REPO_ROOT, macDir)}`);
-  }
-  return { bg1xPath, bg2xPath };
 }
 
 function prepareInstallerAssets(options = {}) {
@@ -947,56 +753,96 @@ function prepareInstallerAssets(options = {}) {
     usedCustomInstallerIcon: false,
     sidebarSource: null,
     sidebarBmpPath: path.join(GENERATED_DIR, 'sidebar.bmp'),
+    sidebarUninstBmpPath: path.join(GENERATED_DIR, 'sidebar-uninst.bmp'),
     sidebarPngPath: path.join(GENERATED_DIR, 'sidebar.png'),
     installerIconPath: TARGET_INSTALLER_ICO,
     icons: [],
     sounds: [],
-    macDmgAssets: null,
   };
 
+  // 1. Sidebar artwork (178u x 246u -> 2x proportional BMP: 356x534; uninstaller Welcome/Finish 109u x 193u -> 164x314)
   const targetBmpW = 356;
   const targetBmpH = 534;
+  const uninstBmpW = 164;
+  const uninstBmpH = 314;
 
+  let loadedCustomSidebar = false;
   if (fs.existsSync(sourceSidebarPath)) {
-    const pngBuf = fs.readFileSync(sourceSidebarPath);
-    const decoded = decodePng(pngBuf);
-    const covered = resizeCoverRgba(decoded, targetBmpW, targetBmpH);
-    fs.writeFileSync(report.sidebarBmpPath, encodeBmp24(covered.width, covered.height, covered.rgba));
-    fs.writeFileSync(report.sidebarPngPath, pngBuf);
-    report.usedCustomSidebar = true;
-    report.sidebarSource = sourceSidebarPath;
-    if (!quiet) {
-      console.log(`[SecretArea Installer] Prepared custom sidebar artwork (${decoded.width}x${decoded.height}) -> ${path.relative(REPO_ROOT, report.sidebarBmpPath)}`);
+    try {
+      const pngBuf = fs.readFileSync(sourceSidebarPath);
+      if (pngBuf.length >= 33) {
+        const decoded = decodePng(pngBuf);
+        const covered = resizeCoverRgba(decoded, targetBmpW, targetBmpH);
+        const coveredUninst = resizeCoverRgba(decoded, uninstBmpW, uninstBmpH);
+        applyRightAccentBorder(coveredUninst.width, coveredUninst.height, coveredUninst.rgba);
+        fs.writeFileSync(report.sidebarBmpPath, encodeBmp24(covered.width, covered.height, covered.rgba));
+        fs.writeFileSync(report.sidebarUninstBmpPath, encodeBmp24(coveredUninst.width, coveredUninst.height, coveredUninst.rgba));
+        fs.writeFileSync(report.sidebarPngPath, pngBuf);
+        report.usedCustomSidebar = true;
+        report.sidebarSource = sourceSidebarPath;
+        loadedCustomSidebar = true;
+        if (!quiet) {
+          console.log(`[SecretArea Installer] Prepared custom sidebar artwork (${decoded.width}x${decoded.height}) -> ${path.relative(REPO_ROOT, report.sidebarBmpPath)}`);
+        }
+      }
+    } catch (err) {
+      if (!quiet) {
+        console.warn(`[SecretArea Installer] Failed to read custom sidebar PNG at ${path.relative(REPO_ROOT, sourceSidebarPath)} (${err.message}); using branded fallback.`);
+      }
     }
-  } else {
+  }
+  if (!loadedCustomSidebar) {
     const fb = buildFallbackSidebar(targetBmpW, targetBmpH);
+    const fbUninst = buildFallbackSidebar(uninstBmpW, uninstBmpH);
+    applyRightAccentBorder(fbUninst.width, fbUninst.height, fbUninst.rgba);
     const fbPng = encodePngRgba(fb.width, fb.height, fb.rgba);
     const fbBmp = encodeBmp24(fb.width, fb.height, fb.rgba);
+    const fbUninstBmp = encodeBmp24(fbUninst.width, fbUninst.height, fbUninst.rgba);
     fs.writeFileSync(path.join(FALLBACK_DIR, 'sidebar-fallback.png'), fbPng);
     fs.writeFileSync(path.join(FALLBACK_DIR, 'sidebar-fallback.bmp'), fbBmp);
+    fs.writeFileSync(path.join(FALLBACK_DIR, 'sidebar-uninst-fallback.bmp'), fbUninstBmp);
     fs.writeFileSync(report.sidebarPngPath, fbPng);
     fs.writeFileSync(report.sidebarBmpPath, fbBmp);
+    fs.writeFileSync(report.sidebarUninstBmpPath, fbUninstBmp);
     report.sidebarSource = path.join(FALLBACK_DIR, 'sidebar-fallback.png');
     if (!quiet) {
       console.warn(`[SecretArea Installer] Custom sidebar PNG not found at ${path.relative(REPO_ROOT, sourceSidebarPath)}; generated branded fallback.`);
     }
   }
 
-  if (!fs.existsSync(path.join(FALLBACK_DIR, 'sidebar-fallback.png')) || !fs.existsSync(path.join(FALLBACK_DIR, 'sidebar-fallback.bmp'))) {
+  // Always ensure tracked fallback exists even when primary artwork is present
+  if (
+    !fs.existsSync(path.join(FALLBACK_DIR, 'sidebar-fallback.png')) ||
+    !fs.existsSync(path.join(FALLBACK_DIR, 'sidebar-fallback.bmp')) ||
+    !fs.existsSync(path.join(FALLBACK_DIR, 'sidebar-uninst-fallback.bmp'))
+  ) {
     const fb = buildFallbackSidebar(targetBmpW, targetBmpH);
+    const fbUninst = buildFallbackSidebar(uninstBmpW, uninstBmpH);
+    applyRightAccentBorder(fbUninst.width, fbUninst.height, fbUninst.rgba);
     fs.writeFileSync(path.join(FALLBACK_DIR, 'sidebar-fallback.png'), encodePngRgba(fb.width, fb.height, fb.rgba));
     fs.writeFileSync(path.join(FALLBACK_DIR, 'sidebar-fallback.bmp'), encodeBmp24(fb.width, fb.height, fb.rgba));
+    fs.writeFileSync(path.join(FALLBACK_DIR, 'sidebar-uninst-fallback.bmp'), encodeBmp24(fbUninst.width, fbUninst.height, fbUninst.rgba));
   }
 
-  // Main installer / uninstaller icon
+  // 2. Main installer / uninstaller icon
+  let copiedCustomIco = false;
   if (fs.existsSync(sourceIcoPath)) {
-    fs.copyFileSync(sourceIcoPath, TARGET_INSTALLER_ICO);
-    report.usedCustomInstallerIcon = true;
-  } else if (!fs.existsSync(TARGET_INSTALLER_ICO)) {
+    try {
+      const icoBuf = fs.readFileSync(sourceIcoPath);
+      if (icoBuf.length >= 22 && icoBuf.readUInt16LE(0) === 0 && icoBuf.readUInt16LE(2) === 1 && icoBuf.readUInt16LE(4) >= 1) {
+        fs.copyFileSync(sourceIcoPath, TARGET_INSTALLER_ICO);
+        report.usedCustomInstallerIcon = true;
+        copiedCustomIco = true;
+      }
+    } catch {
+      copiedCustomIco = false;
+    }
+  }
+  if (!copiedCustomIco && !fs.existsSync(TARGET_INSTALLER_ICO)) {
     fs.writeFileSync(TARGET_INSTALLER_ICO, buildMultiResIcon('welcome'));
   }
 
-  // Generate the UI icons. Progress uses the actual SecretArea installer logo.
+  // 3. All 10 consistent custom UI .ico resources
   const iconKinds = [
     'welcome',
     'install',
@@ -1009,36 +855,23 @@ function prepareInstallerAssets(options = {}) {
     'updates',
     'settings',
   ];
-
   for (const kind of iconKinds) {
     const outPath = path.join(ICONS_DIR, `${kind}.ico`);
-
-    if (kind === 'progress' && fs.existsSync(sourceIcoPath)) {
-      fs.copyFileSync(sourceIcoPath, outPath);
-    } else {
-      fs.writeFileSync(outPath, buildMultiResIcon(kind));
-    }
-
+    fs.writeFileSync(outPath, buildMultiResIcon(kind));
     report.icons.push(outPath);
   }
 
-  // Subtle WAV UI sounds + calm looping installer soundtrack
-  for (const soundKind of ['step', 'click', 'complete', 'ambient']) {
+  // 4. Optional subtle WAV UI sounds
+  for (const soundKind of ['step', 'complete']) {
     const outPath = path.join(SOUNDS_DIR, `${soundKind}.wav`);
     fs.writeFileSync(outPath, generateSoundWav(soundKind));
     report.sounds.push(outPath);
   }
 
-  report.macDmgAssets = prepareMacDmgAssets({ quiet });
-
   return report;
 }
 
 async function beforePack(context) {
-  if (context && context.electronPlatformName === 'darwin') {
-    prepareMacDmgAssets({ quiet: false });
-    return;
-  }
   if (context && context.electronPlatformName && context.electronPlatformName !== 'win32') {
     return;
   }
@@ -1048,7 +881,6 @@ async function beforePack(context) {
 module.exports = beforePack;
 module.exports.beforePack = beforePack;
 module.exports.prepareInstallerAssets = prepareInstallerAssets;
-module.exports.prepareMacDmgAssets = prepareMacDmgAssets;
 module.exports.decodePng = decodePng;
 
 if (require.main === module) {

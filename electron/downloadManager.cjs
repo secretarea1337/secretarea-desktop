@@ -4,7 +4,7 @@ try {
 } catch {
   electronApi = {};
 }
-const { app, BrowserWindow, dialog, net, Notification, powerSaveBlocker, safeStorage, shell, session } = electronApi;
+const { app, BrowserWindow, dialog, net, safeStorage, shell, session } = electronApi;
 const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
@@ -355,23 +355,12 @@ function createDownloadManager({
   backoffDelaysMs,
   maxStartupWaitMs,
   reconnectCooldownMs,
-  statfsSyncFn,
-  minFreeDiskBytes,
-  diskSafetyMarginBytes,
-  downloadRetryDelaysMs,
-  downloadMaxRetries,
-  powerSaveBlockerModule,
-  notificationModule,
 }) {
   const fsImpl = fsModule || fs;
   const osImpl = osModule || os;
   const envImpl = envOverride || process.env;
   const runtimePlatform = platformOverride || process.platform;
   const shellImpl = shellModule || shell;
-  const powerSaveImpl =
-    powerSaveBlockerModule !== undefined ? powerSaveBlockerModule : powerSaveBlocker;
-  const notificationImpl =
-    notificationModule !== undefined ? notificationModule : Notification;
   const createMegaFile =
     typeof megaFileFactory === 'function'
       ? megaFileFactory
@@ -394,26 +383,6 @@ function createDownloadManager({
     Array.isArray(backoffDelaysMs) && backoffDelaysMs.length > 0
       ? backoffDelaysMs
       : [350, 700, 1200, 2000, 3200, 4500];
-  const localDownloadRetryDelays =
-    Array.isArray(downloadRetryDelaysMs) && downloadRetryDelaysMs.length > 0
-      ? downloadRetryDelaysMs.map((ms) => Math.max(10, Number(ms) || 1000))
-      : [2000, 5000, 12000];
-  const defaultLocalMaxRetries =
-    Number.isFinite(Number(downloadMaxRetries)) && Number(downloadMaxRetries) >= 0
-      ? Math.min(10, Math.round(Number(downloadMaxRetries)))
-      : 3;
-  const configuredSafetyMarginBytes =
-    Number.isFinite(Number(diskSafetyMarginBytes)) && Number(diskSafetyMarginBytes) >= 0
-      ? Number(diskSafetyMarginBytes)
-      : 16 * 1024 * 1024;
-  const configuredMinUnknownFreeBytes =
-    Number.isFinite(Number(minFreeDiskBytes)) && Number(minFreeDiskBytes) >= 0
-      ? Number(minFreeDiskBytes)
-      : 64 * 1024 * 1024;
-  const hasExplicitMinFreeBytes =
-    Number.isFinite(Number(minFreeDiskBytes)) && Number(minFreeDiskBytes) >= 0;
-  const hasExplicitSafetyMargin =
-    Number.isFinite(Number(diskSafetyMarginBytes)) && Number(diskSafetyMarginBytes) >= 0;
   const startupMaxWait =
     Number.isFinite(Number(maxStartupWaitMs)) && Number(maxStartupWaitMs) > 0
       ? Number(maxStartupWaitMs)
@@ -431,37 +400,9 @@ function createDownloadManager({
   const activeElectronCleanupFns = new Map();
   const browserContextsByWebContentsId = new Map();
   const browserWindows = new Set();
-  const claimingLocalSlots = new Set();
-  const activeRetryTimers = new Map();
-  const taskOperationQueues = new Map();
-  const activeSleepEntries = new Set();
-  const activeAuxTimers = new Set();
   let nextSyntheticBrowserId = 1;
-  let nextTaskSeq = 1;
   let willDownloadListenerTarget = null;
   let willDownloadListenerFn = null;
-  let cachedDiskSpace = null;
-  let lastDiskSpaceCheckedAt = 0;
-  let activePowerSaveBlockerId = null;
-
-  function generateUniqueTaskId() {
-    const seq = (nextTaskSeq++).toString(36);
-    const rand = crypto.randomBytes(3).toString('hex');
-    return `dl-${Date.now()}-${seq}-${rand}`;
-  }
-
-  function withTaskLock(taskId, fn) {
-    if (!taskId) return Promise.resolve().then(fn);
-    const prev = taskOperationQueues.get(taskId) || Promise.resolve();
-    const next = prev.then(fn, fn);
-    const tracked = next.finally(() => {
-      if (taskOperationQueues.get(taskId) === tracked) {
-        taskOperationQueues.delete(taskId);
-      }
-    });
-    taskOperationQueues.set(taskId, tracked);
-    return next;
-  }
 
   let tasks = [];
   let torrentConfig = {
@@ -627,337 +568,14 @@ function createDownloadManager({
     }
   }
 
-  function cleanTaskPartAndTempFiles(savePath, downloadFolder) {
-    if (!savePath || !downloadFolder || !isPathInsideDir(savePath, downloadFolder)) return;
-    const resolvedSave = path.resolve(savePath);
-    const partPath = `${resolvedSave}.part`;
-    removeTempFileSafe(partPath);
-    try {
-      const parentDir = path.dirname(resolvedSave);
-      const partBase = path.basename(partPath);
-      if (fsImpl.existsSync(parentDir)) {
-        for (const entry of fsImpl.readdirSync(parentDir)) {
-          if (entry.startsWith(`${partBase}.tmp.`)) {
-            removeTempFileSafe(path.join(parentDir, entry));
-          }
-        }
-      }
-    } catch {
-      // ignore sibling tmp scan errors
-    }
-  }
-
-  function formatBytesCompact(bytes) {
-    const num = Number(bytes);
-    if (!Number.isFinite(num) || num <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let idx = 0;
-    let val = num;
-    while (val >= 1024 && idx < units.length - 1) {
-      val /= 1024;
-      idx += 1;
-    }
-    return `${val.toFixed(idx === 0 ? 0 : val >= 100 ? 1 : 2)} ${units[idx]}`;
-  }
-
-  function resolveExistingStatDir(targetPath) {
-    let cursor = path.resolve(String(targetPath || osImpl.tmpdir()));
-    for (let i = 0; i < 24; i += 1) {
-      try {
-        if (fsImpl.existsSync(cursor)) {
-          const st = fsImpl.lstatSync(cursor);
-          if (st.isDirectory()) return cursor;
-          return path.dirname(cursor);
-        }
-      } catch {
-        // continue walking upward
-      }
-      const parent = path.dirname(cursor);
-      if (!parent || parent === cursor) break;
-      cursor = parent;
-    }
-    return cursor;
-  }
-
-  function getDownloadDiskSpace(targetFolder, forceFresh = false) {
-    const now = Date.now();
-    const folder = targetFolder || getDownloadSettings().downloadFolder;
-    if (!forceFresh && cachedDiskSpace && now - lastDiskSpaceCheckedAt < 4000) {
-      return cachedDiskSpace;
-    }
-    const statFn =
-      typeof statfsSyncFn === 'function'
-        ? statfsSyncFn
-        : typeof fsImpl.statfsSync === 'function'
-        ? (dir) => fsImpl.statfsSync(dir)
-        : null;
-    if (!statFn) return cachedDiskSpace;
-    try {
-      const statTarget = resolveExistingStatDir(folder);
-      const st = statFn(statTarget);
-      if (!st) return cachedDiskSpace;
-      const bsize = Number(st.bsize || st.frsize || 0);
-      const availBlocks = Number(st.bavail !== undefined ? st.bavail : st.bfree);
-      const totalBlocks = Number(st.blocks || 0);
-      if (!Number.isFinite(bsize) || bsize <= 0 || !Number.isFinite(availBlocks) || availBlocks < 0) {
-        return cachedDiskSpace;
-      }
-      const freeBytes = Math.max(0, Math.round(availBlocks * bsize));
-      const totalBytes = Number.isFinite(totalBlocks) && totalBlocks > 0 ? Math.round(totalBlocks * bsize) : 0;
-      const effectiveUnknownThreshold = hasExplicitMinFreeBytes
-        ? configuredMinUnknownFreeBytes
-        : totalBytes > 0 && totalBytes < 256 * 1024 * 1024
-        ? Math.min(configuredMinUnknownFreeBytes, Math.round(totalBytes * 0.1))
-        : configuredMinUnknownFreeBytes;
-      const lowSpaceThreshold = Math.max(effectiveUnknownThreshold, 512 * 1024 * 1024);
-      const lowSpace =
-        totalBytes > 0 && totalBytes < 256 * 1024 * 1024
-          ? freeBytes < effectiveUnknownThreshold
-          : freeBytes < lowSpaceThreshold;
-      cachedDiskSpace = {
-        path: statTarget,
-        freeBytes,
-        totalBytes,
-        freeGB: Number((freeBytes / 1024 ** 3).toFixed(2)),
-        totalGB: Number((totalBytes / 1024 ** 3).toFixed(2)),
-        lowSpace,
-        checkedAt: now,
-      };
-      lastDiskSpaceCheckedAt = now;
-      return cachedDiskSpace;
-    } catch {
-      return cachedDiskSpace;
-    }
-  }
-
-  function assertSufficientDiskSpace({ requiredRemainingBytes = 0, targetFolder } = {}) {
-    const space = getDownloadDiskSpace(targetFolder, true);
-    if (!space) return null;
-    const isTinyTestVolume = space.totalBytes > 0 && space.totalBytes < 256 * 1024 * 1024;
-    const effectiveSafety = hasExplicitSafetyMargin
-      ? configuredSafetyMarginBytes
-      : isTinyTestVolume
-      ? 0
-      : configuredSafetyMarginBytes;
-    const effectiveUnknownMin = hasExplicitMinFreeBytes
-      ? configuredMinUnknownFreeBytes
-      : isTinyTestVolume
-      ? 0
-      : configuredMinUnknownFreeBytes;
-
-    const remaining = Math.max(0, Number(requiredRemainingBytes) || 0);
-    const neededBytes =
-      remaining > 0 ? remaining + effectiveSafety : effectiveUnknownMin;
-
-    if (neededBytes > 0 && space.freeBytes < neededBytes) {
-      const err = new Error(
-        `Insufficient disk space on ${space.path}: requires ${formatBytesCompact(neededBytes)}, only ${formatBytesCompact(space.freeBytes)} available.`
-      );
-      err.code = 'ENOSPC';
-      err.requiredBytes = neededBytes;
-      err.availableBytes = space.freeBytes;
-      throw err;
-    }
-    return space;
-  }
-
-  function clearRetryTimerForTask(taskId) {
-    if (!taskId) return;
-    const timer = activeRetryTimers.get(taskId);
-    if (timer) {
-      clearTimeout(timer);
-      activeRetryTimers.delete(taskId);
-    }
-  }
-
-  function extractHttpStatusFromMessage(message) {
-    const m = String(message || '').match(/\bHTTP\s+(\d{3})\b/i);
-    if (!m) return null;
-    const code = Number(m[1]);
-    return Number.isFinite(code) ? code : null;
-  }
-
-  function classifyDownloadFailure(err, ctx = {}) {
-    const rawMsg = err instanceof Error ? err.message : String(err || 'Download failed.');
-    const msg = scrubSensitiveText(rawMsg).slice(0, 240);
-    const code = String((err && err.code) || ctx.code || '').toUpperCase();
-    const httpStatus = Number(ctx.httpStatus) || extractHttpStatusFromMessage(msg);
-
-    if (code === 'ENOSPC' || /insufficient disk space|not enough.*space|\benospc\b/i.test(msg)) {
-      return {
-        errorCode: 'ENOSPC',
-        retryable: false,
-        message: msg,
-      };
-    }
-
-    if (
-      code === 'EACCES' ||
-      code === 'EPERM' ||
-      /permission denied|symbolic link/i.test(msg)
-    ) {
-      return {
-        errorCode: 'PERMISSION_DENIED',
-        retryable: false,
-        message: msg,
-      };
-    }
-
-    if (/blocked unsafe|private network/i.test(msg)) {
-      return {
-        errorCode: 'UNSAFE_URL',
-        retryable: false,
-        message: msg,
-      };
-    }
-
-    if (
-      /content-range|validator|etag|last-modified|size changed|exceeds|verification failed|file size verification|missing on disk|disappeared|partial file preserved/i.test(
-        msg
-      )
-    ) {
-      return {
-        errorCode: 'INTEGRITY_MISMATCH',
-        retryable: false,
-        message: msg,
-      };
-    }
-
-    if (httpStatus === 416) {
-      return { errorCode: 'HTTP_416', retryable: false, message: msg };
-    }
-    if (httpStatus === 408 || httpStatus === 429 || (httpStatus && httpStatus >= 500 && httpStatus <= 599)) {
-      return { errorCode: `HTTP_${httpStatus}`, retryable: true, message: msg };
-    }
-    if (httpStatus && httpStatus >= 400 && httpStatus < 500) {
-      return { errorCode: `HTTP_${httpStatus}`, retryable: false, message: msg };
-    }
-
-    if (/browser closed before file download started|browser window is unavailable/i.test(msg)) {
-      return { errorCode: 'BROWSER_CLOSED', retryable: false, message: msg };
-    }
-
-    const transientNetworkPattern =
-      /ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|ECONNREFUSED|ECONNABORTED|UND_ERR|ERR_NETWORK|network|timeout|timed out|reset|socket|incomplete download|stream|fetch failed|premature close/i;
-    if (transientNetworkPattern.test(code) || transientNetworkPattern.test(msg)) {
-      return {
-        errorCode: code || 'NETWORK_ERROR',
-        retryable: true,
-        message: msg,
-      };
-    }
-
-    return {
-      errorCode: code || 'DOWNLOAD_ERROR',
-      retryable: false,
-      message: msg,
-    };
-  }
-
-  function handleLocalTaskFailure(taskId, err, ctx = {}) {
-    const task = findTask(taskId);
-    if (!task || task.status === 'cancelled' || task.status === 'paused' || task.status === 'completed') {
-      return;
-    }
-
-    const classified = classifyDownloadFailure(err, ctx);
-    const maxRetries =
-      Number.isFinite(Number(task.maxRetries)) && Number(task.maxRetries) >= 0
-        ? Number(task.maxRetries)
-        : defaultLocalMaxRetries;
-    const retryCount = Math.max(0, Number(task.retryCount) || 0);
-    const shouldScheduleRetry =
-      !isShuttingDown &&
-      classified.retryable &&
-      maxRetries > 0 &&
-      retryCount < maxRetries;
-
-    clearRetryTimerForTask(taskId);
-
-    if (shouldScheduleRetry) {
-      const delayIdx = Math.min(retryCount, localDownloadRetryDelays.length - 1);
-      const delayMs = localDownloadRetryDelays[delayIdx];
-      const nextRetryAt = Date.now() + delayMs;
-      patchTask(
-        taskId,
-        {
-          status: 'failed',
-          speedBytesPerSec: 0,
-          etaSeconds: null,
-          error: classified.message,
-          lastErrorCode: classified.errorCode,
-          retryCount,
-          maxRetries,
-          willAutoRetry: true,
-          nextRetryAt,
-        },
-        true
-      );
-
-      const timer = setTimeout(() => {
-        if (activeRetryTimers.get(taskId) !== timer) return;
-        activeRetryTimers.delete(taskId);
-        void withTaskLock(taskId, async () => {
-          if (isShuttingDown) return;
-          const current = findTask(taskId);
-          if (!current || current.status !== 'failed' || !current.willAutoRetry) {
-            return;
-          }
-          patchTask(
-            taskId,
-            {
-              status: 'queued',
-              error: null,
-              willAutoRetry: false,
-              nextRetryAt: null,
-              retryCount: (Number(current.retryCount) || 0) + 1,
-              queuedAt: Date.now(),
-              speedBytesPerSec: 0,
-              etaSeconds: null,
-            },
-            true
-          );
-          pumpDownloadQueue();
-        });
-      }, delayMs);
-      activeRetryTimers.set(taskId, timer);
-    } else {
-      const failedTask = patchTask(
-        taskId,
-        {
-          status: 'failed',
-          speedBytesPerSec: 0,
-          etaSeconds: null,
-          error: classified.message,
-          lastErrorCode: classified.errorCode,
-          retryCount,
-          maxRetries,
-          willAutoRetry: false,
-          nextRetryAt: null,
-        },
-        true
-      );
-      if (failedTask) {
-        sendDesktopDownloadNotification('failed', failedTask);
-      }
-    }
-    syncPowerSaveBlocker();
-    getDownloadDiskSpace(undefined, true);
-  }
-
   function closeWriteStreamSafe(ws) {
     if (!ws) return Promise.resolve();
     if (ws.closed || ws.destroyed) return Promise.resolve();
     return new Promise((resolve) => {
       let finished = false;
-      let fallbackTimer = null;
       const done = () => {
         if (finished) return;
         finished = true;
-        if (fallbackTimer) {
-          clearTimeout(fallbackTimer);
-          fallbackTimer = null;
-        }
         ws.removeListener('close', done);
         ws.removeListener('finish', done);
         ws.removeListener('error', onErr);
@@ -968,11 +586,11 @@ function createDownloadManager({
       ws.once('error', onErr);
       try {
         ws.end(() => {
-          // Wait briefly for 'close' so OS releases handle before rename/unlink
+          // Wait briefly for 'close' so OS releases handle before unlink
           if (ws.closed || ws.destroyed) {
             done();
           } else {
-            fallbackTimer = setTimeout(done, 250);
+            setTimeout(done, 40);
           }
         });
       } catch {
@@ -1257,27 +875,12 @@ function createDownloadManager({
           torrentHash: item.torrentHash || extractMagnetInfoHash(item.url) || undefined,
           speedBytesPerSec: 0,
           uploadSpeedBytesPerSec: 0,
-          willAutoRetry: false,
-          nextRetryAt: null,
         };
       }
-      return {
-        ...item,
-        willAutoRetry: false,
-        nextRetryAt: null,
-      };
+      return item;
     }
 
-    const baseNormalized = {
-      ...item,
-      willAutoRetry: false,
-      nextRetryAt: null,
-    };
-
-    const savePath =
-      typeof baseNormalized.savePath === 'string' && baseNormalized.savePath.trim()
-        ? path.resolve(baseNormalized.savePath)
-        : '';
+    const savePath = typeof item.savePath === 'string' && item.savePath.trim() ? path.resolve(item.savePath) : '';
     const partPath = savePath ? `${savePath}.part` : '';
     let finalExists = false;
     let finalSize = 0;
@@ -1308,23 +911,17 @@ function createDownloadManager({
       }
     }
 
-    const expectedTotal = Number(baseNormalized.totalBytes || 0);
+    const expectedTotal = Number(item.totalBytes || 0);
 
-    if (baseNormalized.status === 'completed') {
+    if (item.status === 'completed') {
       if (finalExists) {
-        if (
-          (expectedTotal > 0 && finalSize !== expectedTotal) ||
-          (expectedTotal === 0 &&
-            (finalSize === 0 ||
-              (Number(baseNormalized.downloadedBytes || 0) > 0 &&
-                finalSize < Number(baseNormalized.downloadedBytes || 0))))
-        ) {
+        if (expectedTotal > 0 && finalSize !== expectedTotal) {
           return {
-            ...baseNormalized,
+            ...item,
             status: 'failed',
             downloadedBytes: finalSize,
             progress:
-              expectedTotal > 0 && finalSize < expectedTotal
+              finalSize < expectedTotal
                 ? Math.min(99.9, Number(((finalSize / expectedTotal) * 100).toFixed(1)))
                 : 0,
             speedBytesPerSec: 0,
@@ -1332,18 +929,17 @@ function createDownloadManager({
             etaSeconds: null,
             completedAt: null,
             error:
-              expectedTotal === 0 || finalSize < expectedTotal
+              finalSize < expectedTotal
                 ? 'Downloaded file on disk is incomplete.'
                 : 'Downloaded file size on disk mismatches expected size.',
           };
         }
         return {
-          ...baseNormalized,
+          ...item,
           status: 'completed',
           progress: 100,
-          downloadedBytes: finalSize > 0 ? finalSize : baseNormalized.downloadedBytes,
-          totalBytes:
-            expectedTotal > 0 ? expectedTotal : finalSize > 0 ? finalSize : baseNormalized.totalBytes,
+          downloadedBytes: finalSize > 0 ? finalSize : item.downloadedBytes,
+          totalBytes: expectedTotal > 0 ? expectedTotal : finalSize > 0 ? finalSize : item.totalBytes,
           speedBytesPerSec: 0,
           uploadSpeedBytesPerSec: 0,
           etaSeconds: 0,
@@ -1355,7 +951,7 @@ function createDownloadManager({
         try {
           fsImpl.renameSync(partPath, savePath);
           return {
-            ...baseNormalized,
+            ...item,
             status: 'completed',
             progress: 100,
             downloadedBytes: partSize,
@@ -1363,7 +959,7 @@ function createDownloadManager({
             speedBytesPerSec: 0,
             uploadSpeedBytesPerSec: 0,
             etaSeconds: 0,
-            completedAt: baseNormalized.completedAt || Date.now(),
+            completedAt: item.completedAt || Date.now(),
             error: null,
           };
         } catch {
@@ -1373,25 +969,21 @@ function createDownloadManager({
 
       if (partExists) {
         return {
-          ...baseNormalized,
-          status: baseNormalized.canPauseResume ? 'paused' : 'failed',
+          ...item,
+          status: item.canPauseResume ? 'paused' : 'failed',
           downloadedBytes: partSize,
           progress:
-            expectedTotal > 0 && partSize <= expectedTotal
-              ? Math.min(99.9, Number(((partSize / expectedTotal) * 100).toFixed(1)))
-              : 0,
+            expectedTotal > 0 ? Math.min(99.9, Number(((partSize / expectedTotal) * 100).toFixed(1))) : 0,
           speedBytesPerSec: 0,
           uploadSpeedBytesPerSec: 0,
           etaSeconds: null,
           completedAt: null,
-          error: baseNormalized.canPauseResume
-            ? 'Final file missing; partial data recovered.'
-            : 'Downloaded file incomplete.',
+          error: item.canPauseResume ? 'Final file missing; partial data recovered.' : 'Downloaded file incomplete.',
         };
       }
 
       return {
-        ...baseNormalized,
+        ...item,
         status: 'failed',
         progress: 0,
         downloadedBytes: 0,
@@ -1404,20 +996,14 @@ function createDownloadManager({
     }
 
     if (
-      baseNormalized.status === 'downloading' ||
-      baseNormalized.status === 'resolving' ||
-      baseNormalized.status === 'queued' ||
-      baseNormalized.status === 'paused'
+      item.status === 'downloading' ||
+      item.status === 'resolving' ||
+      item.status === 'queued' ||
+      item.status === 'paused'
     ) {
-      if (
-        finalExists &&
-        !partExists &&
-        (expectedTotal > 0
-          ? finalSize === expectedTotal
-          : finalSize > 0 && finalSize >= Number(baseNormalized.downloadedBytes || 0))
-      ) {
+      if (finalExists && !partExists && (expectedTotal === 0 || finalSize === expectedTotal)) {
         return {
-          ...baseNormalized,
+          ...item,
           status: 'completed',
           progress: 100,
           downloadedBytes: finalSize,
@@ -1425,51 +1011,19 @@ function createDownloadManager({
           speedBytesPerSec: 0,
           uploadSpeedBytesPerSec: 0,
           etaSeconds: 0,
-          completedAt: baseNormalized.completedAt || Date.now(),
+          completedAt: item.completedAt || Date.now(),
           error: null,
         };
       }
 
-      if (finalExists && !partExists && expectedTotal > 0 && finalSize !== expectedTotal) {
-        return {
-          ...baseNormalized,
-          status: 'failed',
-          downloadedBytes: finalSize,
-          progress:
-            finalSize < expectedTotal
-              ? Math.min(99.9, Number(((finalSize / expectedTotal) * 100).toFixed(1)))
-              : 0,
-          speedBytesPerSec: 0,
-          uploadSpeedBytesPerSec: 0,
-          etaSeconds: null,
-          completedAt: null,
-          error:
-            finalSize < expectedTotal
-              ? 'Downloaded file on disk is incomplete.'
-              : 'Downloaded file size on disk mismatches expected size.',
-        };
-      }
-
       if (partExists) {
-        if (expectedTotal > 0 && partSize > expectedTotal) {
-          return {
-            ...baseNormalized,
-            status: 'failed',
-            downloadedBytes: partSize,
-            progress: 0,
-            speedBytesPerSec: 0,
-            uploadSpeedBytesPerSec: 0,
-            etaSeconds: null,
-            error: 'Partial download file on disk exceeds expected size.',
-          };
-        }
         const nextProgress =
           expectedTotal > 0
             ? Math.min(99.9, Number(((partSize / expectedTotal) * 100).toFixed(1)))
             : 0;
-        const canResume = baseNormalized.canPauseResume !== false;
+        const canResume = item.canPauseResume !== false;
         return {
-          ...baseNormalized,
+          ...item,
           status: canResume ? 'paused' : 'failed',
           downloadedBytes: partSize,
           progress: nextProgress,
@@ -1481,13 +1035,13 @@ function createDownloadManager({
       }
 
       const wasPausedWithBytes =
-        baseNormalized.status === 'paused' && Number(baseNormalized.downloadedBytes || 0) > 0;
+        item.status === 'paused' && Number(item.downloadedBytes || 0) > 0;
       const hadStartedPartial =
-        baseNormalized.status === 'downloading' && Number(baseNormalized.downloadedBytes || 0) > 0;
+        item.status === 'downloading' && Number(item.downloadedBytes || 0) > 0;
 
       if (wasPausedWithBytes || hadStartedPartial) {
         return {
-          ...baseNormalized,
+          ...item,
           status: 'failed',
           downloadedBytes: 0,
           progress: 0,
@@ -1498,9 +1052,9 @@ function createDownloadManager({
         };
       }
 
-      if (baseNormalized.status === 'paused') {
+      if (item.status === 'paused') {
         return {
-          ...baseNormalized,
+          ...item,
           speedBytesPerSec: 0,
           uploadSpeedBytesPerSec: 0,
           etaSeconds: null,
@@ -1508,18 +1062,18 @@ function createDownloadManager({
       }
 
       return {
-        ...baseNormalized,
-        status: baseNormalized.canPauseResume ? 'paused' : 'failed',
+        ...item,
+        status: item.canPauseResume ? 'paused' : 'failed',
         downloadedBytes: 0,
         progress: 0,
         speedBytesPerSec: 0,
         uploadSpeedBytesPerSec: 0,
         etaSeconds: null,
-        error: baseNormalized.canPauseResume ? null : 'Interrupted when application closed.',
+        error: item.canPauseResume ? null : 'Interrupted when application closed.',
       };
     }
 
-    return baseNormalized;
+    return item;
   }
 
   function readPersistedTasks() {
@@ -1528,7 +1082,6 @@ function createDownloadManager({
     cleanOrphanedStateTempFiles(filePath);
 
     let parsed = null;
-    let recoveredFromBackup = false;
     if (fsImpl.existsSync(filePath)) {
       const primary = tryParseTaskArrayFile(filePath);
       if (primary.ok) {
@@ -1543,14 +1096,12 @@ function createDownloadManager({
         const backup = tryParseTaskArrayFile(bakPath);
         if (backup.ok) {
           parsed = backup.tasks;
-          recoveredFromBackup = true;
         }
       }
     } else if (fsImpl.existsSync(bakPath)) {
       const backup = tryParseTaskArrayFile(bakPath);
       if (backup.ok) {
         parsed = backup.tasks;
-        recoveredFromBackup = true;
       }
     }
 
@@ -1573,9 +1124,6 @@ function createDownloadManager({
       nextTasks.push(reconcilePersistedTask(rawItem, downloadFolder));
     }
     tasks = nextTasks;
-    if (recoveredFromBackup) {
-      persistTasksToDisk(true);
-    }
   }
 
   function isWindowHiddenOrMinimized() {
@@ -1587,57 +1135,6 @@ function createDownloadManager({
       return Boolean(minimized || hidden);
     } catch {
       return false;
-    }
-  }
-
-  function isWindowInBackgroundForNotification() {
-    if (isWindowHiddenOrMinimized()) return true;
-    try {
-      const win = getMainWindow ? getMainWindow() : null;
-      if (win && typeof win.isFocused === 'function' && !win.isFocused()) {
-        return true;
-      }
-    } catch {
-      // ignore focus probe error
-    }
-    return false;
-  }
-
-  function sendDesktopDownloadNotification(kind, task) {
-    if (isShuttingDown || !task || !notificationImpl) return;
-    try {
-      if (typeof notificationImpl.isSupported === 'function' && !notificationImpl.isSupported()) {
-        return;
-      }
-      if (!isWindowInBackgroundForNotification()) return;
-      const title =
-        kind === 'completed' ? 'Download Completed' : 'Download Failed';
-      const body =
-        kind === 'completed'
-          ? `${task.title || task.fileName || 'File'} finished downloading.`
-          : `${task.title || task.fileName || 'Download'} failed${task.error ? `: ${task.error}` : '.'}`;
-      const instance = new notificationImpl({ title, body });
-      if (typeof instance?.on === 'function') {
-        instance.on('click', () => {
-          try {
-            const win = getMainWindow ? getMainWindow() : null;
-            if (win && !win.isDestroyed?.()) {
-              if (typeof win.isMinimized === 'function' && win.isMinimized()) {
-                win.restore?.();
-              }
-              win.show?.();
-              win.focus?.();
-            }
-          } catch {
-            // ignore focus error
-          }
-        });
-      }
-      if (typeof instance?.show === 'function') {
-        instance.show();
-      }
-    } catch {
-      // ignore notification errors cleanly
     }
   }
 
@@ -1728,110 +1225,12 @@ function createDownloadManager({
     }, 2500);
   }
 
-  function getActiveLocalTaskIdsSet() {
-    const activeIds = new Set(claimingLocalSlots);
-    for (const id of activeHttpControllers.keys()) activeIds.add(id);
-    for (const id of activeMegaStreams.keys()) activeIds.add(id);
-    for (const [id, item] of activeElectronItems.entries()) {
-      const isPaused = typeof item?.isPaused === 'function' && item.isPaused();
-      const task = findTask(id);
-      if (!isPaused && task?.status !== 'paused') {
-        activeIds.add(id);
-      }
-    }
-    for (const ctx of browserContextsByWebContentsId.values()) {
-      if (ctx && !ctx.disposed && !ctx.claimed && ctx.taskId) {
-        activeIds.add(ctx.taskId);
-      }
-    }
-    return activeIds;
-  }
-
-  function getActiveLocalDownloadCount() {
-    return getActiveLocalTaskIdsSet().size;
-  }
-
-  function syncPowerSaveBlocker() {
-    if (!powerSaveImpl) return;
-    const hasActiveTransfers =
-      !isShuttingDown &&
-      (getActiveLocalDownloadCount() > 0 ||
-        tasks.some(
-          (t) =>
-            t.source !== 'qbittorrent' &&
-            (t.status === 'downloading' || t.status === 'resolving')
-        ));
-
-    if (hasActiveTransfers) {
-      if (activePowerSaveBlockerId === null && typeof powerSaveImpl.start === 'function') {
-        try {
-          activePowerSaveBlockerId = powerSaveImpl.start('prevent-app-suspension');
-        } catch {
-          activePowerSaveBlockerId = null;
-        }
-      }
-    } else if (activePowerSaveBlockerId !== null) {
-      const blockerId = activePowerSaveBlockerId;
-      activePowerSaveBlockerId = null;
-      try {
-        const stillStarted =
-          typeof powerSaveImpl.isStarted === 'function'
-            ? powerSaveImpl.isStarted(blockerId)
-            : true;
-        if (stillStarted && typeof powerSaveImpl.stop === 'function') {
-          powerSaveImpl.stop(blockerId);
-        }
-      } catch {
-        // ignore powerSaveBlocker stop failure
-      }
-    }
-  }
-
-  function pumpDownloadQueue() {
-    if (isShuttingDown) {
-      syncPowerSaveBlocker();
-      return;
-    }
-    const { maxConcurrent } = getDownloadSettings();
-    const activeIds = getActiveLocalTaskIdsSet();
-    let occupied = activeIds.size;
-    if (occupied < maxConcurrent) {
-      const queuedLocal = tasks
-        .filter(
-          (t) =>
-            t.source !== 'qbittorrent' &&
-            t.status === 'queued' &&
-            !activeIds.has(t.id)
-        )
-        .sort((a, b) => {
-          const qa = Number(a.queuedAt || a.createdAt || 0);
-          const qb = Number(b.queuedAt || b.createdAt || 0);
-          return qa - qb;
-        });
-
-      for (const nextTask of queuedLocal) {
-        if (occupied >= maxConcurrent || isShuttingDown) break;
-        claimingLocalSlots.add(nextTask.id);
-        activeIds.add(nextTask.id);
-        occupied += 1;
-        if (nextTask.source === 'mega') {
-          void runMegaTask(nextTask.id);
-        } else {
-          void runHttpStreamTask(nextTask.id);
-        }
-      }
-    }
-    syncPowerSaveBlocker();
-  }
-
   function getSnapshot() {
     const { downloadFolder, maxConcurrent } = getDownloadSettings();
-    const diskSpace = getDownloadDiskSpace(downloadFolder, false);
     return {
       tasks: tasks.map((t) => ({ ...t })),
       downloadFolder,
       maxConcurrent,
-      diskSpace,
       torrentConfig: sanitizeTorrentConfigForUi(torrentConfig),
       torrentConnected,
       torrentVersion,
@@ -1936,9 +1335,6 @@ function createDownloadManager({
   async function fetchWithSafeRedirects(initialUrl, fetchOptions = {}, maxRedirects = 6) {
     let currentUrl = initialUrl;
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
-      if (fetchOptions?.signal?.aborted) {
-        throw new Error(String(fetchOptions.signal.reason || 'aborted'));
-      }
       if (!isSafeRemoteDownloadUrl(currentUrl)) {
         throw new Error('Blocked unsafe or private network download target.');
       }
@@ -1950,11 +1346,6 @@ function createDownloadManager({
         const location = res.headers.get('location');
         if (!location) {
           return { response: res, finalUrl: currentUrl };
-        }
-        try {
-          await res.body?.cancel?.();
-        } catch {
-          // ignore body cancel errors on redirect
         }
         const resolvedNext = new URL(location, currentUrl).toString();
         if (!isSafeRemoteDownloadUrl(resolvedNext)) {
@@ -1968,24 +1359,15 @@ function createDownloadManager({
     throw new Error('Too many redirects while resolving download URL.');
   }
 
-  async function resolveMediaFireDirectUrl(pageUrl, externalSignal = null) {
+  async function resolveMediaFireDirectUrl(pageUrl) {
     if (!isSafeRemoteDownloadUrl(pageUrl)) {
       throw new Error('Blocked unsafe MediaFire target URL.');
-    }
-    if (externalSignal?.aborted) {
-      throw new Error(String(externalSignal.reason || 'aborted'));
     }
     if (/^https?:\/\/download\d*\.mediafire\.com\//i.test(pageUrl)) {
       return pageUrl;
     }
     const timeoutController = new AbortController();
     const timer = setTimeout(() => timeoutController.abort('timeout'), 15000);
-    const onExternalAbort = () => {
-      timeoutController.abort(externalSignal?.reason || 'aborted');
-    };
-    if (externalSignal && typeof externalSignal.addEventListener === 'function') {
-      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
-    }
     let res;
     let finalUrl;
     try {
@@ -1998,28 +1380,11 @@ function createDownloadManager({
       }));
     } finally {
       clearTimeout(timer);
-      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
-        externalSignal.removeEventListener('abort', onExternalAbort);
-      }
-    }
-
-    if (externalSignal?.aborted) {
-      try {
-        await res.body?.cancel?.();
-      } catch {
-        // ignore
-      }
-      throw new Error(String(externalSignal.reason || 'aborted'));
     }
 
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     const contentDisp = (res.headers.get('content-disposition') || '').toLowerCase();
     if (!contentType.includes('text/html') || contentDisp.includes('attachment')) {
-      try {
-        await res.body?.cancel?.();
-      } catch {
-        // ignore
-      }
       return isSafeRemoteDownloadUrl(finalUrl) ? finalUrl : pageUrl;
     }
 
@@ -2173,15 +1538,11 @@ function createDownloadManager({
             task.id,
             {
               status: 'failed',
-              lastErrorCode: 'BROWSER_CLOSED',
-              willAutoRetry: false,
-              nextRetryAt: null,
               error: 'Download Browser closed before file download started.',
             },
             true
           );
         }
-        pumpDownloadQueue();
       }
     };
 
@@ -2196,7 +1557,6 @@ function createDownloadManager({
       },
       true
     );
-    syncPowerSaveBlocker();
 
     wc.on('will-attach-webview', onWillAttachWebview);
     wc.on('will-navigate', onWillNavigate);
@@ -2225,71 +1585,27 @@ function createDownloadManager({
       await activeHttpCleanupPromises.get(taskId);
     }
     if (activeHttpControllers.has(taskId)) {
-      claimingLocalSlots.delete(taskId);
       return;
     }
 
     const task = findTask(taskId);
-    if (!task || task.status === 'cancelled' || task.status === 'completed' || task.status === 'paused' || isShuttingDown) {
-      claimingLocalSlots.delete(taskId);
-      pumpDownloadQueue();
+    if (!task || task.status === 'cancelled' || task.status === 'completed' || isShuttingDown) {
       return;
     }
 
     const controller = new AbortController();
     activeHttpControllers.set(taskId, controller);
-    claimingLocalSlots.delete(taskId);
 
     let writeStream = null;
     let reader = null;
     let writeTargetPath = '';
     let finalPartPath = '';
     let usingFallbackTempFile = false;
-    let fallbackRestoreMeta = null;
     let resolveCleanup;
     const cleanupPromise = new Promise((resolve) => {
       resolveCleanup = resolve;
     });
     activeHttpCleanupPromises.set(taskId, cleanupPromise);
-
-    const readNextChunk = (streamReader, signal) => {
-      if (signal.aborted) {
-        try {
-          void streamReader.cancel?.(signal.reason);
-        } catch {
-          // ignore
-        }
-        return Promise.resolve({ done: true, value: undefined });
-      }
-      return new Promise((resolve, reject) => {
-        let settled = false;
-        const onAbort = () => {
-          if (settled) return;
-          settled = true;
-          try {
-            void streamReader.cancel?.(signal.reason);
-          } catch {
-            // ignore
-          }
-          resolve({ done: true, value: undefined });
-        };
-        signal.addEventListener('abort', onAbort, { once: true });
-        Promise.resolve(streamReader.read()).then(
-          (res) => {
-            signal.removeEventListener('abort', onAbort);
-            if (settled) return;
-            settled = true;
-            resolve(res);
-          },
-          (err) => {
-            signal.removeEventListener('abort', onAbort);
-            if (settled) return;
-            settled = true;
-            reject(err);
-          }
-        );
-      });
-    };
 
     try {
       let targetUrl = task.resolvedUrl || rewriteKnownDirectUrl(task.url);
@@ -2299,8 +1615,7 @@ function createDownloadManager({
 
       if (task.source === 'mediafire' && !task.resolvedUrl) {
         patchTask(taskId, { status: 'resolving', error: null }, true);
-        const extracted = await resolveMediaFireDirectUrl(targetUrl, controller.signal);
-        if (controller.signal.aborted || isShuttingDown) return;
+        const extracted = await resolveMediaFireDirectUrl(targetUrl);
         if (!extracted) {
           activeHttpControllers.delete(taskId);
           openInAppDownloadBrowser(targetUrl, findTask(taskId) || task);
@@ -2329,15 +1644,6 @@ function createDownloadManager({
         }
       }
 
-      const knownRemainingPreflight =
-        Number(currentTask.totalBytes || 0) > existingBytes
-          ? Number(currentTask.totalBytes) - existingBytes
-          : 0;
-      assertSufficientDiskSpace({
-        requiredRemainingBytes: knownRemainingPreflight,
-        targetFolder: downloadFolder,
-      });
-
       patchTask(taskId, { status: 'resolving', error: null }, true);
 
       const requestHeaders = {
@@ -2360,33 +1666,24 @@ function createDownloadManager({
 
       // Handle HTTP 416 Range Not Satisfiable explicitly without destroying partial data
       if (response.status === 416) {
-        const resp416Etag = (response.headers.get('etag') || '').trim();
-        const resp416LastMod = (response.headers.get('last-modified') || '').trim();
         try {
           await response.body?.cancel?.();
         } catch {
           // ignore
         }
         const parsed416 = parseHttpContentRange(response.headers.get('content-range') || '');
-        const validatorsOk416 = areHttpValidatorsCompatible(
-          latestTaskPrecheck?.etag,
-          resp416Etag,
-          latestTaskPrecheck?.lastModified,
-          resp416LastMod
-        );
         if (
           parsed416 &&
           parsed416.isUnsatisfied &&
           parsed416.total !== null &&
           existingBytes > 0 &&
           existingBytes === parsed416.total &&
-          validatorsOk416 &&
           resolvedSavePathPrecheck
         ) {
           assertNotSymlinkIfExists(existingPartCandidate, fsImpl);
           assertNotSymlinkIfExists(resolvedSavePathPrecheck, fsImpl);
           fsImpl.renameSync(existingPartCandidate, resolvedSavePathPrecheck);
-          const completed416 = patchTask(
+          patchTask(
             taskId,
             {
               fileName: path.basename(resolvedSavePathPrecheck),
@@ -2403,9 +1700,6 @@ function createDownloadManager({
             },
             true
           );
-          if (completed416) {
-            sendDesktopDownloadNotification('completed', completed416);
-          }
           return;
         }
 
@@ -2451,7 +1745,6 @@ function createDownloadManager({
         } catch {
           // ignore
         }
-        if (controller.signal.aborted || isShuttingDown) return;
         controller.abort('html-page');
         activeHttpControllers.delete(taskId);
         openInAppDownloadBrowser(finalUrl || targetUrl, findTask(taskId) || task);
@@ -2554,13 +1847,7 @@ function createDownloadManager({
         }
 
         startOffset = expectedStart;
-        const inferredTotal = startOffset + spanLength;
-        totalBytes =
-          parsedRange.total !== null
-            ? parsedRange.total
-            : latestTask?.totalBytes > 0
-            ? Math.max(latestTask.totalBytes, inferredTotal)
-            : inferredTotal;
+        totalBytes = parsedRange.total !== null ? parsedRange.total : startOffset + spanLength;
         expectedTransferBytes = spanLength;
         openFlags = startOffset > 0 ? 'a' : 'w';
         writeTargetPath = finalPartPath;
@@ -2572,15 +1859,6 @@ function createDownloadManager({
           // Preserve existing finalPartPath completely! Write HTTP 200 fallback into an isolated temp file.
           usingFallbackTempFile = true;
           writeTargetPath = `${finalPartPath}.tmp.${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-          fallbackRestoreMeta = {
-            downloadedBytes: existingBytes,
-            totalBytes: Number(latestTask?.totalBytes || 0),
-            canPauseResume: latestTask?.canPauseResume !== false,
-            progress:
-              Number(latestTask?.totalBytes || 0) > 0
-                ? Math.min(99.9, Number(((existingBytes / Number(latestTask.totalBytes)) * 100).toFixed(1)))
-                : Number(latestTask?.progress || 0),
-          };
           startOffset = 0;
           openFlags = 'w';
           canPauseResume = false;
@@ -2593,35 +1871,6 @@ function createDownloadManager({
           canPauseResume = acceptRanges.includes('bytes');
         }
         totalBytes = contentLength >= 0 ? contentLength : 0;
-      }
-
-      if (controller.signal.aborted || isShuttingDown) {
-        try {
-          await response.body?.cancel?.();
-        } catch {
-          // ignore
-        }
-        return;
-      }
-
-      const requiredAdditionalBytes =
-        expectedTransferBytes !== null && expectedTransferBytes > 0
-          ? expectedTransferBytes
-          : totalBytes > startOffset
-          ? totalBytes - startOffset
-          : 0;
-      try {
-        assertSufficientDiskSpace({
-          requiredRemainingBytes: requiredAdditionalBytes,
-          targetFolder: downloadFolder,
-        });
-      } catch (spaceErr) {
-        try {
-          await response.body?.cancel?.();
-        } catch {
-          // ignore
-        }
-        throw spaceErr;
       }
 
       patchTask(
@@ -2638,9 +1887,6 @@ function createDownloadManager({
           canPauseResume,
           progress: totalBytes > 0 ? Math.min(99.9, (startOffset / totalBytes) * 100) : 0,
           error: null,
-          lastErrorCode: null,
-          willAutoRetry: false,
-          nextRetryAt: null,
         },
         true
       );
@@ -2666,16 +1912,14 @@ function createDownloadManager({
       reader = response.body.getReader();
       let downloaded = startOffset;
       let bytesTransferredThisSession = 0;
-      let bytesSinceDiskCheck = 0;
       let windowBytes = 0;
       let windowStart = Date.now();
       let smoothedSpeed = 0;
-      let hasReportedProgress = false;
 
       try {
         while (true) {
-          if (writeStreamError || controller.signal.aborted) break;
-          const { done, value } = await readNextChunk(reader, controller.signal);
+          if (writeStreamError) throw writeStreamError;
+          const { done, value } = await reader.read();
           if (done) break;
           if (controller.signal.aborted || writeStreamError) break;
           if (!value || value.byteLength === 0) continue;
@@ -2709,28 +1953,15 @@ function createDownloadManager({
 
           downloaded += chunkBuf.byteLength;
           bytesTransferredThisSession += chunkBuf.byteLength;
-          bytesSinceDiskCheck += chunkBuf.byteLength;
           windowBytes += chunkBuf.byteLength;
-
-          if (bytesSinceDiskCheck >= 4 * 1024 * 1024) {
-            bytesSinceDiskCheck = 0;
-            const remainingNeeded = totalBytes > downloaded ? totalBytes - downloaded : 0;
-            assertSufficientDiskSpace({
-              requiredRemainingBytes: remainingNeeded,
-              targetFolder: downloadFolder,
-            });
-          }
 
           const now = Date.now();
           const elapsedMs = now - windowStart;
           const patchIntervalMs = Math.max(150, Math.min(2000, Number(perfConfig.throttleMs) || 350));
-          if (!hasReportedProgress || elapsedMs >= patchIntervalMs) {
-            hasReportedProgress = true;
-            if (elapsedMs > 0) {
-              const instantSpeed = (windowBytes * 1000) / Math.max(1, elapsedMs);
-              smoothedSpeed =
-                smoothedSpeed > 0 ? smoothedSpeed * 0.6 + instantSpeed * 0.4 : instantSpeed;
-            }
+          if (elapsedMs >= patchIntervalMs) {
+            const instantSpeed = (windowBytes * 1000) / elapsedMs;
+            smoothedSpeed =
+              smoothedSpeed > 0 ? smoothedSpeed * 0.6 + instantSpeed * 0.4 : instantSpeed;
             windowBytes = 0;
             windowStart = now;
 
@@ -2761,9 +1992,6 @@ function createDownloadManager({
       if (controller.signal.aborted) {
         if (usingFallbackTempFile) {
           removeTempFileSafe(writeTargetPath);
-          if (fallbackRestoreMeta && finalPartPath && fsImpl.existsSync(finalPartPath)) {
-            patchTask(taskId, fallbackRestoreMeta, false);
-          }
         }
         return;
       }
@@ -2804,8 +2032,7 @@ function createDownloadManager({
         throw new Error('Failed to promote verified download to destination path.');
       }
 
-      getDownloadDiskSpace(downloadFolder, true);
-      const completedHttp = patchTask(
+      patchTask(
         taskId,
         {
           status: 'completed',
@@ -2816,36 +2043,35 @@ function createDownloadManager({
           etaSeconds: 0,
           completedAt: Date.now(),
           error: null,
-          lastErrorCode: null,
-          willAutoRetry: false,
-          nextRetryAt: null,
         },
         true
       );
-      if (completedHttp) {
-        sendDesktopDownloadNotification('completed', completedHttp);
-      }
     } catch (err) {
       if (usingFallbackTempFile && writeTargetPath) {
         removeTempFileSafe(writeTargetPath);
-        if (fallbackRestoreMeta && finalPartPath && fsImpl.existsSync(finalPartPath)) {
-          patchTask(taskId, fallbackRestoreMeta, false);
-        }
       }
       const reason = controller.signal.reason;
       if (reason === 'paused' || reason === 'cancelled' || reason === 'html-page') {
         return;
       }
-      handleLocalTaskFailure(taskId, err);
+      const msg = err instanceof Error ? err.message : String(err || 'Download failed.');
+      patchTask(
+        taskId,
+        {
+          status: 'failed',
+          speedBytesPerSec: 0,
+          etaSeconds: null,
+          error: msg.slice(0, 240),
+        },
+        true
+      );
     } finally {
       if (writeStream) {
         await closeWriteStreamSafe(writeStream);
       }
-      claimingLocalSlots.delete(taskId);
       activeHttpControllers.delete(taskId);
       activeHttpCleanupPromises.delete(taskId);
       resolveCleanup();
-      pumpDownloadQueue();
     }
   }
 
@@ -2854,14 +2080,11 @@ function createDownloadManager({
       await activeMegaCleanupPromises.get(taskId);
     }
     if (activeMegaStreams.has(taskId)) {
-      claimingLocalSlots.delete(taskId);
       return;
     }
 
     const task = findTask(taskId);
-    if (!task || task.status === 'cancelled' || task.status === 'completed' || task.status === 'paused' || isShuttingDown) {
-      claimingLocalSlots.delete(taskId);
-      pumpDownloadQueue();
+    if (!task || task.status === 'cancelled' || task.status === 'completed' || isShuttingDown) {
       return;
     }
 
@@ -2875,7 +2098,6 @@ function createDownloadManager({
     let dlStream = null;
     let writeStream = null;
     let settleTransfer = null;
-    let rejectLoadAbort = null;
 
     const entry = {
       abortFlag,
@@ -2886,11 +2108,6 @@ function createDownloadManager({
           abortFlag.cancelled = true;
         } else {
           abortFlag.paused = true;
-        }
-        if (typeof rejectLoadAbort === 'function') {
-          const fn = rejectLoadAbort;
-          rejectLoadAbort = null;
-          fn(new Error(reason || 'paused'));
         }
         try {
           if (entry.stream && typeof entry.stream.destroy === 'function') {
@@ -2905,39 +2122,21 @@ function createDownloadManager({
       },
     };
     activeMegaStreams.set(taskId, entry);
-    claimingLocalSlots.delete(taskId);
 
     try {
-      const { downloadFolder: preflightFolder } = getDownloadSettings();
-      assertSufficientDiskSpace({
-        requiredRemainingBytes:
-          Number(task.totalBytes || 0) > Number(task.downloadedBytes || 0)
-            ? Number(task.totalBytes) - Number(task.downloadedBytes || 0)
-            : 0,
-        targetFolder: preflightFolder,
-      });
       patchTask(taskId, { status: 'resolving', error: null }, true);
       const megaFile = createMegaFile(task.url);
       if (!megaFile) {
         activeMegaStreams.delete(taskId);
         activeMegaCleanupPromises.delete(taskId);
         resolveCleanup();
-        if (!abortFlag.paused && !abortFlag.cancelled && !isShuttingDown) {
+        if (!abortFlag.paused && !abortFlag.cancelled) {
           openInAppDownloadBrowser(task.url, findTask(taskId) || task);
         }
         return;
       }
 
-      const loadAbortPromise = new Promise((_, reject) => {
-        rejectLoadAbort = reject;
-      });
-      loadAbortPromise.catch(() => {});
-
-      try {
-        await Promise.race([megaFile.loadAttributes(), loadAbortPromise]);
-      } finally {
-        rejectLoadAbort = null;
-      }
+      await megaFile.loadAttributes();
 
       if (abortFlag.paused || abortFlag.cancelled || isShuttingDown) return;
 
@@ -2945,9 +2144,7 @@ function createDownloadManager({
         activeMegaStreams.delete(taskId);
         activeMegaCleanupPromises.delete(taskId);
         resolveCleanup();
-        if (!abortFlag.paused && !abortFlag.cancelled && !isShuttingDown) {
-          openInAppDownloadBrowser(task.url, findTask(taskId) || task);
-        }
+        openInAppDownloadBrowser(task.url, findTask(taskId) || task);
         return;
       }
 
@@ -2975,7 +2172,7 @@ function createDownloadManager({
         assertNotSymlinkIfExists(finalPartPath, fsImpl);
         assertNotSymlinkIfExists(finalSavePath, fsImpl);
         fsImpl.renameSync(finalPartPath, finalSavePath);
-        const completedMegaPre = patchTask(
+        patchTask(
           taskId,
           {
             fileName: path.basename(finalSavePath),
@@ -2991,9 +2188,6 @@ function createDownloadManager({
           },
           true
         );
-        if (completedMegaPre) {
-          sendDesktopDownloadNotification('completed', completedMegaPre);
-        }
         return;
       }
       if (totalBytes > 0 && existingBytes > totalBytes) {
@@ -3001,12 +2195,6 @@ function createDownloadManager({
           `Existing MEGA partial file (${existingBytes} bytes) exceeds remote file size (${totalBytes} bytes); partial file preserved.`
         );
       }
-
-      const remainingMegaBytes = totalBytes > existingBytes ? totalBytes - existingBytes : 0;
-      assertSufficientDiskSpace({
-        requiredRemainingBytes: remainingMegaBytes,
-        targetFolder: downloadFolder,
-      });
 
       patchTask(
         taskId,
@@ -3019,9 +2207,6 @@ function createDownloadManager({
           canPauseResume: true,
           progress: totalBytes > 0 ? Math.min(99.9, (existingBytes / totalBytes) * 100) : 0,
           error: null,
-          lastErrorCode: null,
-          willAutoRetry: false,
-          nextRetryAt: null,
         },
         true
       );
@@ -3039,11 +2224,9 @@ function createDownloadManager({
       entry.writeStream = writeStream;
 
       let downloaded = existingBytes;
-      let bytesSinceDiskCheck = 0;
       let windowBytes = 0;
       let windowStart = Date.now();
       let smoothedSpeed = 0;
-      let hasReportedProgress = false;
 
       await new Promise((resolve, reject) => {
         let settled = false;
@@ -3084,7 +2267,6 @@ function createDownloadManager({
 
         const onData = (chunk) => {
           if (settled || abortFlag.paused || abortFlag.cancelled) return;
-          if (!chunk || chunk.length === 0) return;
           const ok = writeStream.write(chunk);
           if (!ok && typeof dlStream.pause === 'function') {
             dlStream.pause();
@@ -3098,37 +2280,13 @@ function createDownloadManager({
           }
 
           downloaded += chunk.length;
-          bytesSinceDiskCheck += chunk.length;
           windowBytes += chunk.length;
-
-          if (bytesSinceDiskCheck >= 4 * 1024 * 1024) {
-            bytesSinceDiskCheck = 0;
-            try {
-              const remainingMega = totalBytes > downloaded ? totalBytes - downloaded : 0;
-              assertSufficientDiskSpace({
-                requiredRemainingBytes: remainingMega,
-                targetFolder: downloadFolder,
-              });
-            } catch (spaceErr) {
-              try {
-                dlStream?.destroy?.();
-              } catch {
-                // ignore
-              }
-              finishPromise(spaceErr);
-              return;
-            }
-          }
-
           const now = Date.now();
           const elapsedMs = now - windowStart;
           const patchIntervalMs = Math.max(150, Math.min(2000, Number(perfConfig.throttleMs) || 350));
-          if (!hasReportedProgress || elapsedMs >= patchIntervalMs) {
-            hasReportedProgress = true;
-            if (elapsedMs > 0) {
-              const instant = (windowBytes * 1000) / Math.max(1, elapsedMs);
-              smoothedSpeed = smoothedSpeed > 0 ? smoothedSpeed * 0.6 + instant * 0.4 : instant;
-            }
+          if (elapsedMs >= patchIntervalMs) {
+            const instant = (windowBytes * 1000) / elapsedMs;
+            smoothedSpeed = smoothedSpeed > 0 ? smoothedSpeed * 0.6 + instant * 0.4 : instant;
             windowBytes = 0;
             windowStart = now;
 
@@ -3174,10 +2332,6 @@ function createDownloadManager({
         dlStream.on('error', onStreamError);
         dlStream.on('close', onStreamClose);
         writeStream.on('error', onWriteError);
-
-        if (abortFlag.paused || abortFlag.cancelled) {
-          finishPromise(null);
-        }
       });
 
       if (abortFlag.paused || abortFlag.cancelled || isShuttingDown) return;
@@ -3198,8 +2352,7 @@ function createDownloadManager({
 
       fsImpl.renameSync(finalPartPath, finalSavePath);
 
-      getDownloadDiskSpace(downloadFolder, true);
-      const completedMega = patchTask(
+      patchTask(
         taskId,
         {
           status: 'completed',
@@ -3210,18 +2363,22 @@ function createDownloadManager({
           etaSeconds: 0,
           completedAt: Date.now(),
           error: null,
-          lastErrorCode: null,
-          willAutoRetry: false,
-          nextRetryAt: null,
         },
         true
       );
-      if (completedMega) {
-        sendDesktopDownloadNotification('completed', completedMega);
-      }
     } catch (err) {
       if (abortFlag.paused || abortFlag.cancelled) return;
-      handleLocalTaskFailure(taskId, err);
+      const msg = err instanceof Error ? err.message : String(err || 'Mega download failed.');
+      patchTask(
+        taskId,
+        {
+          status: 'failed',
+          speedBytesPerSec: 0,
+          etaSeconds: null,
+          error: msg.slice(0, 240),
+        },
+        true
+      );
     } finally {
       await closeWriteStreamSafe(writeStream);
       try {
@@ -3232,11 +2389,9 @@ function createDownloadManager({
       } catch {
         // ignore
       }
-      claimingLocalSlots.delete(taskId);
       activeMegaStreams.delete(taskId);
       activeMegaCleanupPromises.delete(taskId);
       resolveCleanup();
-      pumpDownloadQueue();
     }
   }
 
@@ -3292,9 +2447,6 @@ function createDownloadManager({
             matchedCtx.taskId,
             {
               status: 'failed',
-              lastErrorCode: 'UNSAFE_URL',
-              willAutoRetry: false,
-              nextRetryAt: null,
               speedBytesPerSec: 0,
               etaSeconds: null,
               error: 'Blocked unsafe or private network download target.',
@@ -3302,44 +2454,10 @@ function createDownloadManager({
             true
           );
         }
-        pumpDownloadQueue();
         return;
       }
 
       const { downloadFolder } = getDownloadSettings();
-      const totalItemBytes =
-        typeof item.getTotalBytes === 'function' ? Number(item.getTotalBytes() || 0) : 0;
-      const receivedItemBytes =
-        typeof item.getReceivedBytes === 'function' ? Number(item.getReceivedBytes() || 0) : 0;
-      try {
-        assertSufficientDiskSpace({
-          requiredRemainingBytes:
-            totalItemBytes > receivedItemBytes ? totalItemBytes - receivedItemBytes : 0,
-          targetFolder: downloadFolder,
-        });
-      } catch (spaceErr) {
-        event.preventDefault();
-        try {
-          item.cancel();
-        } catch {
-          // ignore
-        }
-        if (matchedCtx) {
-          const ownerWin = matchedCtx.win;
-          matchedCtx.cleanupListeners();
-          try {
-            if (ownerWin && !ownerWin.isDestroyed?.()) {
-              ownerWin.close();
-            }
-          } catch {
-            // ignore
-          }
-          handleLocalTaskFailure(matchedCtx.taskId, spaceErr);
-        }
-        pumpDownloadQueue();
-        return;
-      }
-
       const targetSavePath = resolveUniqueFilePath(downloadFolder, rawName);
       item.setSavePath(targetSavePath);
 
@@ -3358,14 +2476,11 @@ function createDownloadManager({
             downloadedBytes: item.getReceivedBytes(),
             canPauseResume: true,
             error: null,
-            lastErrorCode: null,
-            willAutoRetry: false,
-            nextRetryAt: null,
           },
           true
         );
       } else {
-        taskId = generateUniqueTaskId();
+        taskId = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         const newTask = {
           id: taskId,
           title: matchedCtx?.title || path.basename(targetSavePath),
@@ -3385,11 +2500,6 @@ function createDownloadManager({
           etaSeconds: null,
           savePath: targetSavePath,
           canPauseResume: true,
-          retryCount: 0,
-          maxRetries: defaultLocalMaxRetries,
-          willAutoRetry: false,
-          nextRetryAt: null,
-          lastErrorCode: null,
           createdAt: Date.now(),
           updatedAt: Date.now(),
           completedAt: null,
@@ -3400,7 +2510,6 @@ function createDownloadManager({
       }
 
       activeElectronItems.set(taskId, item);
-      syncPowerSaveBlocker();
 
       if (matchedCtx) {
         const ownerWin = matchedCtx.win;
@@ -3449,7 +2558,6 @@ function createDownloadManager({
         smoothedSpeed = smoothedSpeed > 0 ? smoothedSpeed * 0.6 + instant * 0.4 : instant;
         lastBytes = received;
         lastTick = now;
-        const prevBrowserStatus = lastBrowserStatus;
         lastBrowserStatus = nextStatus;
 
         const remaining = total > received ? total - received : 0;
@@ -3473,9 +2581,6 @@ function createDownloadManager({
           },
           nextStatus !== 'downloading'
         );
-        if (prevBrowserStatus !== nextStatus && nextStatus === 'paused') {
-          pumpDownloadQueue();
-        }
       };
 
       const onItemDone = (_ev, state) => {
@@ -3484,13 +2589,20 @@ function createDownloadManager({
         if (state === 'completed') {
           const itemSavePath =
             (typeof item.getSavePath === 'function' && item.getSavePath()) || targetSavePath;
-          const strictExpected = typeof item.getTotalBytes === 'function' ? Number(item.getTotalBytes() || 0) : 0;
-          const receivedFallback =
-            typeof item.getReceivedBytes === 'function' ? Number(item.getReceivedBytes() || 0) : 0;
-          const expectedTotal = strictExpected || receivedFallback;
+          const expectedTotal = item.getTotalBytes() || item.getReceivedBytes();
           if (itemSavePath && !fsImpl.existsSync(itemSavePath)) {
-            handleLocalTaskFailure(taskId, new Error('Browser download file is missing on disk.'));
-            pumpDownloadQueue();
+            patchTask(
+              taskId,
+              {
+                status: 'failed',
+                progress: 0,
+                speedBytesPerSec: 0,
+                etaSeconds: null,
+                completedAt: null,
+                error: 'Browser download file is missing on disk.',
+              },
+              true
+            );
             return;
           }
           let verifiedSize = expectedTotal;
@@ -3501,19 +2613,7 @@ function createDownloadManager({
               verifiedSize = expectedTotal;
             }
           }
-          if (
-            (strictExpected > 0 && verifiedSize !== strictExpected) ||
-            (verifiedSize === 0 && expectedTotal > 0)
-          ) {
-            handleLocalTaskFailure(
-              taskId,
-              new Error('Browser download file size verification failed on disk.')
-            );
-            pumpDownloadQueue();
-            return;
-          }
-          getDownloadDiskSpace(downloadFolder, true);
-          const completedBrowser = patchTask(
+          patchTask(
             taskId,
             {
               status: 'completed',
@@ -3524,15 +2624,9 @@ function createDownloadManager({
               etaSeconds: 0,
               completedAt: Date.now(),
               error: null,
-              lastErrorCode: null,
-              willAutoRetry: false,
-              nextRetryAt: null,
             },
             true
           );
-          if (completedBrowser) {
-            sendDesktopDownloadNotification('completed', completedBrowser);
-          }
         } else if (state === 'cancelled') {
           patchTask(
             taskId,
@@ -3540,15 +2634,21 @@ function createDownloadManager({
               status: 'cancelled',
               speedBytesPerSec: 0,
               etaSeconds: null,
-              willAutoRetry: false,
-              nextRetryAt: null,
             },
             true
           );
         } else {
-          handleLocalTaskFailure(taskId, new Error(`Browser download ${state}.`));
+          patchTask(
+            taskId,
+            {
+              status: 'failed',
+              speedBytesPerSec: 0,
+              etaSeconds: null,
+              error: `Browser download ${state}.`,
+            },
+            true
+          );
         }
-        pumpDownloadQueue();
       };
 
       const detachItemListeners = () => {
@@ -3989,31 +3089,7 @@ function createDownloadManager({
   }
 
   function sleepMs(ms) {
-    return new Promise((resolve) => {
-      let entry = null;
-      const timer = setTimeout(() => {
-        if (entry) activeSleepEntries.delete(entry);
-        resolve();
-      }, ms);
-      entry = {
-        cancel: () => {
-          clearTimeout(timer);
-          activeSleepEntries.delete(entry);
-          resolve();
-        },
-      };
-      activeSleepEntries.add(entry);
-    });
-  }
-
-  function cancelAllPendingSleeps() {
-    for (const entry of Array.from(activeSleepEntries)) {
-      entry.cancel();
-    }
-    for (const timer of Array.from(activeAuxTimers)) {
-      clearTimeout(timer);
-    }
-    activeAuxTimers.clear();
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   async function launchQbitBackgroundInternal(installInfo) {
@@ -4314,23 +3390,9 @@ function createDownloadManager({
           });
 
           const portReady = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 450);
-          if (
-            isShuttingDown ||
-            userQuitGeneration !== attemptQuitGen ||
-            (userRequestedQuit && !ignoreUserQuit)
-          ) {
-            return { ok: false, state: torrentConnectionState, reasonCode: 'aborted' };
-          }
           if (portReady) {
             try {
               const verified = await verifyAuthenticatedWebUi(torrentConfig);
-              if (
-                isShuttingDown ||
-                userQuitGeneration !== attemptQuitGen ||
-                (userRequestedQuit && !ignoreUserQuit)
-              ) {
-                return { ok: false, state: torrentConnectionState, reasonCode: 'aborted' };
-              }
               torrentVersion = verified.version || torrentVersion;
               torrentWebApiVersion = verified.webApiVersion || torrentWebApiVersion;
               qbitConfigSyncAfterConnect(verified.list);
@@ -4354,13 +3416,6 @@ function createDownloadManager({
                 webApiVersion: torrentWebApiVersion,
               };
             } catch (err) {
-              if (
-                isShuttingDown ||
-                userQuitGeneration !== attemptQuitGen ||
-                (userRequestedQuit && !ignoreUserQuit)
-              ) {
-                return { ok: false, state: torrentConnectionState, reasonCode: 'aborted' };
-              }
               lastErr = err;
               if (isAuthRelatedError(err)) {
                 lastAutoRecoveryFailedAt = Date.now();
@@ -4390,22 +3445,7 @@ function createDownloadManager({
             const jitter = Math.min(120, Math.round(baseWait * 0.1));
             const waitMs = Math.min(baseWait + jitter, Math.max(20, startupMaxWait - elapsed));
             await sleepMs(waitMs);
-            if (
-              isShuttingDown ||
-              userQuitGeneration !== attemptQuitGen ||
-              (userRequestedQuit && !ignoreUserQuit)
-            ) {
-              return { ok: false, state: torrentConnectionState, reasonCode: 'aborted' };
-            }
           }
-        }
-
-        if (
-          isShuttingDown ||
-          userQuitGeneration !== attemptQuitGen ||
-          (userRequestedQuit && !ignoreUserQuit)
-        ) {
-          return { ok: false, state: torrentConnectionState, reasonCode: 'aborted' };
         }
 
         // Phase 4: Exhausted retries — check for port mismatch or HTTPS mismatch
@@ -4817,7 +3857,6 @@ function createDownloadManager({
       return;
     }
 
-    const startQuitGen = userQuitGeneration;
     try {
       if (!torrentVersion || !torrentWebApiVersion) {
         const [ver, apiVer] = await Promise.all([
@@ -4829,9 +3868,6 @@ function createDownloadManager({
       }
 
       const rawList = await callQbitApi(torrentConfig, '/api/v2/torrents/info');
-      if (isShuttingDown || userQuitGeneration !== startQuitGen || userRequestedQuit) {
-        return;
-      }
       const remoteTorrents = mapRemoteTorrentList(rawList);
       const wasConnected = torrentConnected;
       torrentConnected = true;
@@ -4848,9 +3884,6 @@ function createDownloadManager({
       reconcileRemoteTorrents(remoteTorrents, !wasConnected);
       rescheduleTorrentPollerIfNeeded();
     } catch (err) {
-      if (isShuttingDown || userQuitGeneration !== startQuitGen || userRequestedQuit) {
-        return;
-      }
       const diagnosed = diagnoseQbitError(err, torrentConfig);
       setQbitConnectionState(diagnosed.state || 'failed', diagnosed.message, {
         reasonCode: diagnosed.reasonCode,
@@ -5014,10 +4047,6 @@ function createDownloadManager({
       activeHttpCount: activeHttpControllers.size,
       activeMegaCount: activeMegaStreams.size,
       activeElectronCount: activeElectronItems.size,
-      activeLocalCount: getActiveLocalDownloadCount(),
-      pendingRetryCount: activeRetryTimers.size,
-      powerSaveBlockerActive: activePowerSaveBlockerId !== null,
-      maxConcurrent: getDownloadSettings().maxConcurrent,
       torrentEnabled: Boolean(torrentConfig.enabled),
       torrentConnected: Boolean(torrentConnected),
       torrentPollerActive: Boolean(torrentPollTimer),
@@ -5094,16 +4123,12 @@ function createDownloadManager({
           true
         );
         void pollTorrentWebUiOnce();
-        for (const delay of [350, 1100]) {
-          let tHandle = null;
-          tHandle = setTimeout(() => {
-            activeAuxTimers.delete(tHandle);
-            if (!isShuttingDown) {
-              void pollTorrentWebUiOnce();
-            }
-          }, delay);
-          activeAuxTimers.add(tHandle);
-        }
+        setTimeout(() => {
+          void pollTorrentWebUiOnce();
+        }, 350);
+        setTimeout(() => {
+          void pollTorrentWebUiOnce();
+        }, 1100);
         return;
       } catch (err) {
         // For local .torrent upload when WebUI fails, surface actionable error instead of opening empty URL
@@ -5227,8 +4252,7 @@ function createDownloadManager({
         ? extractMagnetDisplayName(cleanUrl) || `${title}.torrent`
         : sanitizeFileName(cleanUrl.split('/').pop() || title, `${sanitizeFileName(title)}.bin`);
 
-    const now = Date.now();
-    const taskId = generateUniqueTaskId();
+    const taskId = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const task = {
       id: taskId,
       title,
@@ -5249,15 +4273,9 @@ function createDownloadManager({
       savePath: source === 'qbittorrent' ? downloadFolder : resolveUniqueFilePath(downloadFolder, initialName),
       canPauseResume: source !== 'qbittorrent' || torrentConfig.enabled,
       torrentHash: source === 'qbittorrent' ? extractMagnetInfoHash(cleanUrl) : undefined,
-      retryCount: 0,
-      maxRetries: defaultLocalMaxRetries,
-      willAutoRetry: false,
-      nextRetryAt: null,
-      lastErrorCode: null,
-      queuedAt: now,
       error: null,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
       completedAt: null,
     };
 
@@ -5266,37 +4284,135 @@ function createDownloadManager({
 
     if (source === 'qbittorrent') {
       void launchQbitTask(taskId);
+    } else if (source === 'mega') {
+      void runMegaTask(taskId);
     } else {
-      pumpDownloadQueue();
+      void runHttpStreamTask(taskId);
     }
 
-    return findTask(taskId) || task;
+    return task;
   }
 
-  function syncPartialBytesFromDisk(id) {
-    const latest = findTask(id);
-    if (!latest || !latest.savePath) return null;
-    const { downloadFolder } = getDownloadSettings();
-    if (!isPathInsideDir(latest.savePath, downloadFolder)) return null;
-    const partPath = `${path.resolve(latest.savePath)}.part`;
-    try {
-      if (!fsImpl.existsSync(partPath)) return null;
-      const st = fsImpl.lstatSync(partPath);
-      if (st.isSymbolicLink() || !st.isFile()) return null;
-      const expectedTotal = Number(latest.totalBytes || 0);
-      return {
-        downloadedBytes: st.size,
-        progress:
-          expectedTotal > 0 && st.size <= expectedTotal
-            ? Math.min(99.9, Number(((st.size / expectedTotal) * 100).toFixed(1)))
-            : 0,
-      };
-    } catch {
-      return null;
+  async function pauseDownload(id) {
+    const task = findTask(id);
+    if (!task) return getSnapshot();
+
+    if (task.source === 'qbittorrent' && task.torrentHash && torrentConfig.enabled) {
+      try {
+        await callQbitPauseOrResume(torrentConfig, 'pause', task.torrentHash.toLowerCase());
+        patchTask(
+          id,
+          { status: 'paused', speedBytesPerSec: 0, uploadSpeedBytesPerSec: 0, etaSeconds: null },
+          true
+        );
+        void pollTorrentWebUiOnce();
+      } catch (err) {
+        const diagnosed = diagnoseQbitError(err, torrentConfig);
+        patchTask(id, { error: diagnosed.message }, true);
+      }
+      return getSnapshot();
     }
+
+    const electronItem = activeElectronItems.get(id);
+    if (electronItem) {
+      electronItem.pause();
+      patchTask(id, { status: 'paused', speedBytesPerSec: 0, etaSeconds: null }, true);
+      return getSnapshot();
+    }
+
+    const megaEntry = activeMegaStreams.get(id);
+    if (megaEntry) {
+      megaEntry.stop('paused');
+      if (activeMegaCleanupPromises.has(id)) {
+        await activeMegaCleanupPromises.get(id);
+      }
+      activeMegaStreams.delete(id);
+      patchTask(id, { status: 'paused', speedBytesPerSec: 0, etaSeconds: null }, true);
+      return getSnapshot();
+    }
+
+    const controller = activeHttpControllers.get(id);
+    if (controller) {
+      controller.abort('paused');
+      activeHttpControllers.delete(id);
+      if (activeHttpCleanupPromises.has(id)) {
+        await activeHttpCleanupPromises.get(id);
+      }
+      patchTask(id, { status: 'paused', speedBytesPerSec: 0, etaSeconds: null }, true);
+    }
+
+    return getSnapshot();
   }
 
-  function cleanupBrowserAndElectronForTask(id, action = 'cancel') {
+  async function resumeDownload(id) {
+    const task = findTask(id);
+    if (!task) return getSnapshot();
+    if (task.status === 'cancelled' || task.status === 'completed' || isShuttingDown) {
+      return getSnapshot();
+    }
+
+    if (task.source === 'qbittorrent' && torrentConfig.enabled) {
+      if (task.torrentHash) {
+        try {
+          await callQbitPauseOrResume(torrentConfig, 'resume', task.torrentHash.toLowerCase());
+          patchTask(id, { status: 'downloading', error: null }, true);
+          void pollTorrentWebUiOnce();
+          return getSnapshot();
+        } catch (err) {
+          const diagnosed = diagnoseQbitError(err, torrentConfig);
+          patchTask(id, { error: diagnosed.message }, true);
+          return getSnapshot();
+        }
+      }
+      void launchQbitTask(id);
+      return getSnapshot();
+    }
+
+    const electronItem = activeElectronItems.get(id);
+    if (electronItem && electronItem.canResume()) {
+      electronItem.resume();
+      patchTask(id, { status: 'downloading', error: null }, true);
+      return getSnapshot();
+    }
+
+    if (task.source === 'mega') {
+      if (activeMegaCleanupPromises.has(id)) {
+        await activeMegaCleanupPromises.get(id);
+      }
+      if (!activeMegaStreams.has(id) && findTask(id)?.status !== 'cancelled') {
+        void runMegaTask(id);
+      }
+    } else if (task.source === 'qbittorrent') {
+      void launchQbitTask(id);
+    } else {
+      if (activeHttpCleanupPromises.has(id)) {
+        await activeHttpCleanupPromises.get(id);
+      }
+      if (!activeHttpControllers.has(id) && findTask(id)?.status !== 'cancelled') {
+        void runHttpStreamTask(id);
+      }
+    }
+    return getSnapshot();
+  }
+
+  async function cancelDownload(id, deleteFiles = false) {
+    const task = findTask(id);
+    if (!task) return getSnapshot();
+
+    if (task.source === 'qbittorrent' && isValidInfoHash(task.torrentHash) && torrentConfig.enabled) {
+      try {
+        await callQbitApi(torrentConfig, '/api/v2/torrents/delete', {
+          method: 'POST',
+          formParams: {
+            hashes: task.torrentHash.toLowerCase(),
+            deleteFiles: deleteFiles ? 'true' : 'false',
+          },
+        });
+      } catch {
+        // continue local cleanup
+      }
+    }
+
     for (const [wcId, ctx] of Array.from(browserContextsByWebContentsId.entries())) {
       if (ctx.taskId === id) {
         ctx.claimed = true;
@@ -5317,620 +4433,208 @@ function createDownloadManager({
       const detachElectron = activeElectronCleanupFns.get(id);
       if (detachElectron) detachElectron();
       try {
-        if (action === 'cancel' && typeof electronItem.cancel === 'function') {
-          electronItem.cancel();
-        }
+        electronItem.cancel();
       } catch {
         // ignore
       }
       activeElectronItems.delete(id);
     }
-  }
 
-  function hasPendingBrowserWindowForTask(id) {
-    for (const ctx of browserContextsByWebContentsId.values()) {
-      if (ctx.taskId === id && !ctx.disposed && !ctx.claimed) return true;
+    const megaEntry = activeMegaStreams.get(id);
+    if (megaEntry) {
+      megaEntry.stop('cancelled');
+      activeMegaStreams.delete(id);
     }
-    return false;
+    if (activeMegaCleanupPromises.has(id)) {
+      await activeMegaCleanupPromises.get(id);
+    }
+
+    const controller = activeHttpControllers.get(id);
+    if (controller) {
+      controller.abort('cancelled');
+      activeHttpControllers.delete(id);
+    }
+    if (activeHttpCleanupPromises.has(id)) {
+      await activeHttpCleanupPromises.get(id);
+    }
+
+    const { downloadFolder: activeDownloadFolder } = getDownloadSettings();
+    if (
+      task.savePath &&
+      isPathInsideDir(task.savePath, activeDownloadFolder) &&
+      fsImpl.existsSync(`${path.resolve(task.savePath)}.part`)
+    ) {
+      try {
+        const partFile = `${path.resolve(task.savePath)}.part`;
+        if (!fsImpl.lstatSync(partFile).isSymbolicLink()) {
+          fsImpl.unlinkSync(partFile);
+        }
+      } catch {
+        // ignore cleanup error
+      }
+    }
+
+    patchTask(
+      id,
+      {
+        status: 'cancelled',
+        speedBytesPerSec: 0,
+        uploadSpeedBytesPerSec: 0,
+        etaSeconds: null,
+        error: null,
+      },
+      true
+    );
+
+    return getSnapshot();
   }
 
-  function pauseDownload(id) {
-    return withTaskLock(id, async () => {
-      const task = findTask(id);
-      if (!task || task.status === 'cancelled' || task.status === 'completed') {
-        return getSnapshot();
-      }
+  async function retryDownload(id) {
+    const task = findTask(id);
+    if (!task) return getSnapshot();
 
-      clearRetryTimerForTask(id);
-      claimingLocalSlots.delete(id);
+    if (activeHttpControllers.has(id)) {
+      activeHttpControllers.get(id).abort('cancelled');
+      activeHttpControllers.delete(id);
+    }
+    if (activeHttpCleanupPromises.has(id)) {
+      await activeHttpCleanupPromises.get(id);
+    }
+    if (activeMegaStreams.has(id)) {
+      activeMegaStreams.get(id).stop('cancelled');
+      activeMegaStreams.delete(id);
+    }
+    if (activeMegaCleanupPromises.has(id)) {
+      await activeMegaCleanupPromises.get(id);
+    }
 
-      if (task.source === 'qbittorrent' && task.torrentHash && torrentConfig.enabled) {
+    patchTask(
+      id,
+      {
+        status: 'queued',
+        error: null,
+        speedBytesPerSec: 0,
+        uploadSpeedBytesPerSec: 0,
+        etaSeconds: null,
+      },
+      true
+    );
+
+    if (task.source === 'qbittorrent') {
+      if (torrentConfig.enabled && isValidInfoHash(task.torrentHash)) {
         try {
-          await callQbitPauseOrResume(torrentConfig, 'pause', task.torrentHash.toLowerCase());
-          patchTask(
-            id,
-            { status: 'paused', speedBytesPerSec: 0, uploadSpeedBytesPerSec: 0, etaSeconds: null },
-            true
+          const existing = await callQbitApi(
+            torrentConfig,
+            `/api/v2/torrents/info?hashes=${encodeURIComponent(task.torrentHash.toLowerCase())}`
           );
-          void pollTorrentWebUiOnce();
-        } catch (err) {
-          const diagnosed = diagnoseQbitError(err, torrentConfig);
-          patchTask(id, { error: diagnosed.message }, true);
-        }
-        return getSnapshot();
-      }
-
-      const electronItem = activeElectronItems.get(id);
-      if (electronItem) {
-        if (typeof electronItem.isPaused !== 'function' || !electronItem.isPaused()) {
-          electronItem.pause();
-        }
-        patchTask(
-          id,
-          {
-            status: 'paused',
-            speedBytesPerSec: 0,
-            etaSeconds: null,
-            willAutoRetry: false,
-            nextRetryAt: null,
-          },
-          true
-        );
-        pumpDownloadQueue();
-        return getSnapshot();
-      }
-
-      const megaEntry = activeMegaStreams.get(id);
-      if (megaEntry) {
-        megaEntry.stop('paused');
-        if (activeMegaCleanupPromises.has(id)) {
-          await activeMegaCleanupPromises.get(id);
-        }
-        activeMegaStreams.delete(id);
-        const latestAfter = findTask(id);
-        if (latestAfter && latestAfter.status !== 'completed' && latestAfter.status !== 'cancelled') {
-          const diskSync = syncPartialBytesFromDisk(id) || {};
-          patchTask(
-            id,
-            {
-              status: 'paused',
-              speedBytesPerSec: 0,
-              etaSeconds: null,
-              willAutoRetry: false,
-              nextRetryAt: null,
-              ...diskSync,
-            },
-            true
-          );
-        }
-        pumpDownloadQueue();
-        return getSnapshot();
-      }
-
-      const controller = activeHttpControllers.get(id);
-      if (controller) {
-        controller.abort('paused');
-        activeHttpControllers.delete(id);
-        if (activeHttpCleanupPromises.has(id)) {
-          await activeHttpCleanupPromises.get(id);
-        }
-        const latestAfter = findTask(id);
-        if (latestAfter && latestAfter.status !== 'completed' && latestAfter.status !== 'cancelled') {
-          const diskSync = syncPartialBytesFromDisk(id) || {};
-          patchTask(
-            id,
-            {
-              status: 'paused',
-              speedBytesPerSec: 0,
-              etaSeconds: null,
-              willAutoRetry: false,
-              nextRetryAt: null,
-              ...diskSync,
-            },
-            true
-          );
-        }
-        pumpDownloadQueue();
-        return getSnapshot();
-      }
-
-      if (task.status === 'queued' || task.status === 'resolving' || task.willAutoRetry) {
-        const diskSync = syncPartialBytesFromDisk(id) || {};
-        patchTask(
-          id,
-          {
-            status: 'paused',
-            speedBytesPerSec: 0,
-            etaSeconds: null,
-            willAutoRetry: false,
-            nextRetryAt: null,
-            ...diskSync,
-          },
-          true
-        );
-        pumpDownloadQueue();
-      }
-
-      return getSnapshot();
-    });
-  }
-
-  function resumeDownload(id) {
-    return withTaskLock(id, async () => {
-      const task = findTask(id);
-      if (!task) return getSnapshot();
-      if (task.status === 'cancelled' || task.status === 'completed' || isShuttingDown) {
-        return getSnapshot();
-      }
-
-      clearRetryTimerForTask(id);
-
-      if (task.source === 'qbittorrent' && torrentConfig.enabled) {
-        if (task.torrentHash) {
-          try {
+          if (Array.isArray(existing) && existing.length > 0) {
             await callQbitPauseOrResume(torrentConfig, 'resume', task.torrentHash.toLowerCase());
-            patchTask(id, { status: 'downloading', error: null }, true);
+            patchTask(id, { status: 'downloading', canPauseResume: true }, true);
             void pollTorrentWebUiOnce();
             return getSnapshot();
-          } catch (err) {
-            const diagnosed = diagnoseQbitError(err, torrentConfig);
-            patchTask(id, { error: diagnosed.message }, true);
-            return getSnapshot();
           }
-        }
-        void launchQbitTask(id);
-        return getSnapshot();
-      }
-
-      const electronItem = activeElectronItems.get(id);
-      if (electronItem) {
-        if (typeof electronItem.isPaused === 'function' && !electronItem.isPaused()) {
-          return getSnapshot();
-        }
-        if (typeof electronItem.canResume === 'function' && electronItem.canResume()) {
-          electronItem.resume();
-          patchTask(
-            id,
-            {
-              status: 'downloading',
-              error: null,
-              lastErrorCode: null,
-              willAutoRetry: false,
-              nextRetryAt: null,
-            },
-            true
-          );
-          return getSnapshot();
-        }
-        // Non-resumable DownloadItem: detach & cancel before falling back cleanly
-        cleanupBrowserAndElectronForTask(id, 'cancel');
-      }
-
-      if (hasPendingBrowserWindowForTask(id)) {
-        return getSnapshot();
-      }
-
-      if (task.source === 'mega') {
-        if (activeMegaStreams.has(id) || claimingLocalSlots.has(id)) {
-          return getSnapshot();
-        }
-        if (activeMegaCleanupPromises.has(id)) {
-          await activeMegaCleanupPromises.get(id);
-        }
-        const refreshed = findTask(id);
-        if (
-          refreshed &&
-          refreshed.status !== 'cancelled' &&
-          refreshed.status !== 'completed' &&
-          !activeMegaStreams.has(id) &&
-          !isShuttingDown
-        ) {
-          patchTask(
-            id,
-            {
-              status: 'queued',
-              queuedAt: Date.now(),
-              error: null,
-              lastErrorCode: null,
-              willAutoRetry: false,
-              nextRetryAt: null,
-            },
-            true
-          );
-          pumpDownloadQueue();
-        }
-      } else if (task.source === 'qbittorrent') {
-        void launchQbitTask(id);
-      } else {
-        if (activeHttpControllers.has(id) || claimingLocalSlots.has(id)) {
-          return getSnapshot();
-        }
-        if (activeHttpCleanupPromises.has(id)) {
-          await activeHttpCleanupPromises.get(id);
-        }
-        const refreshed = findTask(id);
-        if (
-          refreshed &&
-          refreshed.status !== 'cancelled' &&
-          refreshed.status !== 'completed' &&
-          !activeHttpControllers.has(id) &&
-          !isShuttingDown
-        ) {
-          patchTask(
-            id,
-            {
-              status: 'queued',
-              queuedAt: Date.now(),
-              error: null,
-              lastErrorCode: null,
-              willAutoRetry: false,
-              nextRetryAt: null,
-            },
-            true
-          );
-          pumpDownloadQueue();
-        }
-      }
-      return getSnapshot();
-    });
-  }
-
-  function cancelDownload(id, deleteFiles = false) {
-    return withTaskLock(id, async () => {
-      const task = findTask(id);
-      if (!task || task.status === 'completed') return getSnapshot();
-
-      clearRetryTimerForTask(id);
-      claimingLocalSlots.delete(id);
-
-      if (task.source === 'qbittorrent' && isValidInfoHash(task.torrentHash) && torrentConfig.enabled) {
-        try {
-          await callQbitApi(torrentConfig, '/api/v2/torrents/delete', {
-            method: 'POST',
-            formParams: {
-              hashes: task.torrentHash.toLowerCase(),
-              deleteFiles: deleteFiles ? 'true' : 'false',
-            },
-          });
         } catch {
-          // continue local cleanup
+          // fall through to re-add via launchQbitTask
         }
       }
 
-      cleanupBrowserAndElectronForTask(id, 'cancel');
-
-      const megaEntry = activeMegaStreams.get(id);
-      if (megaEntry) {
-        megaEntry.stop('cancelled');
-        activeMegaStreams.delete(id);
+      if (task.url && fsImpl.existsSync(task.url) && /\.torrent$/i.test(task.url)) {
+        const buf = fsImpl.readFileSync(task.url);
+        void launchQbitTask(id, buf, path.basename(task.url));
+      } else {
+        void launchQbitTask(id);
       }
-      if (activeMegaCleanupPromises.has(id)) {
-        await activeMegaCleanupPromises.get(id);
-      }
-
-      const controller = activeHttpControllers.get(id);
-      if (controller) {
-        controller.abort('cancelled');
-        activeHttpControllers.delete(id);
-      }
-      if (activeHttpCleanupPromises.has(id)) {
-        await activeHttpCleanupPromises.get(id);
-      }
-
-      const latestBeforeUnlink = findTask(id);
-      if (!latestBeforeUnlink || latestBeforeUnlink.status === 'completed') {
-        return getSnapshot();
-      }
-
-      const { downloadFolder: activeDownloadFolder } = getDownloadSettings();
-      if (latestBeforeUnlink.savePath) {
-        cleanTaskPartAndTempFiles(latestBeforeUnlink.savePath, activeDownloadFolder);
-      }
-
-      getDownloadDiskSpace(activeDownloadFolder, true);
-      patchTask(
-        id,
-        {
-          status: 'cancelled',
-          speedBytesPerSec: 0,
-          uploadSpeedBytesPerSec: 0,
-          etaSeconds: null,
-          error: null,
-          lastErrorCode: null,
-          willAutoRetry: false,
-          nextRetryAt: null,
-        },
-        true
-      );
-      pumpDownloadQueue();
-
-      return getSnapshot();
-    });
+    } else if (task.source === 'mega') {
+      void runMegaTask(id);
+    } else {
+      void runHttpStreamTask(id);
+    }
+    return getSnapshot();
   }
 
-  function cancelAutoRetry(id) {
-    return withTaskLock(id, async () => {
-      const task = findTask(id);
-      if (!task) return getSnapshot();
-      clearRetryTimerForTask(id);
-      if (task.willAutoRetry || task.nextRetryAt) {
-        patchTask(
-          id,
-          {
-            willAutoRetry: false,
-            nextRetryAt: null,
+  async function removeTask(id, deleteFiles = false) {
+    const task = findTask(id);
+    if (!task) return getSnapshot();
+
+    if (task.source === 'qbittorrent' && isValidInfoHash(task.torrentHash) && torrentConfig.enabled) {
+      try {
+        await callQbitApi(torrentConfig, '/api/v2/torrents/delete', {
+          method: 'POST',
+          formParams: {
+            hashes: task.torrentHash.toLowerCase(),
+            deleteFiles: deleteFiles ? 'true' : 'false',
           },
-          true
-        );
-      }
-      return getSnapshot();
-    });
-  }
-
-  function retryDownload(id) {
-    return withTaskLock(id, async () => {
-      const task = findTask(id);
-      if (!task) return getSnapshot();
-
-      clearRetryTimerForTask(id);
-      claimingLocalSlots.delete(id);
-      cleanupBrowserAndElectronForTask(id, 'cancel');
-
-      if (activeHttpControllers.has(id)) {
-        activeHttpControllers.get(id).abort('cancelled');
-        activeHttpControllers.delete(id);
-      }
-      if (activeHttpCleanupPromises.has(id)) {
-        await activeHttpCleanupPromises.get(id);
-      }
-      if (activeMegaStreams.has(id)) {
-        activeMegaStreams.get(id).stop('cancelled');
-        activeMegaStreams.delete(id);
-      }
-      if (activeMegaCleanupPromises.has(id)) {
-        await activeMegaCleanupPromises.get(id);
-      }
-
-      patchTask(
-        id,
-        {
-          status: 'queued',
-          error: null,
-          lastErrorCode: null,
-          retryCount: 0,
-          willAutoRetry: false,
-          nextRetryAt: null,
-          queuedAt: Date.now(),
-          speedBytesPerSec: 0,
-          uploadSpeedBytesPerSec: 0,
-          etaSeconds: null,
-        },
-        true
-      );
-
-      if (task.source === 'qbittorrent') {
-        if (torrentConfig.enabled && isValidInfoHash(task.torrentHash)) {
-          try {
-            const existing = await callQbitApi(
-              torrentConfig,
-              `/api/v2/torrents/info?hashes=${encodeURIComponent(task.torrentHash.toLowerCase())}`
-            );
-            if (Array.isArray(existing) && existing.length > 0) {
-              await callQbitPauseOrResume(torrentConfig, 'resume', task.torrentHash.toLowerCase());
-              patchTask(id, { status: 'downloading', canPauseResume: true }, true);
-              void pollTorrentWebUiOnce();
-              return getSnapshot();
-            }
-          } catch {
-            // fall through to re-add via launchQbitTask
-          }
-        }
-
-        if (task.url && fsImpl.existsSync(task.url) && /\.torrent$/i.test(task.url)) {
-          const buf = fsImpl.readFileSync(task.url);
-          void launchQbitTask(id, buf, path.basename(task.url));
-        } else {
-          void launchQbitTask(id);
-        }
-      } else {
-        pumpDownloadQueue();
-      }
-      return getSnapshot();
-    });
-  }
-
-  function removeTask(id, deleteFiles = false) {
-    return withTaskLock(id, async () => {
-      const task = findTask(id);
-      if (!task) return getSnapshot();
-
-      clearRetryTimerForTask(id);
-      claimingLocalSlots.delete(id);
-
-      if (task.source === 'qbittorrent' && isValidInfoHash(task.torrentHash) && torrentConfig.enabled) {
-        try {
-          await callQbitApi(torrentConfig, '/api/v2/torrents/delete', {
-            method: 'POST',
-            formParams: {
-              hashes: task.torrentHash.toLowerCase(),
-              deleteFiles: deleteFiles ? 'true' : 'false',
-            },
-          });
-        } catch {
-          // remove locally cleanly even if remote torrent already deleted
-        }
-      }
-
-      cleanupBrowserAndElectronForTask(id, 'cancel');
-
-      const megaEntry = activeMegaStreams.get(id);
-      if (megaEntry) {
-        megaEntry.stop('cancelled');
-        activeMegaStreams.delete(id);
-      }
-      if (activeMegaCleanupPromises.has(id)) {
-        await activeMegaCleanupPromises.get(id);
-      }
-      const controller = activeHttpControllers.get(id);
-      if (controller) {
-        controller.abort('cancelled');
-        activeHttpControllers.delete(id);
-      }
-      if (activeHttpCleanupPromises.has(id)) {
-        await activeHttpCleanupPromises.get(id);
-      }
-
-      if (deleteFiles && task.savePath) {
-        const { downloadFolder: activeDownloadFolder } = getDownloadSettings();
-        const resolvedSave = path.resolve(task.savePath);
-        const resolvedParent = path.dirname(resolvedSave);
-        let parentSafe = true;
-        try {
-          if (fsImpl.existsSync(resolvedParent) && fsImpl.lstatSync(resolvedParent).isSymbolicLink()) {
-            parentSafe = false;
-          }
-        } catch {
-          parentSafe = false;
-        }
-        if (parentSafe && isPathInsideDir(resolvedSave, activeDownloadFolder)) {
-          cleanTaskPartAndTempFiles(resolvedSave, activeDownloadFolder);
-          if (fsImpl.existsSync(resolvedSave) && !fsImpl.lstatSync(resolvedSave).isSymbolicLink()) {
-            removeTempFileSafe(resolvedSave);
-          }
-        }
-      }
-
-      tasks = tasks.filter((t) => t.id !== id);
-      getDownloadDiskSpace(undefined, true);
-      emitSnapshot(true, true);
-      pumpDownloadQueue();
-      return getSnapshot();
-    });
-  }
-
-  function clearCompleted() {
-    const kept = [];
-    for (const t of tasks) {
-      if (
-        t.status === 'downloading' ||
-        t.status === 'resolving' ||
-        t.status === 'queued' ||
-        t.status === 'paused'
-      ) {
-        kept.push(t);
-      } else {
-        clearRetryTimerForTask(t.id);
+        });
+      } catch {
+        // remove locally cleanly even if remote torrent already deleted
       }
     }
-    tasks = kept;
+
+    for (const [wcId, ctx] of Array.from(browserContextsByWebContentsId.entries())) {
+      if (ctx.taskId === id) {
+        ctx.claimed = true;
+        browserContextsByWebContentsId.delete(wcId);
+        ctx.cleanupListeners();
+        try {
+          if (ctx.win && !ctx.win.isDestroyed?.()) {
+            ctx.win.close();
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const electronItem = activeElectronItems.get(id);
+    if (electronItem) {
+      const detachElectron = activeElectronCleanupFns.get(id);
+      if (detachElectron) detachElectron();
+      try {
+        electronItem.cancel();
+      } catch {
+        // ignore
+      }
+      activeElectronItems.delete(id);
+    }
+    const megaEntry = activeMegaStreams.get(id);
+    if (megaEntry) {
+      megaEntry.stop('cancelled');
+      activeMegaStreams.delete(id);
+    }
+    if (activeMegaCleanupPromises.has(id)) {
+      await activeMegaCleanupPromises.get(id);
+    }
+    const controller = activeHttpControllers.get(id);
+    if (controller) {
+      controller.abort('cancelled');
+      activeHttpControllers.delete(id);
+    }
+    if (activeHttpCleanupPromises.has(id)) {
+      await activeHttpCleanupPromises.get(id);
+    }
+
+    if (deleteFiles && task.savePath) {
+      const { downloadFolder: activeDownloadFolder } = getDownloadSettings();
+      if (isPathInsideDir(task.savePath, activeDownloadFolder)) {
+        removeTempFileSafe(`${path.resolve(task.savePath)}.part`);
+      }
+    }
+
+    tasks = tasks.filter((t) => t.id !== id);
     emitSnapshot(true);
     return getSnapshot();
   }
 
-  function setMaxConcurrent(nextMax) {
-    const parsed = Number(nextMax);
-    const clamped = Number.isFinite(parsed)
-      ? Math.min(5, Math.max(1, Math.round(parsed)))
-      : 3;
-    const prev = readSettings ? readSettings() : {};
-    if (writeSettings) {
-      writeSettings({ ...prev, maxConcurrent: clamped });
-    }
-    emitSnapshot(true, false);
-    pumpDownloadQueue();
+  function clearCompleted() {
+    tasks = tasks.filter(
+      (t) =>
+        t.status === 'downloading' ||
+        t.status === 'resolving' ||
+        t.status === 'queued' ||
+        t.status === 'paused'
+    );
+    emitSnapshot(true);
     return getSnapshot();
-  }
-
-  async function pauseAllDownloads() {
-    // Pause queued / auto-retry tasks first so pumping active slots does not prematurely launch them
-    const queuedAndRetryingIds = tasks
-      .filter(
-        (t) =>
-          t.source !== 'qbittorrent' &&
-          (t.status === 'queued' || (t.status === 'failed' && t.willAutoRetry))
-      )
-      .map((t) => t.id);
-
-    for (const id of queuedAndRetryingIds) {
-      await pauseDownload(id);
-    }
-
-    const activeIds = tasks
-      .filter(
-        (t) =>
-          (t.status === 'downloading' || t.status === 'resolving') &&
-          (t.source !== 'qbittorrent' || t.canPauseResume)
-      )
-      .map((t) => t.id);
-
-    await Promise.all(activeIds.map((id) => pauseDownload(id)));
-    syncPowerSaveBlocker();
-    return getSnapshot();
-  }
-
-  async function resumeAllDownloads() {
-    if (isShuttingDown) return getSnapshot();
-    const pausedTasks = tasks
-      .filter(
-        (t) =>
-          t.status === 'paused' &&
-          (t.source !== 'qbittorrent' || t.canPauseResume)
-      )
-      .slice()
-      .sort((a, b) => Number(a.queuedAt || a.createdAt || 0) - Number(b.queuedAt || b.createdAt || 0));
-
-    for (const task of pausedTasks) {
-      await resumeDownload(task.id);
-    }
-    syncPowerSaveBlocker();
-    return getSnapshot();
-  }
-
-  async function retryAllFailedDownloads() {
-    if (isShuttingDown) return getSnapshot();
-    const retryableTasks = tasks
-      .filter((t) => t.status === 'failed')
-      .slice()
-      .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
-
-    for (const task of retryableTasks) {
-      await retryDownload(task.id);
-    }
-    syncPowerSaveBlocker();
-    return getSnapshot();
-  }
-
-  function moveDownloadToFront(id) {
-    if (typeof id !== 'string' || !id.trim()) {
-      return Promise.resolve(getSnapshot());
-    }
-    return withTaskLock(id, async () => {
-      const task = findTask(id);
-      if (!task || task.source === 'qbittorrent' || task.status !== 'queued') {
-        return getSnapshot();
-      }
-      const otherQueued = tasks.filter(
-        (t) => t.id !== id && t.source !== 'qbittorrent' && t.status === 'queued'
-      );
-      if (otherQueued.length > 0) {
-        const minOtherQueuedAt = otherQueued.reduce(
-          (min, t) => Math.min(min, Number(t.queuedAt || t.createdAt || Date.now())),
-          Date.now()
-        );
-        const currentQueuedAt = Number(task.queuedAt || task.createdAt || Date.now());
-        if (currentQueuedAt >= minOtherQueuedAt) {
-          patchTask(
-            id,
-            {
-              queuedAt: minOtherQueuedAt - 1,
-            },
-            true
-          );
-        }
-      }
-      pumpDownloadQueue();
-      return getSnapshot();
-    });
   }
 
   function isUnsafeDownloadFolderChoice(folderPath) {
@@ -5980,7 +4684,6 @@ function createDownloadManager({
     if (writeSettings) {
       writeSettings({ ...prev, downloadFolder: chosen });
     }
-    getDownloadDiskSpace(chosen, true);
     emitSnapshot(true);
     return getSnapshot();
   }
@@ -6185,7 +4888,6 @@ function createDownloadManager({
   async function quitQbitClient() {
     userRequestedQuit = true;
     userQuitGeneration += 1;
-    cancelAllPendingSleeps();
     let shutdownSent = false;
     try {
       const portOpen = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 400);
@@ -6259,11 +4961,6 @@ function createDownloadManager({
       return retryDownload(String(id || ''));
     });
 
-    ipcMain.handle('downloads:cancel-retry', async (event, id) => {
-      if (!isTrustedSender(event)) return null;
-      return cancelAutoRetry(String(id || ''));
-    });
-
     ipcMain.handle('downloads:remove', async (event, id, deleteFiles) => {
       if (!isTrustedSender(event)) return null;
       return removeTask(String(id || ''), Boolean(deleteFiles));
@@ -6272,31 +4969,6 @@ function createDownloadManager({
     ipcMain.handle('downloads:clear-completed', (event) => {
       if (!isTrustedSender(event)) return null;
       return clearCompleted();
-    });
-
-    ipcMain.handle('downloads:set-max-concurrent', (event, maxConcurrent) => {
-      if (!isTrustedSender(event)) return null;
-      return setMaxConcurrent(maxConcurrent);
-    });
-
-    ipcMain.handle('downloads:pause-all', async (event) => {
-      if (!isTrustedSender(event)) return null;
-      return pauseAllDownloads();
-    });
-
-    ipcMain.handle('downloads:resume-all', async (event) => {
-      if (!isTrustedSender(event)) return null;
-      return resumeAllDownloads();
-    });
-
-    ipcMain.handle('downloads:retry-failed', async (event) => {
-      if (!isTrustedSender(event)) return null;
-      return retryAllFailedDownloads();
-    });
-
-    ipcMain.handle('downloads:prioritize', async (event, id) => {
-      if (!isTrustedSender(event)) return null;
-      return moveDownloadToFront(String(id || ''));
     });
 
     ipcMain.handle('downloads:choose-folder', async (event) => {
@@ -6382,9 +5054,8 @@ function createDownloadManager({
 
   async function hasAnyActiveTorrentsForShutdown() {
     if (hasActiveTorrentTasks()) return true;
-    let portOpen = false;
     try {
-      portOpen = torrentConnected || (await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 300));
+      const portOpen = torrentConnected || (await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 300));
       if (!portOpen) return false;
       const rawList = await callQbitApi(torrentConfig, '/api/v2/torrents/info');
       const remoteTorrents = mapRemoteTorrentList(rawList);
@@ -6392,20 +5063,15 @@ function createDownloadManager({
         (rt) => rt.status === 'downloading' || rt.status === 'resolving' || rt.status === 'queued'
       );
     } catch {
-      // Conservative safety: if WebUI port is open but /torrents/info query failed, avoid killing qBittorrent unexpectedly.
-      return portOpen || hasActiveTorrentTasks();
+      return hasActiveTorrentTasks();
     }
   }
 
   function needsAsyncShutdown() {
     return Boolean(
-      activeHttpControllers.size > 0 ||
-        activeMegaStreams.size > 0 ||
-        activeHttpCleanupPromises.size > 0 ||
+      activeHttpCleanupPromises.size > 0 ||
         activeMegaCleanupPromises.size > 0 ||
         activeLaunchPromise ||
-        activeConnectPromise ||
-        persistInFlight ||
         (managedQbitByApp &&
           qbitLifecyclePrefs.keepQbitRunningOnClose === false &&
           !userRequestedQuit &&
@@ -6419,13 +5085,6 @@ function createDownloadManager({
     }
 
     isShuttingDown = true;
-    syncPowerSaveBlocker();
-    cancelAllPendingSleeps();
-    for (const timer of activeRetryTimers.values()) {
-      clearTimeout(timer);
-    }
-    activeRetryTimers.clear();
-    claimingLocalSlots.clear();
     if (torrentPollTimer) {
       clearInterval(torrentPollTimer);
       torrentPollTimer = null;
@@ -6503,16 +5162,7 @@ function createDownloadManager({
           status: t.canPauseResume ? 'paused' : 'failed',
           speedBytesPerSec: 0,
           etaSeconds: null,
-          willAutoRetry: false,
-          nextRetryAt: null,
           error: t.canPauseResume ? null : 'Interrupted when application closed.',
-          updatedAt: Date.now(),
-        };
-      } else if (t.willAutoRetry || t.nextRetryAt) {
-        tasks[i] = {
-          ...t,
-          willAutoRetry: false,
-          nextRetryAt: null,
           updatedAt: Date.now(),
         };
       }
@@ -6623,15 +5273,8 @@ function createDownloadManager({
     resumeDownload,
     cancelDownload,
     retryDownload,
-    cancelAutoRetry,
     removeTask,
     clearCompleted,
-    setMaxConcurrent,
-    pauseAllDownloads,
-    resumeAllDownloads,
-    retryAllFailedDownloads,
-    moveDownloadToFront,
-    getDownloadDiskSpace,
     setPerformanceConfig,
     onWindowHidden,
     onWindowShown,

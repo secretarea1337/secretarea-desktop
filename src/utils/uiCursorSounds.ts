@@ -6,28 +6,12 @@ let cursorMasterVolume = 0.7;
 let lastCursorHoverTime = 0;
 let lastWheelTickTime = 0;
 
-let calmMasterGain: GainNode | null = null;
-let calmLoopTimer: number | null = null;
-let calmStepIdx = 0;
-let calmPlaying = false;
-let calmGestureBound = false;
-
 export type CursorSoundVariant = 'primary' | 'soft' | 'back' | 'disabled';
 export type UiSoundProfile = 'windows' | 'linux' | 'macos' | 'default';
 
 export function setUiCursorVolume(volume01: number): void {
   const clamped = Math.min(1, Math.max(0, Number.isFinite(volume01) ? volume01 : 0.7));
   cursorMasterVolume = clamped;
-
-  if (cursorAudioCtx && calmMasterGain && calmPlaying) {
-    try {
-      const now = cursorAudioCtx.currentTime;
-      calmMasterGain.gain.cancelScheduledValues(now);
-      calmMasterGain.gain.setTargetAtTime(0.08 * clamped, now, 0.08);
-    } catch {
-      // Ignore Web Audio gain adjustment errors
-    }
-  }
 
   if (cursorAudioCtx && cursorAudioCtx.state === 'suspended') {
     void cursorAudioCtx.resume().catch(() => {
@@ -380,123 +364,4 @@ export function playWheelWinSound(): void {
     // Ignore audio errors safely
   }
 }
-
-const CALM_CHORD_PROGRESSION = [
-  [130.81, 196.0, 246.94, 293.66], // Cmaj9
-  [110.0, 164.81, 220.0, 261.63],  // Am9
-  [87.31, 174.61, 220.0, 261.63],  // Fmaj9
-  [98.0, 196.0, 246.94, 329.63],   // G6
-];
-
-function scheduleCalmPadChord(): void {
-  if (!calmPlaying || !cursorAudioCtx || !calmMasterGain) return;
-  if (cursorAudioCtx.state !== 'running') return;
-
-  try {
-    const ctx = cursorAudioCtx;
-    const now = ctx.currentTime;
-    const chord = CALM_CHORD_PROGRESSION[calmStepIdx % CALM_CHORD_PROGRESSION.length];
-    calmStepIdx += 1;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(640, now);
-    filter.frequency.exponentialRampToValueAtTime(860, now + 1.8);
-    filter.frequency.exponentialRampToValueAtTime(520, now + 4.4);
-    filter.connect(calmMasterGain);
-
-    chord.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const voiceGain = ctx.createGain();
-      osc.type = idx === 0 ? 'sine' : 'triangle';
-      osc.frequency.setValueAtTime(freq, now);
-      if (idx > 0) {
-        osc.detune.setValueAtTime(idx % 2 === 0 ? 3.5 : -3.5, now);
-      }
-
-      const targetPeak = idx === 0 ? 0.32 : 0.17;
-      voiceGain.gain.setValueAtTime(0.0001, now);
-      voiceGain.gain.linearRampToValueAtTime(targetPeak, now + 1.15);
-      voiceGain.gain.setValueAtTime(targetPeak * 0.9, now + 2.8);
-      voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + 4.65);
-
-      osc.connect(voiceGain);
-      voiceGain.connect(filter);
-      osc.start(now);
-      osc.stop(now + 4.75);
-    });
-  } catch {
-    // Ignore transient scheduling issues
-  }
-}
-
-/** Gentle, warm ambient chord bed for first-launch onboarding & calm desktop atmosphere */
-export function startCalmAmbientSound(): void {
-  if (calmPlaying) return;
-  const ctx = getCursorAudioContext();
-  if (!ctx) return;
-
-  try {
-    calmPlaying = true;
-    if (!calmMasterGain) {
-      calmMasterGain = ctx.createGain();
-      calmMasterGain.connect(ctx.destination);
-    }
-
-    const now = ctx.currentTime;
-    calmMasterGain.gain.cancelScheduledValues(now);
-    calmMasterGain.gain.setValueAtTime(0.0001, now);
-    calmMasterGain.gain.linearRampToValueAtTime(0.08 * cursorMasterVolume, now + 1.1);
-
-    const startLoop = () => {
-      if (!calmPlaying) return;
-      if (calmLoopTimer === null) {
-        scheduleCalmPadChord();
-        calmLoopTimer = window.setInterval(scheduleCalmPadChord, 4200);
-      }
-    };
-
-    if (ctx.state === 'running') {
-      startLoop();
-    } else if (!calmGestureBound && typeof window !== 'undefined') {
-      calmGestureBound = true;
-      const unlock = () => {
-        calmGestureBound = false;
-        window.removeEventListener('pointerdown', unlock, true);
-        window.removeEventListener('keydown', unlock, true);
-        if (!calmPlaying || !cursorAudioCtx) return;
-        void cursorAudioCtx
-          .resume()
-          .then(() => {
-            startLoop();
-          })
-          .catch(() => {
-            // Ignore autoplay lock
-          });
-      };
-      window.addEventListener('pointerdown', unlock, true);
-      window.addEventListener('keydown', unlock, true);
-    }
-  } catch {
-    calmPlaying = false;
-  }
-}
-
-export function stopCalmAmbientSound(): void {
-  calmPlaying = false;
-  if (calmLoopTimer !== null && typeof window !== 'undefined') {
-    window.clearInterval(calmLoopTimer);
-    calmLoopTimer = null;
-  }
-  if (calmMasterGain && cursorAudioCtx) {
-    try {
-      const now = cursorAudioCtx.currentTime;
-      calmMasterGain.gain.cancelScheduledValues(now);
-      calmMasterGain.gain.setTargetAtTime(0.0001, now, 0.12);
-    } catch {
-      // Ignore fade-out errors cleanly
-    }
-  }
-}
-
 

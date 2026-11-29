@@ -188,8 +188,6 @@ import {
   playCursorClickSound,
   playCursorHoverSound,
   setUiCursorVolume,
-  startCalmAmbientSound,
-  stopCalmAmbientSound,
 } from './utils/uiCursorSounds';
 import { CustomCursorOverlay } from './components/CustomCursorOverlay';
 import {
@@ -552,81 +550,25 @@ export default function App() {
     updaterBridge,
   ]);
 
-  const notify = useCallback(
-    (message: string, type: 'success' | 'info' | 'error' = 'info') => {
-      const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setToasts((prev) => [...prev, { id, message, type }]);
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3400);
-    },
-    []
-  );
-
-  const prevTaskStatesRef = useRef<Map<string, { status?: string; willAutoRetry?: boolean }>>(new Map());
-  const hasSeededTaskStatesRef = useRef(false);
-
   // Sync Electron Download Manager snapshot + live progress updates
   useEffect(() => {
     if (!downloadsBridge) return;
     let active = true;
-    const syncAndNotify = (snapshot: DownloadManagerSnapshot, isInitialSeed: boolean) => {
-      if (!active || !snapshot) return;
-      if (isInitialSeed || !hasSeededTaskStatesRef.current) {
-        const nextMap = new Map<string, { status?: string; willAutoRetry?: boolean }>();
-        for (const t of snapshot.tasks || []) {
-          nextMap.set(t.id, { status: t.status, willAutoRetry: Boolean(t.willAutoRetry) });
-        }
-        prevTaskStatesRef.current = nextMap;
-        hasSeededTaskStatesRef.current = true;
-      } else {
-        const prevMap = prevTaskStatesRef.current;
-        const nextMap = new Map<string, { status?: string; willAutoRetry?: boolean }>();
-        const dlTr = getTranslations(launcherSettings.language).downloads;
-        for (const task of snapshot.tasks || []) {
-          const prev = prevMap.get(task.id);
-          const autoRetrying = Boolean(task.willAutoRetry);
-          if (prev) {
-            if (prev.status !== 'completed' && task.status === 'completed') {
-              notify(`${dlTr.completedToast}: ${task.title}`, 'success');
-            } else if (
-              task.status === 'failed' &&
-              (prev.status !== 'failed' || prev.willAutoRetry !== autoRetrying)
-            ) {
-              if (autoRetrying) {
-                notify(`${dlTr.retryingToast}: ${task.title}`, 'info');
-              } else {
-                const detail = task.lastErrorCode === 'ENOSPC'
-                  ? dlTr.insufficientSpaceLabel
-                  : task.error;
-                notify(
-                  detail ? `${dlTr.failedToast}: ${task.title} (${detail})` : `${dlTr.failedToast}: ${task.title}`,
-                  'error'
-                );
-              }
-            }
-          }
-          nextMap.set(task.id, { status: task.status, willAutoRetry: autoRetrying });
-        }
-        prevTaskStatesRef.current = nextMap;
-      }
-      setDownloadSnapshot(snapshot);
-    };
     void downloadsBridge.getState().then((snapshot) => {
       if (active && snapshot) {
-        syncAndNotify(snapshot, true);
+        setDownloadSnapshot(snapshot);
       }
     });
     const unsubscribe = downloadsBridge.onUpdated((snapshot) => {
       if (active && snapshot) {
-        syncAndNotify(snapshot, false);
+        setDownloadSnapshot(snapshot);
       }
     });
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [downloadsBridge, launcherSettings.language, notify]);
+  }, [downloadsBridge]);
 
   // Sync automated qBittorrent installation & version management state + first-launch wizard
   useEffect(() => {
@@ -851,38 +793,25 @@ export default function App() {
     setUiCursorVolume(normalized);
   }, [launcherSettings.soundVolume]);
 
-  // Ambient console / calm background music based on active theme, onboarding & ambient toggle
+  // Ambient console background music/soundscape based on active Settings theme & ambient music toggle
   useEffect(() => {
     const canPlayAmbient =
       soundEnabled && launcherSettings.ambientMusicEnabled && hasSoundVolume;
-    const canPlayDefaultCalm =
-      soundEnabled &&
-      hasSoundVolume &&
-      (onboardingPhase === 'active' || launcherSettings.ambientMusicEnabled);
-
     if (activeTheme === 'ps5' && canPlayAmbient) {
       stopXboxAmbientSound();
-      stopCalmAmbientSound();
       startPsAmbientSound();
     } else if (activeTheme === 'xbox' && canPlayAmbient) {
       stopPsAmbientSound();
-      stopCalmAmbientSound();
       startXboxAmbientSound();
-    } else if (activeTheme === 'default' && canPlayDefaultCalm) {
-      stopPsAmbientSound();
-      stopXboxAmbientSound();
-      startCalmAmbientSound();
     } else {
       stopPsAmbientSound();
       stopXboxAmbientSound();
-      stopCalmAmbientSound();
     }
     return () => {
       stopPsAmbientSound();
       stopXboxAmbientSound();
-      stopCalmAmbientSound();
     };
-  }, [activeTheme, onboardingPhase, soundEnabled, launcherSettings.ambientMusicEnabled, hasSoundVolume]);
+  }, [activeTheme, soundEnabled, launcherSettings.ambientMusicEnabled, hasSoundVolume]);
 
   // Global interactive & custom cursor click + hover sound effects across all themes
   useEffect(() => {
@@ -1098,6 +1027,17 @@ export default function App() {
     isUpdateHistoryOpen,
     handleToggleFullscreen,
   ]);
+
+  const notify = useCallback(
+    (message: string, type: 'success' | 'info' | 'error' = 'info') => {
+      const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev, { id, message, type }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3400);
+    },
+    []
+  );
 
   const handleChangeLanguage = useCallback((language: AppLanguage) => {
     setLauncherSettings((prev) => ({ ...prev, language }));
@@ -1475,51 +1415,6 @@ export default function App() {
     async (id: string) => {
       if (!downloadsBridge) return;
       const next = await downloadsBridge.retry(id);
-      if (next) setDownloadSnapshot(next);
-    },
-    [downloadsBridge]
-  );
-
-  const handleCancelAutoRetry = useCallback(
-    async (id: string) => {
-      if (!downloadsBridge?.cancelRetry) return;
-      const next = await downloadsBridge.cancelRetry(id);
-      if (next) setDownloadSnapshot(next);
-    },
-    [downloadsBridge]
-  );
-
-  const handleSetMaxConcurrent = useCallback(
-    async (maxConcurrent: number) => {
-      if (!downloadsBridge?.setMaxConcurrent) return;
-      const next = await downloadsBridge.setMaxConcurrent(maxConcurrent);
-      if (next) setDownloadSnapshot(next);
-    },
-    [downloadsBridge]
-  );
-
-  const handlePauseAllDownloads = useCallback(async () => {
-    if (!downloadsBridge?.pauseAll) return;
-    const next = await downloadsBridge.pauseAll();
-    if (next) setDownloadSnapshot(next);
-  }, [downloadsBridge]);
-
-  const handleResumeAllDownloads = useCallback(async () => {
-    if (!downloadsBridge?.resumeAll) return;
-    const next = await downloadsBridge.resumeAll();
-    if (next) setDownloadSnapshot(next);
-  }, [downloadsBridge]);
-
-  const handleRetryFailedDownloads = useCallback(async () => {
-    if (!downloadsBridge?.retryFailed) return;
-    const next = await downloadsBridge.retryFailed();
-    if (next) setDownloadSnapshot(next);
-  }, [downloadsBridge]);
-
-  const handlePrioritizeDownload = useCallback(
-    async (id: string) => {
-      if (!downloadsBridge?.prioritize) return;
-      const next = await downloadsBridge.prioritize(id);
       if (next) setDownloadSnapshot(next);
     },
     [downloadsBridge]
@@ -2488,8 +2383,6 @@ export default function App() {
             settings={launcherSettings}
             activeTheme={activeTheme}
             activeOsTheme={activeOsTheme}
-            soundEnabled={effectiveSoundEnabled}
-            onToggleSound={handleToggleSound}
             setupState={qbitSetupState}
             torrentConfig={downloadSnapshot.torrentConfig}
             torrentConnected={downloadSnapshot.torrentConnected}
@@ -2679,7 +2572,7 @@ export default function App() {
             <DownloadsView
               snapshot={downloadSnapshot}
               isDesktopApp={Boolean(downloadsBridge)}
-              freeSpaceGB={downloadSnapshot.diskSpace?.freeGB ?? systemSpecs.freeSpaceGB ?? null}
+              freeSpaceGB={systemSpecs.freeSpaceGB ?? null}
               language={launcherSettings.language}
               reduceVisualEffects={effectivePerformance.reduceVisualEffects}
               onStartDownload={handleStartDownloadPayload}
@@ -2688,12 +2581,6 @@ export default function App() {
               onResumeDownload={handleResumeDownload}
               onCancelDownload={handleCancelDownload}
               onRetryDownload={handleRetryDownload}
-              onCancelRetry={handleCancelAutoRetry}
-              onSetMaxConcurrent={handleSetMaxConcurrent}
-              onPauseAll={handlePauseAllDownloads}
-              onResumeAll={handleResumeAllDownloads}
-              onRetryFailed={handleRetryFailedDownloads}
-              onPrioritizeDownload={handlePrioritizeDownload}
               onRemoveDownload={handleRemoveDownload}
               onClearCompleted={handleClearCompletedDownloads}
               onChooseFolder={handleChooseDownloadFolder}
@@ -2727,8 +2614,6 @@ export default function App() {
               desktopVersion={desktopUpdateState?.currentVersion || resolvedAppVersion}
               isUpdatingAutoLaunch={isUpdatingAutoLaunch}
               downloadFolder={downloadSnapshot.downloadFolder}
-              maxConcurrent={downloadSnapshot.maxConcurrent}
-              onSetMaxConcurrent={handleSetMaxConcurrent}
               torrentConfig={downloadSnapshot.torrentConfig}
               torrentConnected={downloadSnapshot.torrentConnected}
               torrentVersion={downloadSnapshot.torrentVersion}

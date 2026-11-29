@@ -62,10 +62,6 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
       };
     },
   },
-  installer: {
-    getStatus: () => ipcRenderer.invoke('installer:get-status'),
-    installApp: () => ipcRenderer.invoke('installer:install-app'),
-  },
   settings: {
     getDesktopSettings: () => ipcRenderer.invoke('settings:get-desktop'),
     setStartWithComputer: (enabled) =>
@@ -90,29 +86,8 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
     resume: (id) => ipcRenderer.invoke('downloads:resume', id),
     cancel: (id) => ipcRenderer.invoke('downloads:cancel', id),
     retry: (id) => ipcRenderer.invoke('downloads:retry', id),
-    cancelRetry: (id) => ipcRenderer.invoke('downloads:cancel-retry', id),
     remove: (id, deleteFiles) => ipcRenderer.invoke('downloads:remove', id, Boolean(deleteFiles)),
     clearCompleted: () => ipcRenderer.invoke('downloads:clear-completed'),
-    pauseAll: () => ipcRenderer.invoke('downloads:pause-all'),
-    resumeAll: () => ipcRenderer.invoke('downloads:resume-all'),
-    retryFailed: () => ipcRenderer.invoke('downloads:retry-failed'),
-    prioritize: (id) => ipcRenderer.invoke('downloads:prioritize', id),
-    setMaxConcurrent: (maxConcurrent) =>
-      ipcRenderer.invoke('downloads:set-max-concurrent', maxConcurrent),
-    setGlobalSpeedLimit: (limitKbps) =>
-      ipcRenderer.invoke('downloads:set-global-speed-limit', limitKbps),
-    setTaskSpeedLimit: (id, limitKbps) =>
-      ipcRenderer.invoke('downloads:set-task-speed-limit', id, limitKbps),
-    saveNotificationPrefs: (prefs) =>
-      ipcRenderer.invoke('downloads:save-notification-prefs', prefs),
-    getSpeedHistory: () =>
-      ipcRenderer.invoke('downloads:get-speed-history'),
-    clearSpeedHistory: () =>
-      ipcRenderer.invoke('downloads:clear-speed-history'),
-    getTorrentFiles: (taskId) =>
-      ipcRenderer.invoke('downloads:get-torrent-files', taskId),
-    setTorrentFilePriority: (taskId, fileIndices, priority) =>
-      ipcRenderer.invoke('downloads:set-torrent-file-priority', taskId, fileIndices, priority),
     chooseFolder: () => ipcRenderer.invoke('downloads:choose-folder'),
     openFolder: (id) => ipcRenderer.invoke('downloads:open-folder', id),
     openFile: (id) => ipcRenderer.invoke('downloads:open-file', id),

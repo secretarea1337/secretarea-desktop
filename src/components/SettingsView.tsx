@@ -97,8 +97,6 @@ interface SettingsViewProps {
   desktopVersion?: string | null;
   isUpdatingAutoLaunch?: boolean;
   downloadFolder?: string;
-  maxConcurrent?: number;
-  onSetMaxConcurrent?: (maxConcurrent: number) => void;
   torrentConfig?: TorrentIntegrationConfig;
   torrentConnected?: boolean;
   torrentVersion?: string | null;
@@ -250,8 +248,6 @@ export function SettingsView({
   desktopVersion = null,
   isUpdatingAutoLaunch = false,
   downloadFolder = '',
-  maxConcurrent = 3,
-  onSetMaxConcurrent,
   torrentConfig = DEFAULT_TORRENT_CONFIG,
   torrentConnected = false,
   torrentVersion = null,
@@ -601,13 +597,11 @@ export function SettingsView({
       storage: [
         t.downloadSectionTitle,
         t.downloadFolderTitle,
-        tr.downloads.concurrentLimitTitle,
-        tr.downloads.concurrentLimitDesc,
         th.cacheSectionTitle,
         th.cacheSectionDesc,
         th.clearDealsCacheBtn,
         th.clearImageCacheBtn,
-        'download folder path disk space free storage cache artwork images deals concurrent queue parallel',
+        'download folder path disk space free storage cache artwork images deals',
       ]
         .join(' ')
         .toLowerCase(),
@@ -2357,39 +2351,6 @@ export function SettingsView({
                           />
                         </div>
                       )}
-                    </div>
-                  )}
-
-                  {isDesktopApp && onSetMaxConcurrent && (
-                    <div className="pt-3 border-t border-slate-200/70 dark:border-white/[0.05] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="text-[13px] font-semibold text-slate-900 dark:text-white">
-                          {tr.downloads.concurrentLimitTitle}
-                        </div>
-                        <p className="text-[11.5px] text-slate-600 dark:text-[#8b9bb4]">
-                          {tr.downloads.concurrentLimitDesc}
-                        </p>
-                      </div>
-                      <div dir="ltr" className="flex items-center gap-1.5 shrink-0">
-                        {[1, 2, 3, 4, 5].map((n) => {
-                          const active = (maxConcurrent || 3) === n;
-                          return (
-                            <button
-                              key={n}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => onSetMaxConcurrent(n)}
-                              className={`min-w-[36px] min-h-[34px] px-2.5 py-1 rounded-md text-[12px] font-mono-tabular font-bold border transition-colors cursor-pointer ${
-                                active
-                                  ? 'bg-[#0284c7] dark:bg-[#1a9fff] border-[#0284c7] dark:border-[#38bdf8] text-white'
-                                  : 'bg-white dark:bg-[#0e131b] border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-[#cbd5e1] hover:border-slate-300 dark:hover:border-white/[0.22]'
-                              }`}
-                            >
-                              {n}
-                            </button>
-                          );
-                        })}
-                      </div>
                     </div>
                   )}
                 </div>

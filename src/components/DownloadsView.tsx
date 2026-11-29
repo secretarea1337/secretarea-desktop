@@ -1,11 +1,9 @@
-import { memo, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { memo, useCallback, useMemo, useState, type FormEvent } from 'react';
 import {
   Archive,
   ArrowClockwise,
   ArrowSquareOut,
-  ArrowUp,
   CheckCircle,
-  Clock,
   CloudArrowDown,
   Desktop,
   DownloadSimple,
@@ -62,12 +60,6 @@ interface DownloadsViewProps {
   onResumeDownload: (id: string) => void;
   onCancelDownload: (id: string) => void;
   onRetryDownload: (id: string) => void;
-  onCancelRetry?: (id: string) => void;
-  onSetMaxConcurrent?: (maxConcurrent: number) => void;
-  onPauseAll?: () => void;
-  onResumeAll?: () => void;
-  onRetryFailed?: () => void;
-  onPrioritizeDownload?: (id: string) => void;
   onRemoveDownload: (id: string, deleteFiles?: boolean) => void;
   onClearCompleted: () => void;
   onChooseFolder: () => void;
@@ -163,13 +155,11 @@ interface DownloadTaskCardProps {
   task: DownloadTask;
   isDesktopApp: boolean;
   language: AppLanguage;
-  nowMs: number;
   onPauseDownload: (id: string) => void;
   onResumeDownload: (id: string) => void;
   onCancelDownload: (id: string) => void;
   onRetryDownload: (id: string) => void;
-  onCancelRetry?: (id: string) => void;
-  onRequestRemove: (task: DownloadTask) => void;
+  onRemoveDownload: (id: string, deleteFiles?: boolean) => void;
   onOpenFolder: (id?: string) => void;
   onOpenFile: (id: string) => void;
   onOpenExternal: (url: string) => void;
@@ -179,18 +169,15 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
   task,
   isDesktopApp,
   language,
-  nowMs,
   onPauseDownload,
   onResumeDownload,
   onCancelDownload,
   onRetryDownload,
-  onCancelRetry,
-  onPrioritizeDownload,
-  onRequestRemove,
+  onRemoveDownload,
   onOpenFolder,
   onOpenFile,
   onOpenExternal,
-}: DownloadTaskCardProps & { onPrioritizeDownload?: (id: string) => void }) {
+}: DownloadTaskCardProps) {
   const t = getTranslations(language).downloads;
   const SourceIcon = getSourceIcon(task.source);
   const statusMeta = resolveStatusMeta(task.status, t);
@@ -352,21 +339,9 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
                 </div>
 
                 {task.error && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
-                    {task.lastErrorCode === 'ENOSPC' ? (
-                      <span className="inline-flex items-center gap-1 font-semibold text-rose-600 dark:text-rose-400">
-                        <HardDrive className="w-3.5 h-3.5 shrink-0" />
-                        <span>{t.insufficientSpaceLabel}</span>
-                      </span>
-                    ) : task.lastErrorCode ? (
-                      <span dir="ltr" className="font-mono-tabular font-semibold text-rose-600 dark:text-rose-400">
-                        [{task.lastErrorCode}]
-                      </span>
-                    ) : null}
-                    <span className="text-amber-700 dark:text-amber-300 truncate max-w-full sm:max-w-lg">
-                      {task.error}
-                    </span>
-                  </div>
+                  <span className="text-[11.5px] text-amber-700 dark:text-amber-300 truncate max-w-full sm:max-w-lg">
+                    {task.error}
+                  </span>
                 )}
               </div>
             ) : task.error ? (
@@ -374,40 +349,10 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
                 {task.error}
               </p>
             ) : null}
-
-            {task.status === 'failed' && task.willAutoRetry && task.nextRetryAt && (
-              <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-sky-700 dark:text-sky-300 font-medium">
-                <Clock className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {t.retryingInLabel}{' '}
-                  <span dir="ltr" className="font-mono-tabular">
-                    ({Math.min((task.retryCount || 0) + 1, task.maxRetries || 3)}/{task.maxRetries || 3})
-                  </span>{' '}
-                  ·{' '}
-                  <span dir="ltr" className="font-mono-tabular font-semibold">
-                    {Math.max(1, Math.ceil((task.nextRetryAt - nowMs) / 1000))}s
-                  </span>
-                </span>
-              </div>
-            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 lg:justify-end shrink-0">
-          {isDesktopApp &&
-            task.status === 'queued' &&
-            task.source !== 'qbittorrent' &&
-            onPrioritizeDownload && (
-              <button
-                type="button"
-                onClick={() => onPrioritizeDownload(task.id)}
-                className="sa-btn-secondary min-h-[40px] px-3 py-2 text-[12px]"
-              >
-                <ArrowUp className="w-3.5 h-3.5 text-[var(--sa-accent)]" />
-                <span>{t.actionMoveToFront}</span>
-              </button>
-            )}
-
           {isDesktopApp && isActive && task.canPauseResume && (
             <button
               type="button"
@@ -448,18 +393,7 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
               className="sa-btn-primary min-h-[40px] px-3 py-2 text-[12px]"
             >
               <ArrowClockwise className="w-3.5 h-3.5" />
-              <span>{task.willAutoRetry ? t.actionRetryNow : t.actionRetry}</span>
-            </button>
-          )}
-
-          {isDesktopApp && task.status === 'failed' && task.willAutoRetry && onCancelRetry && (
-            <button
-              type="button"
-              onClick={() => onCancelRetry(task.id)}
-              className="sa-btn-secondary min-h-[40px] px-3 py-2 text-[12px]"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>{t.actionCancelRetry}</span>
+              <span>{t.actionRetry}</span>
             </button>
           )}
 
@@ -498,7 +432,7 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
           {!isActive && (
             <button
               type="button"
-              onClick={() => onRequestRemove(task)}
+              onClick={() => onRemoveDownload(task.id, false)}
               title={task.source === 'qbittorrent' ? t.actionDelete : t.actionRemove}
               aria-label={task.source === 'qbittorrent' ? t.actionDelete : t.actionRemove}
               className="inline-flex items-center justify-center min-h-[40px] w-10 rounded-lg bg-slate-100 hover:bg-rose-50 dark:bg-white/[0.06] dark:hover:bg-rose-500/20 border border-slate-200 hover:border-rose-300 dark:border-white/[0.1] dark:hover:border-rose-500/40 text-slate-500 hover:text-rose-700 dark:text-[#9cb0c9] dark:hover:text-rose-300 transition-colors shrink-0 cursor-pointer"
@@ -588,12 +522,6 @@ export function DownloadsView({
   onResumeDownload,
   onCancelDownload,
   onRetryDownload,
-  onCancelRetry,
-  onSetMaxConcurrent,
-  onPauseAll,
-  onResumeAll,
-  onRetryFailed,
-  onPrioritizeDownload,
   onRemoveDownload,
   onClearCompleted,
   onChooseFolder,
@@ -616,46 +544,6 @@ export function DownloadsView({
   const [isAddingTorrentFile, setIsAddingTorrentFile] = useState(false);
   const [activeTab, setActiveTab] = useState<DownloadFilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [removeTarget, setRemoveTarget] = useState<DownloadTask | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  const hasPendingAutoRetry = useMemo(
-    () => snapshot.tasks.some((item) => item.status === 'failed' && Boolean(item.willAutoRetry) && Boolean(item.nextRetryAt)),
-    [snapshot.tasks]
-  );
-
-  useEffect(() => {
-    if (!hasPendingAutoRetry) return;
-    setNowMs(Date.now());
-    const id = setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => clearInterval(id);
-  }, [hasPendingAutoRetry]);
-
-  useEffect(() => {
-    if (!removeTarget) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setRemoveTarget(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [removeTarget]);
-
-  const handleRequestRemove = useCallback((task: DownloadTask) => {
-    setRemoveTarget(task);
-  }, []);
-
-  const handleConfirmRemove = useCallback(
-    (deleteFiles: boolean) => {
-      if (!removeTarget) return;
-      onRemoveDownload(removeTarget.id, deleteFiles);
-      setRemoveTarget(null);
-    },
-    [onRemoveDownload, removeTarget]
-  );
 
   const counts = useMemo(() => {
     let active = 0;
@@ -864,24 +752,6 @@ export function DownloadsView({
 
             {isDesktopApp && (
               <>
-                {onSetMaxConcurrent && (
-                  <label className="inline-flex items-center gap-2 min-h-[40px] px-3 py-1.5 rounded-[var(--sa-btn-radius)] bg-white dark:bg-[#141b25] border border-slate-200 dark:border-white/[0.08] text-[12px] text-slate-600 dark:text-[#9cb0c9]">
-                    <span className="font-medium whitespace-nowrap">{t.maxConcurrentLabel}</span>
-                    <select
-                      aria-label={t.maxConcurrentLabel}
-                      value={snapshot.maxConcurrent || 3}
-                      onChange={(e) => onSetMaxConcurrent(Number(e.target.value))}
-                      className="bg-transparent font-mono-tabular font-bold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
-                    >
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <option key={n} value={n} className="bg-white dark:bg-[#141b25] text-slate-900 dark:text-white">
-                          {n}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-
                 <button
                   type="button"
                   onClick={onChooseFolder}
@@ -901,56 +771,6 @@ export function DownloadsView({
                 </button>
               </>
             )}
-
-            {isDesktopApp &&
-              onPauseAll &&
-              snapshot.tasks.some(
-                (item) =>
-                  ((item.status === 'downloading' ||
-                    item.status === 'resolving' ||
-                    item.status === 'queued') &&
-                    (item.source !== 'qbittorrent' || item.canPauseResume)) ||
-                  (item.status === 'failed' && Boolean(item.willAutoRetry))
-              ) && (
-                <button
-                  type="button"
-                  onClick={onPauseAll}
-                  className="sa-btn-secondary min-h-[40px] px-3.5 py-2 text-[12.5px]"
-                >
-                  <Pause weight="fill" className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>{t.actionPauseAll}</span>
-                </button>
-              )}
-
-            {isDesktopApp &&
-              onResumeAll &&
-              snapshot.tasks.some(
-                (item) =>
-                  item.status === 'paused' &&
-                  (item.source !== 'qbittorrent' || item.canPauseResume)
-              ) && (
-                <button
-                  type="button"
-                  onClick={onResumeAll}
-                  className="sa-btn-secondary min-h-[40px] px-3.5 py-2 text-[12.5px]"
-                >
-                  <Play weight="fill" className="w-3.5 h-3.5 text-[var(--sa-accent)]" />
-                  <span>{t.actionResumeAll}</span>
-                </button>
-              )}
-
-            {isDesktopApp &&
-              onRetryFailed &&
-              counts.failed > 0 && (
-                <button
-                  type="button"
-                  onClick={onRetryFailed}
-                  className="sa-btn-secondary min-h-[40px] px-3.5 py-2 text-[12.5px]"
-                >
-                  <ArrowClockwise className="w-3.5 h-3.5 text-[var(--sa-accent)]" />
-                  <span>{t.actionRetryFailed}</span>
-                </button>
-              )}
 
             {hasFinishedToClear && (
               <button
@@ -977,37 +797,6 @@ export function DownloadsView({
                 {t.webNoticeBody}
               </p>
             </div>
-          </div>
-        )}
-
-        {/* Low Disk Space Warning */}
-        {isDesktopApp && snapshot.diskSpace?.lowSpace && (
-          <div
-            role="alert"
-            className="sa-ps5-subpanel rounded-xl p-4 bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-500/40 flex flex-wrap items-center justify-between gap-3"
-          >
-            <div className="flex items-start gap-3 min-w-0 flex-1">
-              <HardDrive className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div className="space-y-0.5 min-w-0">
-                <div className="text-[13px] font-bold text-amber-900 dark:text-amber-200">
-                  {t.lowDiskBannerTitle} ·{' '}
-                  <span dir="ltr" className="font-mono-tabular">
-                    {formatBytes(snapshot.diskSpace.freeBytes)}
-                  </span>
-                </div>
-                <p className="text-[12px] text-amber-800/90 dark:text-amber-200/80 leading-relaxed">
-                  {t.lowDiskBannerBody}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onChooseFolder}
-              className="sa-btn-secondary min-h-[36px] px-3 py-1.5 text-[12px] shrink-0"
-            >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span>{t.chooseFolder}</span>
-            </button>
           </div>
         )}
 
@@ -1441,14 +1230,11 @@ export function DownloadsView({
                 task={task}
                 isDesktopApp={isDesktopApp}
                 language={language}
-                nowMs={nowMs}
                 onPauseDownload={onPauseDownload}
                 onResumeDownload={onResumeDownload}
                 onCancelDownload={onCancelDownload}
                 onRetryDownload={onRetryDownload}
-                onCancelRetry={onCancelRetry}
-                onPrioritizeDownload={onPrioritizeDownload}
-                onRequestRemove={handleRequestRemove}
+                onRemoveDownload={onRemoveDownload}
                 onOpenFolder={onOpenFolder}
                 onOpenFile={onOpenFile}
                 onOpenExternal={onOpenExternal}
@@ -1457,98 +1243,6 @@ export function DownloadsView({
           </div>
         )}
       </div>
-
-      {/* Safe Remove vs Delete Downloaded File(s) Confirmation Dialog */}
-      {removeTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
-          onClick={() => setRemoveTarget(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="remove-download-modal-title"
-            onClick={(e) => e.stopPropagation()}
-            className="sa-ps5-panel w-full max-w-md rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.12] p-5 shadow-2xl space-y-4"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3 min-w-0">
-                <span className="sa-icon-badge w-9 h-9 shrink-0 !text-rose-600 dark:!text-rose-400">
-                  <Trash className="w-4.5 h-4.5" />
-                </span>
-                <div className="space-y-1 min-w-0">
-                  <h2
-                    id="remove-download-modal-title"
-                    className="text-[15px] font-bold text-slate-900 dark:text-white"
-                  >
-                    {t.removeModalTitle}
-                  </h2>
-                  <p className="text-[12.5px] font-semibold text-slate-800 dark:text-[#e5e9f0] truncate">
-                    {removeTarget.title}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label={t.removeModalCancelBtn}
-                onClick={() => setRemoveTarget(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-2 text-[12.5px] text-slate-600 dark:text-[#9cb0c9] leading-relaxed">
-              <p>{t.removeModalBody}</p>
-              {removeTarget.source === 'qbittorrent' && (
-                <p className="text-[12px] text-amber-700 dark:text-amber-300">
-                  {t.removeModalTorrentNote}
-                </p>
-              )}
-              {isDesktopApp && removeTarget.savePath && (
-                <p
-                  dir="ltr"
-                  className="text-[11.5px] font-mono-tabular px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06] text-slate-700 dark:text-[#cbd5e1] break-all"
-                >
-                  {removeTarget.savePath}
-                </p>
-              )}
-              {isDesktopApp && (removeTarget.savePath || removeTarget.source === 'qbittorrent') && (
-                <p className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
-                  {t.removeModalFileWarning}
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/[0.08]">
-              <button
-                type="button"
-                onClick={() => setRemoveTarget(null)}
-                className="sa-btn-secondary min-h-[38px] px-3.5 py-2 text-[12.5px] justify-center"
-              >
-                {t.removeModalCancelBtn}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleConfirmRemove(false)}
-                className="sa-btn-secondary min-h-[38px] px-3.5 py-2 text-[12.5px] justify-center"
-              >
-                {t.removeModalKeepBtn}
-              </button>
-              {isDesktopApp && (removeTarget.savePath || removeTarget.source === 'qbittorrent') && (
-                <button
-                  type="button"
-                  onClick={() => handleConfirmRemove(true)}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-[var(--sa-btn-radius)] bg-rose-600 hover:bg-rose-700 text-white text-[12.5px] font-semibold transition-colors cursor-pointer"
-                >
-                  <Trash className="w-3.5 h-3.5" />
-                  <span>{t.removeModalDeleteBtn}</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

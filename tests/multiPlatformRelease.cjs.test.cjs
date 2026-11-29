@@ -9,6 +9,7 @@ test('package.json preserves Windows NSIS, Linux AppImage/DEB, and defines macOS
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 
   assert.match(pkg.version, /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+  assert.equal(pkg.version, '1.0.14');
   assert.equal(pkg.desktopName, 'secretarea.desktop');
   assert.equal(pkg.scripts['desktop:build'], 'vite build && electron-builder --win nsis');
   assert.equal(pkg.scripts['desktop:build:win'], 'vite build && electron-builder --win nsis --x64 --publish never');
@@ -64,16 +65,6 @@ test('package.json preserves Windows NSIS, Linux AppImage/DEB, and defines macOS
   assert.equal(Array.isArray(pkg.build.mac.extendInfo.CFBundleURLTypes), true);
   assert.deepEqual(pkg.build.mac.extendInfo.CFBundleURLTypes[0].CFBundleURLSchemes, ['secretarea']);
   assert.equal(pkg.build.dmg.artifactName, 'SecretArea-${version}-mac-${arch}.dmg');
-  assert.equal(pkg.build.dmg.background, 'packaging/mac/dmg-background.png');
-  assert.deepEqual(pkg.build.dmg.window, { width: 660, height: 420 });
-  assert.equal(pkg.build.deb.afterInstall, 'packaging/linux/after-install.sh');
-  assert.equal(pkg.build.deb.afterRemove, 'packaging/linux/after-remove.sh');
-
-  assert.equal(fs.existsSync(path.join(ROOT, 'packaging', 'mac', 'dmg-background.png')), true);
-  assert.equal(fs.existsSync(path.join(ROOT, 'packaging', 'mac', 'dmg-background@2x.png')), true);
-  assert.equal(fs.existsSync(path.join(ROOT, 'packaging', 'linux', 'after-install.sh')), true);
-  assert.equal(fs.existsSync(path.join(ROOT, 'packaging', 'linux', 'after-remove.sh')), true);
-  assert.equal(fs.existsSync(path.join(ROOT, 'packaging', 'linux', 'secretarea-install.sh')), true);
 
   for (const size of [16, 32, 48, 64, 128, 256, 512]) {
     const iconPath = path.join(ROOT, 'packaging', 'linux', 'icons', `${size}x${size}.png`);
@@ -235,10 +226,7 @@ test('electron/main.cjs & preload.cjs support macOS Cocoa menu, open-url, arch e
   assert.match(mainSrc, /autoUpdateSupported:\s*isAutoUpdateSupported\(\)/);
   assert.match(mainSrc, /SecretArea-macOS-AppleSilicon\.dmg/);
   assert.match(mainSrc, /SecretArea-macOS-Intel\.dmg/);
-  assert.match(mainSrc, /ipcMain\.handle\('installer:get-status'/);
-  assert.match(mainSrc, /ipcMain\.handle\('installer:install-app'/);
   assert.match(preloadSrc, /arch:\s*process\.arch/);
-  assert.match(preloadSrc, /installApp:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('installer:install-app'\)/);
 });
 
 test('macOS platform adaptations cover ping timeout, Apple Silicon hardware, TCC-safe cleaner, and qBittorrent bundle detection', () => {

@@ -200,9 +200,6 @@ function createFakeQbitServer({ torrentsProvider } = {}) {
       }),
     stop: () =>
       new Promise((resolve) => {
-        if (typeof server.closeAllConnections === 'function') {
-          server.closeAllConnections();
-        }
         server.close(() => resolve());
       }),
   };
@@ -650,9 +647,9 @@ test('MEGA pause followed by complete resume produces exact uncorrupted file', a
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
-    megaFileFactory: (() => {
+    megaFileFactory: () => {
       let attempt = 0;
-      return () => ({
+      return {
         name: 'mega-full.bin',
         size: fullMegaData.length,
         directory: false,
@@ -680,8 +677,8 @@ test('MEGA pause followed by complete resume produces exact uncorrupted file', a
           }
           return stream;
         },
-      });
-    })(),
+      };
+    },
   });
 
   try {
@@ -966,23 +963,14 @@ test('qBittorrent shutdown awaits graceful close when managed & idle, respects k
     let processRunning = false;
     let processStuck = false;
 
-    const makeMgr = (timeoutMs = 2500, customFetchFn = null) =>
+    const makeMgr = (timeoutMs = 2500) =>
       createDownloadManager({
         getMainWindow: () => win,
         readSettings: env.readSettings,
         writeSettings: env.writeSettings,
         userDataPath: env.userDataDir,
         platformOverride: 'win32',
-        osModule: {
-          ...os,
-          homedir: () => path.join(env.root, 'empty-home'),
-        },
-        envOverride: {
-          ...process.env,
-          APPDATA: path.join(env.root, 'empty-appdata'),
-          LOCALAPPDATA: path.join(env.root, 'empty-local'),
-          ProgramFiles: 'C:\\Program Files',
-        },
+        envOverride: { ...process.env, LOCALAPPDATA: path.join(env.root, 'empty-local'), ProgramFiles: env.root },
         fsModule: {
           ...fs,
           existsSync: (p) => {
@@ -991,26 +979,12 @@ test('qBittorrent shutdown awaits graceful close when managed & idle, respects k
           },
         },
         netTcpConnectFn: async () => processRunning,
-        execFileFn: (cmd, args, _opts, cb) => {
-          const cmdLower = String(cmd || '').toLowerCase();
-          const argsStr = Array.isArray(args) ? args.join(' ') : String(args || '');
-          if (cmdLower.includes('powershell')) {
-            if (argsStr.includes('Start-Process')) {
-              processRunning = true;
-              cb(null, '1234', '');
-            } else {
-              cb(null, '', '');
-            }
-            return;
-          }
-          cb(null, processRunning ? '"qbittorrent.exe","1234","Console","1","12,000 K"' : 'INFO: No tasks are running', '');
-        },
+        execFileFn: (_cmd, _args, _opts, cb) => cb(null, processRunning ? 'qbittorrent.exe 1234 Console' : '', ''),
         spawnFn: () => {
           processRunning = true;
           return { pid: 1234, unref() {} };
         },
         fetchFn: (url, opts) => {
-          if (customFetchFn) return customFetchFn(url, opts);
           if (String(url).includes('/api/v2/app/shutdown') && !processStuck) {
             setTimeout(() => {
               processRunning = false;
@@ -1111,287 +1085,14 @@ test('qBittorrent shutdown awaits graceful close when managed & idle, respects k
     assert.equal(srv.calls.shutdown, 2);
     assert.ok(elapsedCloseMs < 1000, `Shutdown timeout did not finish promptly (${elapsedCloseMs}ms)`);
 
-    // Case F: Explicit quitQbitClient() during retry backoff aborts connect cleanly and preserves user_stopped state
+    // Case F: Explicit quitQbitClient() during retry backoff aborts connect cleanly and requests shutdown
     processStuck = false;
     processRunning = true;
-    fs.writeFileSync(
-      path.join(env.userDataDir, 'torrent-webui.json'),
-      JSON.stringify({
-        enabled: true,
-        host: '127.0.0.1',
-        port,
-        username: 'admin',
-        lifecyclePrefs: { autoStartQbit: true, keepQbitRunningOnClose: true },
-      })
-    );
     const dmAbortBackoff = makeMgr(300);
-    dmAbortBackoff.init();
-    await waitFor(() => dmAbortBackoff.getSnapshot().torrentConnected === true);
     await dmAbortBackoff.quitQbitClient();
     assert.equal(srv.calls.shutdown, 3);
-    assert.equal(dmAbortBackoff.getSnapshot().torrentConnectionDetail.reasonCode, 'user_stopped');
-    await dmAbortBackoff.shutdown();
-
-    // Case G: If managed & idle check cannot reach /torrents/info while port is open, conservatively preserve qBittorrent
-    processRunning = false;
-    fs.writeFileSync(
-      path.join(env.userDataDir, 'torrent-webui.json'),
-      JSON.stringify({
-        enabled: true,
-        host: '127.0.0.1',
-        port,
-        username: 'admin',
-        lifecyclePrefs: { autoStartQbit: true, keepQbitRunningOnClose: false },
-      })
-    );
-    let failTorrentsInfo = false;
-    const dmConservative = makeMgr(300, (url, opts) => {
-      if (failTorrentsInfo && String(url).includes('/api/v2/torrents/info')) {
-        return Promise.reject(new Error('temporary info query failure'));
-      }
-      return globalThis.fetch(url, opts);
-    });
-    dmConservative.init();
-    await waitFor(() => dmConservative.getSnapshot().torrentConnected === true);
-    failTorrentsInfo = true;
-    await dmConservative.shutdown();
-    assert.equal(srv.calls.shutdown, 3, 'Must NOT kill qBittorrent if /torrents/info verification fails');
   } finally {
     await srv.stop();
-    env.cleanup();
-  }
-});
-
-// ---------------------------------------------------------------------------
-// 6. Additional Phase 1 Edge-Case Coverage (HTTP 200 fresh, 206 span mismatch,
-//    MEGA cancel during loadAttributes, Browser out-of-order & retry cleanup,
-//    Persistence corrupted-without-backup & 0-byte / oversized .part)
-// ---------------------------------------------------------------------------
-
-test('HTTP fresh server ignoring Range marks non-resumable, and 206 Content-Length/span mismatch preserves .part', async () => {
-  const env = makeTempEnv();
-  const { win } = makeFakeMainWindow();
-  const partData = Buffer.from('PARTIAL_KEEP_ME_');
-
-  const dm = createDownloadManager({
-    getMainWindow: () => win,
-    readSettings: env.readSettings,
-    writeSettings: env.writeSettings,
-    userDataPath: env.userDataDir,
-    fetchFn: async (url) => {
-      if (String(url).includes('no-range')) {
-        return new Response('FULL_FRESH_NO_RANGE', {
-          status: 200,
-          headers: { 'content-length': '19' },
-        });
-      }
-      return new Response('ABCDE', {
-        status: 206,
-        headers: {
-          'content-range': `bytes ${partData.length}-${partData.length + 9}/100`, // span = 10
-          'content-length': '5', // mismatch!
-        },
-      });
-    },
-  });
-
-  try {
-    const prePath = path.join(env.downloadDir, 'span-mismatch.bin');
-    fs.writeFileSync(`${prePath}.part`, partData);
-    fs.writeFileSync(
-      path.join(env.userDataDir, 'downloads-state.json'),
-      JSON.stringify([
-        {
-          id: 'dl-span',
-          title: 'Span Mismatch',
-          url: 'https://cdn.example.org/span-mismatch.bin',
-          source: 'direct',
-          status: 'paused',
-          downloadedBytes: partData.length,
-          totalBytes: 100,
-          savePath: prePath,
-          canPauseResume: true,
-        },
-      ])
-    );
-
-    dm.init();
-    const freshTask = await dm.startDownload({
-      url: 'https://cdn.example.org/no-range.bin',
-      title: 'No Range',
-    });
-    await waitFor(() => dm.getSnapshot().tasks.find((t) => t.id === freshTask.id)?.status === 'completed');
-    const freshDone = dm.getSnapshot().tasks.find((t) => t.id === freshTask.id);
-    assert.equal(freshDone.canPauseResume, false);
-    assert.equal(fs.readFileSync(freshDone.savePath, 'utf8'), 'FULL_FRESH_NO_RANGE');
-
-    await dm.resumeDownload('dl-span');
-    await waitFor(() => dm.getSnapshot().tasks.find((t) => t.id === 'dl-span')?.status === 'failed');
-    const spanTask = dm.getSnapshot().tasks.find((t) => t.id === 'dl-span');
-    assert.match(spanTask.error, /mismatches Content-Range span/i);
-    assert.deepEqual(fs.readFileSync(`${prePath}.part`), partData);
-  } finally {
-    await dm.shutdown();
-    env.cleanup();
-  }
-});
-
-test('MEGA cancel during loadAttributes aborts cleanly without leaving active operations', async () => {
-  const env = makeTempEnv();
-  const { win } = makeFakeMainWindow();
-
-  const dm = createDownloadManager({
-    getMainWindow: () => win,
-    readSettings: env.readSettings,
-    writeSettings: env.writeSettings,
-    userDataPath: env.userDataDir,
-    megaFileFactory: () => ({
-      name: 'slow-meta.bin',
-      size: 100,
-      directory: false,
-      loadAttributes: () => new Promise(() => {}), // hangs indefinitely unless raced with stop()
-      download: () => {
-        throw new Error('download should never start after cancel');
-      },
-    }),
-  });
-
-  try {
-    dm.init();
-    const task = await dm.startDownload({
-      url: 'https://mega.nz/file/HangMeta#Key',
-      title: 'Slow Meta',
-    });
-    await waitFor(() => dm.getRuntimeStats().activeMegaCount === 1);
-    await dm.cancelDownload(task.id);
-    assert.equal(dm.getRuntimeStats().activeMegaCount, 0);
-    assert.equal(dm.getSnapshot().tasks.find((t) => t.id === task.id).status, 'cancelled');
-  } finally {
-    await dm.shutdown();
-    env.cleanup();
-  }
-});
-
-test('Browser download handles out-of-order completion (WinB before WinA), retry cleanup, and rejects truncated item', async () => {
-  const env = makeTempEnv();
-  const { win } = makeFakeMainWindow();
-  const harness = createFakeBrowserHarness();
-
-  const dm = createDownloadManager({
-    getMainWindow: () => win,
-    readSettings: env.readSettings,
-    writeSettings: env.writeSettings,
-    userDataPath: env.userDataDir,
-    sessionModule: harness.sessionModule,
-    browserWindowFactory: harness.browserWindowFactory,
-    fetchFn: async () =>
-      new Response('<html><body>Browser Mirror</body></html>', {
-        status: 200,
-        headers: { 'content-type': 'text/html' },
-      }),
-  });
-
-  try {
-    dm.init();
-    const taskA = await dm.startDownload({ url: 'https://host.example.org/get', title: 'AlphaFirst' });
-    const taskB = await dm.startDownload({ url: 'https://host.example.org/get', title: 'BetaSecond' });
-
-    await waitFor(() => harness.createdWindows.length === 2);
-    const [winA, winB] = harness.createdWindows;
-
-    // Fire WinB BEFORE WinA!
-    const itemB = harness.createFakeDownloadItem({
-      filename: 'beta.bin',
-      url: 'https://cdn.example.org/beta.bin',
-      totalBytes: 64,
-    });
-    harness.sessionEmitter.emit('will-download', { preventDefault() {} }, itemB, winB.webContents);
-    assert.equal(winB.isDestroyed(), true);
-    assert.equal(winA.isDestroyed(), false);
-    assert.equal(dm.getSnapshot().tasks.find((t) => t.id === taskB.id).fileName, 'beta.bin');
-    assert.equal(dm.getSnapshot().tasks.find((t) => t.id === taskA.id).status, 'resolving');
-
-    // Retrying Task A while WinA is still unresolved closes WinA cleanly before launching new attempt
-    await dm.retryDownload(taskA.id);
-    assert.equal(winA.isDestroyed(), true);
-    assert.equal(winA.webContents.listenerCount('will-navigate'), 0);
-
-    // Simulate truncated DownloadItem on WinB completion -> must fail, not mark completed!
-    itemB.completeNow(Buffer.alloc(10, 0x42)); // expected 64, wrote 10
-    const snapB = dm.getSnapshot().tasks.find((t) => t.id === taskB.id);
-    assert.equal(snapB.status, 'failed');
-    assert.match(snapB.error, /size verification failed/i);
-  } finally {
-    await dm.shutdown();
-    env.cleanup();
-  }
-});
-
-test('Persistence rejects 0-byte completed entries, flags oversized .part, and handles missing .bak gracefully', async () => {
-  const env = makeTempEnv();
-  const { win } = makeFakeMainWindow();
-
-  const zeroPath = path.join(env.downloadDir, 'empty.iso');
-  const oversizedPartTarget = path.join(env.downloadDir, 'oversized.bin');
-  fs.writeFileSync(zeroPath, Buffer.alloc(0));
-  fs.writeFileSync(`${oversizedPartTarget}.part`, Buffer.alloc(150, 9));
-
-  const statePath = path.join(env.userDataDir, 'downloads-state.json');
-  fs.writeFileSync(
-    statePath,
-    JSON.stringify([
-      {
-        id: 't-zero',
-        title: 'Zero Byte Completed',
-        source: 'direct',
-        status: 'completed',
-        downloadedBytes: 50,
-        totalBytes: 0,
-        savePath: zeroPath,
-      },
-      {
-        id: 't-over',
-        title: 'Oversized Partial',
-        source: 'direct',
-        status: 'paused',
-        downloadedBytes: 80,
-        totalBytes: 100,
-        savePath: oversizedPartTarget,
-        canPauseResume: true,
-      },
-    ])
-  );
-
-  const dm1 = createDownloadManager({
-    getMainWindow: () => win,
-    readSettings: env.readSettings,
-    writeSettings: env.writeSettings,
-    userDataPath: env.userDataDir,
-  });
-  try {
-    dm1.init();
-    const list = dm1.getSnapshot().tasks;
-    assert.equal(list.find((t) => t.id === 't-zero').status, 'failed');
-    assert.equal(list.find((t) => t.id === 't-over').status, 'failed');
-    assert.match(list.find((t) => t.id === 't-over').error, /exceeds expected size/i);
-  } finally {
-    await dm1.shutdown();
-  }
-
-  // Both primary corrupt and no .bak -> clean empty recovery without crash
-  try {
-    fs.rmSync(`${statePath}.bak`, { force: true });
-    fs.writeFileSync(statePath, '{corrupted_no_bak');
-    const dm2 = createDownloadManager({
-      getMainWindow: () => win,
-      readSettings: env.readSettings,
-      writeSettings: env.writeSettings,
-      userDataPath: env.userDataDir,
-    });
-    dm2.init();
-    assert.deepEqual(dm2.getSnapshot().tasks, []);
-    await dm2.shutdown();
-  } finally {
     env.cleanup();
   }
 });

@@ -1,7 +1,7 @@
 {
   "name": "secretarea",
   "private": true,
-  "version": "1.0.13",
+  "version": "1.0.15",
   "description": "SecretArea Desktop Game Launcher",
   "repository": "https://github.com/secretarea1337/secretarea-desktop",
   "type": "module",
@@ -101,7 +101,6 @@
           "Comment": "SecretArea Desktop Game Launcher",
           "Categories": "Game;Utility;",
           "StartupWMClass": "SecretArea",
-          "MimeType": "x-scheme-handler/secretarea;",
           "Terminal": "false"
         }
       }
@@ -113,9 +112,7 @@
       "artifactName": "SecretArea-${version}-linux-amd64.deb",
       "packageCategory": "games",
       "priority": "optional",
-      "compression": "gz",
-      "afterInstall": "packaging/linux/after-install.sh",
-      "afterRemove": "packaging/linux/after-remove.sh"
+      "compression": "gz"
     },
     "mac": {
       "appId": "site.secretarea.desktop",
@@ -161,26 +158,6 @@
     "dmg": {
       "title": "${productName} ${version}",
       "icon": "packaging/mac/icon.icns",
-      "background": "packaging/mac/dmg-background.png",
-      "iconSize": 108,
-      "iconTextSize": 13,
-      "window": {
-        "width": 660,
-        "height": 420
-      },
-      "contents": [
-        {
-          "x": 175,
-          "y": 245,
-          "type": "file"
-        },
-        {
-          "x": 485,
-          "y": 245,
-          "type": "link",
-          "path": "/Applications"
-        }
-      ],
       "artifactName": "SecretArea-${version}-mac-${arch}.dmg",
       "format": "UDZO",
       "internetEnabled": false
