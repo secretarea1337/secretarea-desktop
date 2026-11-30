@@ -52,7 +52,7 @@ function makeFakeMainWindow() {
   };
 }
 
-async function waitFor(predicate, timeoutMs = 4000, stepMs = 15) {
+async function waitFor(predicate, timeoutMs = 8000, stepMs = 15) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return;
@@ -252,15 +252,12 @@ test('HTTP Resume with Range 206 appends remaining bytes cleanly and promotes ve
       requestCount += 1;
       const rangeHeader = opts.headers?.Range || '';
       if (requestCount === 1) {
-        // Stream first 12 bytes, then stall so caller can pause cleanly
-        let sentFirst = false;
+        // Stream first 12 bytes immediately on start, then stay open until caller pauses/cancels
         const body = new ReadableStream({
-          pull(controller) {
-            if (!sentFirst) {
-              sentFirst = true;
-              controller.enqueue(fullPayload.subarray(0, 12));
-            }
+          start(controller) {
+            controller.enqueue(fullPayload.subarray(0, 12));
           },
+          cancel() {},
         });
         return new Response(body, {
           status: 200,

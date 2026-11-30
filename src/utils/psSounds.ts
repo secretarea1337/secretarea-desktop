@@ -1,29 +1,42 @@
 // Web Audio API synthesizer for PlayStation 5 UI sound effects & evolving ambient soundtrack.
 // Runs 100% client-side with zero external audio files so it works seamlessly offline.
 
+import { attachAudioUnlockListeners } from './ambientSoundscape';
+
 let sharedAudioCtx: AudioContext | null = null;
 let sharedReverbNode: ConvolverNode | null = null;
 let ambientMasterGain: GainNode | null = null;
 let ambientCleanupNodes: AudioNode[] = [];
 let ambientChordTimer: number | null = null;
 let ambientSparkleTimer: number | null = null;
+let ambientInitialSparkleTimer: number | null = null;
 let isAmbientPlaying = false;
+let isPsAmbientStarted = false;
+let psSessionToken = 0;
+let psUnlockCleanup: (() => void) | null = null;
 let lastHoverTime = 0;
 let psMasterVolume = 0.7;
 
 const PS_AMBIENT_BASE_GAIN = 0.24;
 
+function clearPsUnlockListeners(): void {
+  if (psUnlockCleanup) {
+    psUnlockCleanup();
+    psUnlockCleanup = null;
+  }
+}
+
 export function setPsVolume(volume01: number): void {
   const clamped = Math.min(1, Math.max(0, Number.isFinite(volume01) ? volume01 : 0.7));
   psMasterVolume = clamped;
 
-  if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
+  if (sharedAudioCtx && sharedAudioCtx.state === 'suspended' && isAmbientPlaying) {
     void sharedAudioCtx.resume().catch(() => {
       // ignore autoplay block
     });
   }
 
-  if (sharedAudioCtx && ambientMasterGain && isAmbientPlaying) {
+  if (sharedAudioCtx && ambientMasterGain && isAmbientPlaying && isPsAmbientStarted) {
     try {
       const now = sharedAudioCtx.currentTime;
       const targetGain = clamped <= 0.001 ? 0 : PS_AMBIENT_BASE_GAIN * Math.pow(clamped, 1.25);
@@ -238,14 +251,18 @@ function ensurePsVisibilityListener(): void {
   });
 }
 
-/** Evolving PS5 Cosmic Horizon ambient soundtrack while in Fullscreen PS5 mode */
-export function startPsAmbientSound(): void {
-  ensurePsVisibilityListener();
-  const ctx = getAudioContext();
-  if (!ctx || isAmbientPlaying) return;
+function beginPsAmbientGraph(ctx: AudioContext, token: number): void {
+  if (
+    !isAmbientPlaying ||
+    isPsAmbientStarted ||
+    token !== psSessionToken ||
+    ctx.state !== 'running'
+  ) {
+    return;
+  }
 
   try {
-    isAmbientPlaying = true;
+    isPsAmbientStarted = true;
     const now = ctx.currentTime;
 
     const master = ctx.createGain();
@@ -291,7 +308,14 @@ export function startPsAmbientSound(): void {
     let sparkleStep = 0;
 
     const playNextChord = () => {
-      if (!isAmbientPlaying || !ambientMasterGain) return;
+      if (
+        !isAmbientPlaying ||
+        token !== psSessionToken ||
+        !ambientMasterGain ||
+        ctx.state !== 'running'
+      ) {
+        return;
+      }
       if (typeof document !== 'undefined' && document.hidden) return;
       const chord = PS5_AMBIENT_PROGRESSION[chordIndex % PS5_AMBIENT_PROGRESSION.length];
       triggerAmbientChord(ctx, padFilter, wetGain, chord, chordDurationSec);
@@ -299,7 +323,14 @@ export function startPsAmbientSound(): void {
     };
 
     const playNextSparkle = () => {
-      if (!isAmbientPlaying || !ambientMasterGain) return;
+      if (
+        !isAmbientPlaying ||
+        token !== psSessionToken ||
+        !ambientMasterGain ||
+        ctx.state !== 'running'
+      ) {
+        return;
+      }
       if (typeof document !== 'undefined' && document.hidden) return;
       const activeChord =
         PS5_AMBIENT_PROGRESSION[Math.max(0, chordIndex - 1) % PS5_AMBIENT_PROGRESSION.length];
@@ -313,28 +344,73 @@ export function startPsAmbientSound(): void {
     };
 
     playNextChord();
-    window.setTimeout(() => {
-      if (isAmbientPlaying) playNextSparkle();
+    ambientInitialSparkleTimer = window.setTimeout(() => {
+      ambientInitialSparkleTimer = null;
+      if (isAmbientPlaying && token === psSessionToken) playNextSparkle();
     }, 850);
 
     ambientChordTimer = window.setInterval(playNextChord, chordDurationSec * 1000);
     ambientSparkleTimer = window.setInterval(playNextSparkle, 1350);
   } catch {
-    isAmbientPlaying = false;
+    isPsAmbientStarted = false;
     ambientMasterGain = null;
     ambientCleanupNodes = [];
   }
 }
 
+/** Evolving PS5 Cosmic Horizon ambient soundtrack while in Fullscreen PS5 mode */
+export function startPsAmbientSound(): void {
+  ensurePsVisibilityListener();
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (isAmbientPlaying && isPsAmbientStarted) return;
+
+  isAmbientPlaying = true;
+  psSessionToken += 1;
+  const token = psSessionToken;
+
+  if (ctx.state === 'running') {
+    clearPsUnlockListeners();
+    beginPsAmbientGraph(ctx, token);
+    return;
+  }
+
+  clearPsUnlockListeners();
+  psUnlockCleanup = attachAudioUnlockListeners(
+    ctx,
+    () => isAmbientPlaying && token === psSessionToken,
+    () => beginPsAmbientGraph(ctx, token)
+  );
+
+  void ctx
+    .resume()
+    .then(() => {
+      if (isAmbientPlaying && token === psSessionToken && ctx.state === 'running') {
+        clearPsUnlockListeners();
+        beginPsAmbientGraph(ctx, token);
+      }
+    })
+    .catch(() => {
+      // Wait for user interaction via unlock listener
+    });
+}
+
 /** Smoothly fade out and stop the PS5 ambient soundtrack */
 export function stopPsAmbientSound(): void {
   isAmbientPlaying = false;
+  isPsAmbientStarted = false;
+  psSessionToken += 1;
+  clearPsUnlockListeners();
 
-  if (ambientChordTimer !== null) {
+  if (ambientInitialSparkleTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(ambientInitialSparkleTimer);
+    ambientInitialSparkleTimer = null;
+  }
+  if (ambientChordTimer !== null && typeof window !== 'undefined') {
     window.clearInterval(ambientChordTimer);
     ambientChordTimer = null;
   }
-  if (ambientSparkleTimer !== null) {
+  if (ambientSparkleTimer !== null && typeof window !== 'undefined') {
     window.clearInterval(ambientSparkleTimer);
     ambientSparkleTimer = null;
   }

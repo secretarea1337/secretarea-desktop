@@ -1,29 +1,42 @@
 // Web Audio API synthesizer for Xbox Series X|S & Xbox Nexus UI sound effects and ambient soundscape.
 // Runs 100% client-side with zero external audio files so it works seamlessly offline.
 
+import { attachAudioUnlockListeners } from './ambientSoundscape';
+
 let xboxAudioCtx: AudioContext | null = null;
 let xboxReverbNode: ConvolverNode | null = null;
 let xboxMasterGain: GainNode | null = null;
 let xboxCleanupNodes: AudioNode[] = [];
 let xboxChordTimer: number | null = null;
 let xboxShimmerTimer: number | null = null;
+let xboxInitialShimmerTimer: number | null = null;
 let isXboxAmbientPlaying = false;
+let isXboxAmbientStarted = false;
+let xboxSessionToken = 0;
+let xboxUnlockCleanup: (() => void) | null = null;
 let lastXboxHoverTime = 0;
 let xboxMasterVolume = 0.7;
 
 const XBOX_AMBIENT_BASE_GAIN = 0.22;
 
+function clearXboxUnlockListeners(): void {
+  if (xboxUnlockCleanup) {
+    xboxUnlockCleanup();
+    xboxUnlockCleanup = null;
+  }
+}
+
 export function setXboxVolume(volume01: number): void {
   const clamped = Math.min(1, Math.max(0, Number.isFinite(volume01) ? volume01 : 0.7));
   xboxMasterVolume = clamped;
 
-  if (xboxAudioCtx && xboxAudioCtx.state === 'suspended') {
+  if (xboxAudioCtx && xboxAudioCtx.state === 'suspended' && isXboxAmbientPlaying) {
     void xboxAudioCtx.resume().catch(() => {
       // ignore autoplay block
     });
   }
 
-  if (xboxAudioCtx && xboxMasterGain && isXboxAmbientPlaying) {
+  if (xboxAudioCtx && xboxMasterGain && isXboxAmbientPlaying && isXboxAmbientStarted) {
     try {
       const now = xboxAudioCtx.currentTime;
       const targetGain = clamped <= 0.001 ? 0 : XBOX_AMBIENT_BASE_GAIN * Math.pow(clamped, 1.25);
@@ -219,14 +232,18 @@ function ensureXboxVisibilityListener(): void {
   });
 }
 
-/** Warm Xbox Nexus emerald ambient dashboard drone */
-export function startXboxAmbientSound(): void {
-  ensureXboxVisibilityListener();
-  const ctx = getXboxAudioContext();
-  if (!ctx || isXboxAmbientPlaying) return;
+function beginXboxAmbientGraph(ctx: AudioContext, token: number): void {
+  if (
+    !isXboxAmbientPlaying ||
+    isXboxAmbientStarted ||
+    token !== xboxSessionToken ||
+    ctx.state !== 'running'
+  ) {
+    return;
+  }
 
   try {
-    isXboxAmbientPlaying = true;
+    isXboxAmbientStarted = true;
     const now = ctx.currentTime;
 
     const master = ctx.createGain();
@@ -271,7 +288,14 @@ export function startXboxAmbientSound(): void {
     let step = 0;
 
     const playNextChord = () => {
-      if (!isXboxAmbientPlaying || !xboxMasterGain) return;
+      if (
+        !isXboxAmbientPlaying ||
+        token !== xboxSessionToken ||
+        !xboxMasterGain ||
+        ctx.state !== 'running'
+      ) {
+        return;
+      }
       if (typeof document !== 'undefined' && document.hidden) return;
       const chord = XBOX_AMBIENT_PROGRESSION[chordIndex % XBOX_AMBIENT_PROGRESSION.length];
       triggerXboxPadChord(ctx, padFilter, wetGain, chord, chordDurationSec);
@@ -279,7 +303,14 @@ export function startXboxAmbientSound(): void {
     };
 
     const playNextShimmer = () => {
-      if (!isXboxAmbientPlaying || !xboxMasterGain) return;
+      if (
+        !isXboxAmbientPlaying ||
+        token !== xboxSessionToken ||
+        !xboxMasterGain ||
+        ctx.state !== 'running'
+      ) {
+        return;
+      }
       if (typeof document !== 'undefined' && document.hidden) return;
       const activeChord =
         XBOX_AMBIENT_PROGRESSION[Math.max(0, chordIndex - 1) % XBOX_AMBIENT_PROGRESSION.length];
@@ -291,28 +322,73 @@ export function startXboxAmbientSound(): void {
     };
 
     playNextChord();
-    window.setTimeout(() => {
-      if (isXboxAmbientPlaying) playNextShimmer();
+    xboxInitialShimmerTimer = window.setTimeout(() => {
+      xboxInitialShimmerTimer = null;
+      if (isXboxAmbientPlaying && token === xboxSessionToken) playNextShimmer();
     }, 1000);
 
     xboxChordTimer = window.setInterval(playNextChord, chordDurationSec * 1000);
     xboxShimmerTimer = window.setInterval(playNextShimmer, 1650);
   } catch {
-    isXboxAmbientPlaying = false;
+    isXboxAmbientStarted = false;
     xboxMasterGain = null;
     xboxCleanupNodes = [];
   }
 }
 
+/** Warm Xbox Nexus emerald ambient dashboard drone */
+export function startXboxAmbientSound(): void {
+  ensureXboxVisibilityListener();
+  const ctx = getXboxAudioContext();
+  if (!ctx) return;
+  if (isXboxAmbientPlaying && isXboxAmbientStarted) return;
+
+  isXboxAmbientPlaying = true;
+  xboxSessionToken += 1;
+  const token = xboxSessionToken;
+
+  if (ctx.state === 'running') {
+    clearXboxUnlockListeners();
+    beginXboxAmbientGraph(ctx, token);
+    return;
+  }
+
+  clearXboxUnlockListeners();
+  xboxUnlockCleanup = attachAudioUnlockListeners(
+    ctx,
+    () => isXboxAmbientPlaying && token === xboxSessionToken,
+    () => beginXboxAmbientGraph(ctx, token)
+  );
+
+  void ctx
+    .resume()
+    .then(() => {
+      if (isXboxAmbientPlaying && token === xboxSessionToken && ctx.state === 'running') {
+        clearXboxUnlockListeners();
+        beginXboxAmbientGraph(ctx, token);
+      }
+    })
+    .catch(() => {
+      // Wait for user interaction via unlock listener
+    });
+}
+
 /** Smoothly fade out and stop Xbox ambient soundscape */
 export function stopXboxAmbientSound(): void {
   isXboxAmbientPlaying = false;
+  isXboxAmbientStarted = false;
+  xboxSessionToken += 1;
+  clearXboxUnlockListeners();
 
-  if (xboxChordTimer !== null) {
+  if (xboxInitialShimmerTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(xboxInitialShimmerTimer);
+    xboxInitialShimmerTimer = null;
+  }
+  if (xboxChordTimer !== null && typeof window !== 'undefined') {
     window.clearInterval(xboxChordTimer);
     xboxChordTimer = null;
   }
-  if (xboxShimmerTimer !== null) {
+  if (xboxShimmerTimer !== null && typeof window !== 'undefined') {
     window.clearInterval(xboxShimmerTimer);
     xboxShimmerTimer = null;
   }

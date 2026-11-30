@@ -124,6 +124,9 @@ function parseMacSysctlOutput(rawOutput) {
   const logicalThreads = toFiniteNum(map['hw.logicalcpu']) ?? toFiniteNum(map['hw.ncpu']);
   const memBytes = toFiniteNum(map['hw.memsize']);
   const cpuFreqHz = toFiniteNum(map['hw.cpufrequency']) ?? toFiniteNum(map['hw.cpufrequency_max']);
+  const l2Bytes = toFiniteNum(map['hw.l2cachesize']);
+  const l3Bytes = toFiniteNum(map['hw.l3cachesize']);
+  const hvSupport = toFiniteNum(map['kern.hv_support']);
   const osProductVersion = map['kern.osproductversion'] || null;
   const osVersionBuild = map['kern.osversion'] || null;
 
@@ -140,6 +143,9 @@ function parseMacSysctlOutput(rawOutput) {
     logicalThreads,
     memBytes,
     cpuBaseClockGhz: cpuFreqHz && cpuFreqHz > 0 ? Number((cpuFreqHz / 1e9).toFixed(2)) : null,
+    l2CacheKB: l2Bytes && l2Bytes > 0 ? Math.round(l2Bytes / 1024) : null,
+    l3CacheKB: l3Bytes && l3Bytes > 0 ? Math.round(l3Bytes / 1024) : null,
+    hypervisorPresent: hvSupport !== null ? hvSupport > 0 : null,
     osProductVersion,
     osVersionBuild,
     isAppleSilicon,

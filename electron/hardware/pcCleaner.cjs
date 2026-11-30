@@ -266,7 +266,11 @@ function buildCleanerCategories({ getUserDataPath }) {
       ]
     : isMac
     ? []
-    : [path.join(homeDir, '.cache', 'mesa_shader_cache')];
+    : [
+        path.join(homeDir, '.cache', 'mesa_shader_cache'),
+        path.join(homeDir, '.cache', 'nvidia', 'GLCache'),
+        path.join(homeDir, '.cache', 'radv_builtin_shaders'),
+      ];
   categories.push({
     id: 'dx_shader_cache',
     defaultSelected: false,
@@ -307,7 +311,12 @@ function buildCleanerCategories({ getUserDataPath }) {
       ]
     : [
         path.join(homeDir, '.cache', 'google-chrome', 'Default', 'Cache'),
+        path.join(homeDir, '.cache', 'google-chrome', 'Default', 'Code Cache'),
         path.join(homeDir, '.cache', 'chromium', 'Default', 'Cache'),
+        path.join(homeDir, '.cache', 'chromium', 'Default', 'Code Cache'),
+        path.join(homeDir, '.cache', 'microsoft-edge', 'Default', 'Cache'),
+        path.join(homeDir, '.cache', 'BraveSoftware', 'Brave-Browser', 'Default', 'Cache'),
+        path.join(homeDir, '.cache', 'mozilla', 'firefox'),
       ];
   categories.push({
     id: 'browser_cache',

@@ -63,8 +63,8 @@ test('package.json preserves existing Windows NSIS build contract and enables br
 test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom artwork and handles missing artwork gracefully', () => {
   const customSidebarSource = path.join(REPO_ROOT, 'build', 'installer', 'secretarea-installer-sidebar.png');
   const customIcoSource = path.join(REPO_ROOT, 'build', 'installer', 'installer-icon.ico');
-  const hasCustomSidebarSource = fs.existsSync(customSidebarSource);
-  const hasCustomIcoSource = fs.existsSync(customIcoSource);
+  const hasCustomSidebarSource = fs.existsSync(customSidebarSource) && fs.statSync(customSidebarSource).size >= 33;
+  const hasCustomIcoSource = fs.existsSync(customIcoSource) && fs.statSync(customIcoSource).size >= 22;
 
   const report = prepareInstallerAssets({ quiet: true });
   assert.equal(report.usedCustomSidebar, hasCustomSidebarSource);
@@ -182,7 +182,8 @@ test('secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand pale
   assert.match(content, /!define SA_INSTALLER_ICON "\$\{__FILEDIR__\}\\installer-icon\.ico"/, 'Installer script must define SA_INSTALLER_ICON pointing to packaging/windows/installer-icon.ico');
   assert.doesNotMatch(content, /progress\.ico|sa-progress\.ico/, 'Installation Progress must use packaging/windows/installer-icon.ico instead of progress.ico');
   assert.match(content, /Function SecretAreaInstFilesShow[\s\S]*Push "\$PLUGINSDIR\\sa-installer\.ico"[\s\S]*Call SecretAreaSetHeaderIcon[\s\S]*CreateWindowExW[^\n]*3002[\s\S]*StrCpy \$saTmpIconPath "\$PLUGINSDIR\\sa-installer\.ico"/, 'Installation Progress header and card icon 3002 must both use packaging/windows/installer-icon.ico');
-  assert.match(content, /!define MUI_UNWELCOMEFINISHPAGE_BITMAP "\$\{SA_UNINST_SIDEBAR_BMP_SRC\}"[\s\S]*!macro customUnWelcomePage[\s\S]*!define MUI_PAGE_CUSTOMFUNCTION_SHOW un\.SecretAreaUnInstFilesShow[\s\S]*ShowUninstDetails hide[\s\S]*Function un\.SecretAreaRenderSidebarBitmap[\s\S]*Function un\.SecretAreaApplyChromeLayout[\s\S]*Function un\.SecretAreaEnterFinishChrome[\s\S]*Function un\.SecretAreaUnGuiInit[\s\S]*Function un\.SecretAreaStyleUnInstFiles[\s\S]*Function un\.SecretAreaUnWelcomeShow[\s\S]*Function un\.onGUIEnd[\s\S]*!macro customUnInstall/, 'Uninstaller branch must implement full branded Welcome/Progress/Finish sidebar, bitmap, card, dark details, and cleanup hooks');
+  assert.match(content, /!define MUI_UNWELCOMEFINISHPAGE_BITMAP "\$\{SA_UNINST_SIDEBAR_BMP_SRC\}"[\s\S]*!macro customUnWelcomePage[\s\S]*!define MUI_PAGE_CUSTOMFUNCTION_SHOW un\.SecretAreaUnInstFilesShow[\s\S]*ShowUninstDetails hide[\s\S]*Function un\.SecretAreaRenderSidebarBitmap[\s\S]*Function un\.SecretAreaApplyChromeLayout[\s\S]*Function un\.SecretAreaEnterFinishChrome[\s\S]*Function un\.SecretAreaUnGuiInit[\s\S]*Function un\.SecretAreaStyleUnInstFiles[\s\S]*Function un\.SecretAreaUnWelcomeShow[\s\S]*Function un\.onGUIEnd[\s\S]*!macro customUnInstall[\s\S]*Call un\.SecretAreaEnterFinishChrome/, 'Uninstaller branch must implement full branded Welcome/Progress/Finish sidebar, bitmap, card, dark details, finish chrome transition, and cleanup hooks');
+  assert.match(content, /GetDlgItem \$R0 \$HWNDPARENT 1039[\s\S]{0,120}ShowWindow \$R0 \$\{SW_HIDE\}/, 'Chrome layout must hide built-in IDD_INST icon 1039 so no duplicate wolf icon overlaps header text');
 
   // Verify every SA_ LangString exists across EN (1033), FR (1036), ES (3082), AR (1025)
   const keyMatches = [...content.matchAll(/^LangString\s+(SA_[A-Z0-9_]+)\s+(\d+)\s+/gm)];

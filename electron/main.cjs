@@ -1534,11 +1534,12 @@ async function detectWindowsHardwareDetails() {
 
 async function detectMacHardwareDetails() {
   if (process.platform !== 'darwin') return null;
-  const [swVer, swBuild, cpuBrand, cpuCoresRaw, hwProfRaw, dispProfRaw] = await Promise.all([
+  const [swVer, swBuild, cpuBrand, cpuCoresRaw, cpuFreqRaw, hwProfRaw, dispProfRaw] = await Promise.all([
     execFileAsync('sw_vers', ['-productVersion'], 2500),
     execFileAsync('sw_vers', ['-buildVersion'], 2500),
     execFileAsync('sysctl', ['-n', 'machdep.cpu.brand_string'], 2500),
     execFileAsync('sysctl', ['-n', 'hw.logicalcpu'], 2500),
+    execFileAsync('sysctl', ['-n', 'hw.cpufrequency_max'], 2500),
     execFileAsync('system_profiler', ['SPHardwareDataType', '-json'], 4500),
     execFileAsync('system_profiler', ['SPDisplaysDataType', '-json'], 5000),
   ]);
@@ -1578,13 +1579,57 @@ async function detectMacHardwareDetails() {
     // ignore display profiler parse errors
   }
 
+  const freqHz = Number(cpuFreqRaw);
   return {
     osVersion: swVer || '',
     osBuild: swBuild || '',
     cpuName: cleanHardwareLabel(cpuBrand) || hwChip || '',
     cpuCores: Number(cpuCoresRaw) > 0 ? Number(cpuCoresRaw) : null,
+    cpuSpeedGhz: Number.isFinite(freqHz) && freqHz > 0 ? Number((freqHz / 1e9).toFixed(2)) : null,
     gpus,
   };
+}
+
+function detectLinuxStaticDetails() {
+  if (process.platform !== 'linux') return null;
+  let prettyOsName = '';
+  try {
+    if (fs.existsSync('/etc/os-release')) {
+      const raw = fs.readFileSync('/etc/os-release', 'utf8');
+      const m = raw.match(/^PRETTY_NAME\s*=\s*"?([^"\r\n]+)"?/m);
+      if (m && m[1]) {
+        prettyOsName = `${cleanHardwareLabel(m[1])} (${os.arch()})`;
+      }
+    }
+  } catch {
+    // ignore /etc/os-release errors
+  }
+
+  const drmDrivers = [];
+  try {
+    if (fs.existsSync('/sys/class/drm')) {
+      const entries = fs.readdirSync('/sys/class/drm');
+      for (const entry of entries) {
+        if (!/^card\d+$/.test(entry)) continue;
+        const ueventPath = path.join('/sys/class/drm', entry, 'device', 'uevent');
+        if (!fs.existsSync(ueventPath)) continue;
+        const uevent = fs.readFileSync(ueventPath, 'utf8');
+        const drvMatch = uevent.match(/^DRIVER=(.+)$/m);
+        const pciMatch = uevent.match(/^PCI_ID=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})/m);
+        const drv = drvMatch?.[1]?.trim().toLowerCase() || '';
+        const ven = pciMatch?.[1]?.toLowerCase() || '';
+        let label = '';
+        if (ven === '10de' || drv.includes('nvidia') || drv.includes('nouveau')) label = 'NVIDIA Graphics Adapter';
+        else if (ven === '1002' || drv.includes('amdgpu') || drv.includes('radeon')) label = 'AMD Radeon Graphics';
+        else if (ven === '8086' || drv.includes('i915') || drv.includes('xe')) label = 'Intel Graphics';
+        if (label && !drmDrivers.includes(label)) drmDrivers.push(label);
+      }
+    }
+  } catch {
+    // ignore sysfs drm read errors
+  }
+
+  return { prettyOsName, drmDrivers };
 }
 
 async function detectStaticHardwareProfile() {
@@ -1647,6 +1692,9 @@ async function detectStaticHardwareProfile() {
       if (macInfo.cpuCores) {
         cpuCores = macInfo.cpuCores;
       }
+      if (!cpuSpeedGhz && macInfo.cpuSpeedGhz) {
+        cpuSpeedGhz = macInfo.cpuSpeedGhz;
+      }
       if (Array.isArray(macInfo.gpus) && macInfo.gpus.length > 0) {
         const sortedMacGpus = [...macInfo.gpus].sort(
           (a, b) => scoreGpuAdapterPriority(b.name) - scoreGpuAdapterPriority(a.name)
@@ -1655,6 +1703,14 @@ async function detectStaticHardwareProfile() {
         gpuName = sortedMacGpus[0].name;
         gpuVramGB = sortedMacGpus[0].vramGB;
       }
+    }
+  } else if (process.platform === 'linux') {
+    const linuxInfo = detectLinuxStaticDetails();
+    if (linuxInfo?.prettyOsName) {
+      osName = linuxInfo.prettyOsName;
+    }
+    if (!gpuName && linuxInfo?.drmDrivers?.length) {
+      allGpus = [...linuxInfo.drmDrivers];
     }
   }
 
@@ -1672,6 +1728,10 @@ async function detectStaticHardwareProfile() {
     } catch {
       // ignore fallback error
     }
+  }
+
+  if (!gpuName && allGpus.length > 0) {
+    gpuName = allGpus.sort((a, b) => scoreGpuAdapterPriority(b) - scoreGpuAdapterPriority(a))[0];
   }
 
   return {

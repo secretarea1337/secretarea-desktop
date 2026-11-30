@@ -1665,17 +1665,11 @@ export function SettingsView({
                     </div>
                   </div>
                   <div className="text-[11.5px] font-medium text-slate-500 dark:text-[#8b9bb4]">
-                    {hasConsoleTheme && settings.ambientMusicEnabled && settings.soundVolume > 0
+                    {settings.ambientMusicEnabled && settings.soundVolume > 0
                       ? th.audioStatusConsoleActive
                       : th.audioStatusStandby}
                   </div>
                 </div>
-
-                {!hasConsoleTheme && (
-                  <div className="px-3 py-2 rounded-lg bg-sky-50 dark:bg-[#121a26] border border-sky-200 dark:border-[#1a9fff]/25 text-[11.5px] text-sky-800 dark:text-[#9fb0c7]">
-                    {t.consoleThemeAudioHint}
-                  </div>
-                )}
 
                 <SettingsRow
                   icon={<MusicNotes className="w-4 h-4" />}

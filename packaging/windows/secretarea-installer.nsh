@@ -134,7 +134,7 @@ LangString SA_UNINST_W_CARD_TITLE 1033 "Welcome to SecretArea Uninstall"
 LangString SA_UNINST_W_SUB 1033 "Ready to remove SecretArea Desktop"
 LangString SA_UNINST_W_DESC 1033 "This wizard will remove SecretArea Desktop files, shortcuts, and system integrations from your computer."
 LangString SA_UNINST_W_PATH_LABEL 1033 "Installed location:"
-LangString SA_UNINST_W_HINT 1033 "Ensure SecretArea Desktop is closed, then select Uninstall or Next to continue."
+LangString SA_UNINST_W_HINT 1033 "Ensure SecretArea Desktop is closed, then select Next to continue."
 LangString SA_UNINST_H_TITLE 1033 "Uninstalling SecretArea Desktop"
 LangString SA_UNINST_H_SUB 1033 "Removing application files and system integrations..."
 LangString SA_UNINST_CARD_TITLE 1033 "Uninstall Progress"
@@ -358,6 +358,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
   Var /GLOBAL saUnPhaseLabel
   Var /GLOBAL saUnGlowBar
   Var /GLOBAL saUnInstStyled
+  Var /GLOBAL saUnFinishChromeEntered
 
   !macro customUnWelcomePage
     UninstPage custom un.SecretAreaUnWelcomeShow un.SecretAreaUnWelcomeLeave
@@ -597,12 +598,12 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
   Function SecretAreaSetHeaderIcon
     Exch $0
     Push $R0
-    StrCpy $R0 $saHeaderIconCtrl
-    ${If} $R0 == 0
+    GetDlgItem $R0 $HWNDPARENT 1046
+    ${If} $R0 = 0
       StrCpy $R0 $mui.Header.Image
     ${EndIf}
-    ${If} $R0 == 0
-      GetDlgItem $R0 $HWNDPARENT 1046
+    ${If} $R0 = 0
+      StrCpy $R0 $saHeaderIconCtrl
     ${EndIf}
     ${If} $R0 != 0
     ${AndIf} ${FileExists} "$0"
@@ -1154,7 +1155,11 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${If} $R0 = 0
       StrCpy $R0 $mui.Header.Image
     ${EndIf}
-    ${If} $R0 = 0
+    ${If} $R0 <> 0
+      ${If} $saHeaderIconCtrl <> 0
+        ShowWindow $saHeaderIconCtrl ${SW_HIDE}
+      ${EndIf}
+    ${Else}
       ${If} $saHeaderIconCtrl = 0
         System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_ICON}|${SA_SS_CENTERIMAGE}, i R1, i R2, i R3, i R4, p $HWNDPARENT, i 2006, p 0, p 0) p.s'
         Pop $saHeaderIconCtrl
@@ -1162,6 +1167,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       StrCpy $R0 $saHeaderIconCtrl
     ${EndIf}
     ${If} $R0 <> 0
+      ShowWindow $R0 ${SW_SHOW}
       System::Call 'USER32::GetWindowLongW(p R0, i -16) i.r0'
       IntOp $0 $0 & 0xFFFFFFE0
       IntOp $0 $0 | ${SA_SS_ICON}
@@ -1170,6 +1176,15 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowLongW(p R0, i -16, i r0)'
       SetCtlColors $R0 "" "171B2B"
       System::Call 'USER32::SetWindowPos(p R0, p 0, i R1, i R2, i R3, i R4, i 0x0050)'
+    ${EndIf}
+
+    ; Hide built-in IDD_INST icon 1039 (top-right of 332u dialog) so it never overlaps custom 456u header text
+    GetDlgItem $R0 $HWNDPARENT 1039
+    ${If} $R0 <> 0
+    ${AndIf} $R0 <> $saHeaderIconCtrl
+    ${AndIf} $R0 <> $mui.Header.Image
+      ShowWindow $R0 ${SW_HIDE}
+      System::Call 'USER32::SetWindowPos(p R0, p 0, i 0, i 0, i 0, i 0, i 0x0014)'
     ${EndIf}
 
     !insertmacro SA_MapRightRect $HWNDPARENT 214 6 234 13
@@ -1677,7 +1692,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
 
     !insertmacro SA_MapRect $mui.InstFilesPage 0 94 176 14
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_INSTALL_TARGET_PREFIX) $INSTDIR", i ${WS_CHILD}|${WS_VISIBLE}|0x00008000, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, i 3006, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_INSTALL_TARGET_PREFIX) $INSTDIR", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_NOPREFIX}|0x00008000, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, i 3006, p 0, p 0) p.s'
     Pop $0
     ${If} $0 <> 0
       SendMessage $0 ${WM_SETFONT} $saSmallFont 0
@@ -1921,9 +1936,12 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     Exch $0
     Push $1
     Push $R0
-    StrCpy $R0 $saUnHeaderIconCtrl
+    GetDlgItem $R0 $HWNDPARENT 1046
     ${If} $R0 = 0
-      GetDlgItem $R0 $HWNDPARENT 1046
+      StrCpy $R0 $mui.Header.Image
+    ${EndIf}
+    ${If} $R0 = 0
+      StrCpy $R0 $saUnHeaderIconCtrl
     ${EndIf}
     ${If} $R0 <> 0
     ${AndIf} ${FileExists} "$0"
@@ -2327,6 +2345,13 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     !insertmacro SA_MapRightRect $HWNDPARENT 188 9 20 20
     GetDlgItem $R0 $HWNDPARENT 1046
     ${If} $R0 = 0
+      StrCpy $R0 $mui.Header.Image
+    ${EndIf}
+    ${If} $R0 <> 0
+      ${If} $saUnHeaderIconCtrl <> 0
+        ShowWindow $saUnHeaderIconCtrl ${SW_HIDE}
+      ${EndIf}
+    ${Else}
       ${If} $saUnHeaderIconCtrl = 0
         System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_ICON}|${SA_SS_CENTERIMAGE}, i R1, i R2, i R3, i R4, p $HWNDPARENT, i 2006, p 0, p 0) p.s'
         Pop $saUnHeaderIconCtrl
@@ -2343,6 +2368,15 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowLongW(p R0, i -16, i r0)'
       SetCtlColors $R0 "" "171B2B"
       System::Call 'USER32::SetWindowPos(p R0, p 0, i R1, i R2, i R3, i R4, i 0x0050)'
+    ${EndIf}
+
+    ; Hide built-in IDD_INST icon 1039 (top-right of 332u dialog) so it never paints a duplicate wolf over header text
+    GetDlgItem $R0 $HWNDPARENT 1039
+    ${If} $R0 <> 0
+    ${AndIf} $R0 <> $saUnHeaderIconCtrl
+    ${AndIf} $R0 <> $mui.Header.Image
+      ShowWindow $R0 ${SW_HIDE}
+      System::Call 'USER32::SetWindowPos(p R0, p 0, i 0, i 0, i 0, i 0, i 0x0014)'
     ${EndIf}
 
     !insertmacro SA_MapRightRect $HWNDPARENT 214 6 234 13
@@ -2458,6 +2492,11 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
 
   ; Prepares compact 332u x 214u frame for MUI2 Finish page (1044 dialog + 164x314 sidebar)
   Function un.SecretAreaEnterFinishChrome
+    ${If} $saUnFinishChromeEntered <> 0
+      Return
+    ${EndIf}
+    StrCpy $saUnFinishChromeEntered 1
+
     Push $0
     Push $1
     Push $2
@@ -2514,6 +2553,14 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
     ${If} $mui.Header.Image <> 0
       ShowWindow $mui.Header.Image ${SW_HIDE}
+    ${EndIf}
+    GetDlgItem $R0 $HWNDPARENT 1039
+    ${If} $R0 <> 0
+      ShowWindow $R0 ${SW_HIDE}
+    ${EndIf}
+    GetDlgItem $R0 $HWNDPARENT 1018
+    ${If} $R0 <> 0
+      ShowWindow $R0 ${SW_HIDE}
     ${EndIf}
 
     Call un.SecretAreaHideBuiltInLines
@@ -2677,6 +2724,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     StrCpy $saUnPhaseLabel 0
     StrCpy $saUnGlowBar 0
     StrCpy $saUnInstStyled 0
+    StrCpy $saUnFinishChromeEntered 0
 
     Call un.SecretAreaEnsureAssets
 
@@ -2949,7 +2997,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
 
     !insertmacro SA_MapRect $R0 0 94 176 14
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_UNINST_TARGET_PREFIX) $INSTDIR", i ${WS_CHILD}|${WS_VISIBLE}|0x00008000, i R1, i R2, i R3, i R4, p R0, i 3006, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_UNINST_TARGET_PREFIX) $INSTDIR", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_NOPREFIX}|0x00008000, i R1, i R2, i R3, i R4, p R0, i 3006, p 0, p 0) p.s'
     Pop $0
     ${If} $0 <> 0
       SendMessage $0 ${WM_SETFONT} $saUnSmallFont 0
@@ -3159,6 +3207,9 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
     ${If} $saUnPhaseLabel <> 0
       SendMessage $saUnPhaseLabel ${WM_SETTEXT} 0 "STR:$(SA_UNINST_PHASE_COMPLETE)"
+    ${EndIf}
+    ${IfNot} ${Abort}
+      Call un.SecretAreaEnterFinishChrome
     ${EndIf}
   ${EndIf}
 !macroend

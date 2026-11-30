@@ -189,6 +189,12 @@ import {
   playCursorHoverSound,
   setUiCursorVolume,
 } from './utils/uiCursorSounds';
+import {
+  setDefaultAmbientOsTone,
+  setDefaultAmbientVolume,
+  startDefaultAmbientSound,
+  stopDefaultAmbientSound,
+} from './utils/ambientSoundscape';
 import { CustomCursorOverlay } from './components/CustomCursorOverlay';
 import {
   detectAutoSystemSpecs,
@@ -790,28 +796,41 @@ export default function App() {
     const normalized = launcherSettings.soundVolume / 100;
     setPsVolume(normalized);
     setXboxVolume(normalized);
+    setDefaultAmbientVolume(normalized);
     setUiCursorVolume(normalized);
   }, [launcherSettings.soundVolume]);
 
-  // Ambient console background music/soundscape based on active Settings theme & ambient music toggle
+  useEffect(() => {
+    setDefaultAmbientOsTone(activeOsTheme);
+  }, [activeOsTheme]);
+
+  // Ambient launcher background music/soundscape across Default OS (Windows/Linux/macOS), PS5, and Xbox themes
   useEffect(() => {
     const canPlayAmbient =
       soundEnabled && launcherSettings.ambientMusicEnabled && hasSoundVolume;
     if (activeTheme === 'ps5' && canPlayAmbient) {
       stopXboxAmbientSound();
+      stopDefaultAmbientSound();
       startPsAmbientSound();
     } else if (activeTheme === 'xbox' && canPlayAmbient) {
       stopPsAmbientSound();
+      stopDefaultAmbientSound();
       startXboxAmbientSound();
+    } else if (canPlayAmbient) {
+      stopPsAmbientSound();
+      stopXboxAmbientSound();
+      startDefaultAmbientSound(activeOsTheme);
     } else {
       stopPsAmbientSound();
       stopXboxAmbientSound();
+      stopDefaultAmbientSound();
     }
     return () => {
       stopPsAmbientSound();
       stopXboxAmbientSound();
+      stopDefaultAmbientSound();
     };
-  }, [activeTheme, soundEnabled, launcherSettings.ambientMusicEnabled, hasSoundVolume]);
+  }, [activeTheme, activeOsTheme, soundEnabled, launcherSettings.ambientMusicEnabled, hasSoundVolume]);
 
   // Global interactive & custom cursor click + hover sound effects across all themes
   useEffect(() => {
@@ -1202,6 +1221,7 @@ export default function App() {
         launcherSettings.soundVolume > 0
       ) {
         stopXboxAmbientSound();
+        stopDefaultAmbientSound();
         playPsBootChime();
       }
     },
@@ -1223,6 +1243,7 @@ export default function App() {
         launcherSettings.soundVolume > 0
       ) {
         stopPsAmbientSound();
+        stopDefaultAmbientSound();
         playXboxBootChime();
       }
     },
@@ -1275,6 +1296,7 @@ export default function App() {
     const normalized = clamped / 100;
     setPsVolume(normalized);
     setXboxVolume(normalized);
+    setDefaultAmbientVolume(normalized);
     setUiCursorVolume(normalized);
     if (clamped > 0) {
       setSoundEnabled(true);

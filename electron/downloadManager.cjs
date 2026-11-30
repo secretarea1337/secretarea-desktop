@@ -574,30 +574,69 @@ function createDownloadManager({
     if (ws.closed || ws.destroyed) return Promise.resolve();
     return new Promise((resolve) => {
       let finished = false;
+      let fallbackTimer = null;
+      let postEndTimer = null;
       const done = () => {
         if (finished) return;
         finished = true;
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+        if (postEndTimer) {
+          clearTimeout(postEndTimer);
+          postEndTimer = null;
+        }
         ws.removeListener('close', done);
         ws.removeListener('finish', done);
         ws.removeListener('error', onErr);
         resolve();
       };
       const onErr = () => done();
+      fallbackTimer = setTimeout(() => {
+        try {
+          if (typeof ws.destroy === 'function') ws.destroy();
+        } catch {
+          // ignore destroy error
+        }
+        done();
+      }, 900);
+      if (typeof fallbackTimer.unref === 'function') fallbackTimer.unref();
+
       ws.once('close', done);
       ws.once('error', onErr);
       try {
         ws.end(() => {
-          // Wait briefly for 'close' so OS releases handle before unlink
+          // Wait briefly for 'close' so OS releases handle before unlink/rename
           if (ws.closed || ws.destroyed) {
             done();
           } else {
-            setTimeout(done, 40);
+            postEndTimer = setTimeout(done, 40);
+            if (typeof postEndTimer.unref === 'function') postEndTimer.unref();
           }
         });
       } catch {
         done();
       }
     });
+  }
+
+  async function promoteFileSafeAsync(srcPath, destPath) {
+    const transientCodes = new Set(['EBUSY', 'EPERM', 'EACCES']);
+    let lastErr = null;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        fsImpl.renameSync(srcPath, destPath);
+        return;
+      } catch (err) {
+        lastErr = err;
+        if (!err || !transientCodes.has(err.code) || attempt === 5) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
+      }
+    }
+    if (lastErr) throw lastErr;
   }
 
   function detectSourceFromUrl(url, channelGroup = '') {
@@ -2051,7 +2090,7 @@ function createDownloadManager({
         );
       }
 
-      fsImpl.renameSync(writeTargetPath, finalSavePath);
+      await promoteFileSafeAsync(writeTargetPath, finalSavePath);
       if (usingFallbackTempFile && finalPartPath && fsImpl.existsSync(finalPartPath)) {
         removeTempFileSafe(finalPartPath);
       }
