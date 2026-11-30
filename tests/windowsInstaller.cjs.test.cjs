@@ -41,7 +41,8 @@ function findCachedNsisToolchain() {
 
 test('package.json preserves existing Windows NSIS build contract and enables branded config', () => {
   const pkg = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8'));
-  assert.equal(pkg.version, '1.0.14');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+  assert.notEqual(pkg.version, '0.0.0');
   assert.equal(pkg.build.appId, 'site.secretarea.desktop');
   assert.equal(pkg.build.productName, 'SecretArea');
   assert.equal(pkg.build.win.artifactName, 'SecretArea.exe');
@@ -60,20 +61,32 @@ test('package.json preserves existing Windows NSIS build contract and enables br
 });
 
 test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom artwork and handles missing artwork gracefully', () => {
+  const customSidebarSource = path.join(REPO_ROOT, 'build', 'installer', 'secretarea-installer-sidebar.png');
+  const customIcoSource = path.join(REPO_ROOT, 'build', 'installer', 'installer-icon.ico');
+  const hasCustomSidebarSource = fs.existsSync(customSidebarSource);
+  const hasCustomIcoSource = fs.existsSync(customIcoSource);
+
   const report = prepareInstallerAssets({ quiet: true });
-  assert.equal(report.usedCustomSidebar, true);
-  assert.equal(report.usedCustomInstallerIcon, true);
+  assert.equal(report.usedCustomSidebar, hasCustomSidebarSource);
+  assert.equal(report.usedCustomInstallerIcon, hasCustomIcoSource);
   assert.ok(fs.existsSync(report.sidebarBmpPath));
+  assert.ok(fs.existsSync(report.sidebarUninstBmpPath));
   assert.ok(fs.existsSync(report.installerIconPath));
   assert.equal(report.icons.length, 10);
   assert.equal(report.sounds.length, 2);
 
-  // Verify generated BMP dimensions (356x534, 24bpp, preserving 2:3 ratio)
+  // Verify generated installer BMP dimensions (356x534, 24bpp) & uninstaller BMP dimensions (164x314, 24bpp)
   const bmp = fs.readFileSync(report.sidebarBmpPath);
   assert.equal(bmp.toString('ascii', 0, 2), 'BM');
   assert.equal(bmp.readInt32LE(18), 356);
   assert.equal(bmp.readInt32LE(22), 534);
   assert.equal(bmp.readUInt16LE(28), 24);
+
+  const uninstBmp = fs.readFileSync(report.sidebarUninstBmpPath);
+  assert.equal(uninstBmp.toString('ascii', 0, 2), 'BM');
+  assert.equal(uninstBmp.readInt32LE(18), 164);
+  assert.equal(uninstBmp.readInt32LE(22), 314);
+  assert.equal(uninstBmp.readUInt16LE(28), 24);
 
   // Verify every ICO has 5 valid multi-resolution entries
   for (const icoPath of report.icons) {
@@ -82,6 +95,16 @@ test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom ar
     assert.equal(buf.readUInt16LE(2), 1);
     assert.equal(buf.readUInt16LE(4), 5);
   }
+
+  // Exercise custom PNG scaling path explicitly (covers environments where gitignored build/installer is absent)
+  const fallbackPngPath = path.join(REPO_ROOT, 'packaging', 'windows', 'fallback', 'sidebar-fallback.png');
+  const customReport = prepareInstallerAssets({
+    sourceSidebarPath: fallbackPngPath,
+    sourceIcoPath: path.join(REPO_ROOT, 'packaging', 'windows', 'installer-icon.ico'),
+    quiet: true,
+  });
+  assert.equal(customReport.usedCustomSidebar, true);
+  assert.equal(customReport.usedCustomInstallerIcon, true);
 
   // Verify fallback path succeeds cleanly without throwing when custom PNG is missing or empty
   const tmpMissing = path.join(os.tmpdir(), `missing-sidebar-${Date.now()}.png`);
@@ -97,7 +120,7 @@ test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom ar
     fs.rmSync(tmpEmpty, { force: true });
   }
 
-  const fbPng = decodePng(fs.readFileSync(path.join(REPO_ROOT, 'packaging', 'windows', 'fallback', 'sidebar-fallback.png')));
+  const fbPng = decodePng(fs.readFileSync(fallbackPngPath));
   assert.equal(fbPng.width, 356);
   assert.equal(fbPng.height, 534);
 
@@ -157,8 +180,9 @@ test('secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand pale
   assert.match(content, /SA_RenderFeatureCard \$saDlg 0\s+62\s+126 26[\s\S]*SA_RenderFeatureCard \$saDlg 134 62\s+126 26/, 'Welcome two-column cards must keep a clean 8u center gutter (0..126 and 134..260)');
   assert.match(content, /SA_RenderFeatureCard \$saDlg 0\s+64\s+126 27[\s\S]*SA_RenderFeatureCard \$saDlg 134 64\s+126 27/, 'Finish two-column cards must match Welcome column spacing (0..126 and 134..260)');
   assert.match(content, /!define SA_INSTALLER_ICON "\$\{__FILEDIR__\}\\installer-icon\.ico"/, 'Installer script must define SA_INSTALLER_ICON pointing to packaging/windows/installer-icon.ico');
-  assert.match(content, /Function SecretAreaInstFilesShow[\s\S]*CreateWindowExW[^\n]*3002[\s\S]*StrCpy \$saTmpIconPath "\$PLUGINSDIR\\sa-installer\.ico"/, 'Installation Progress card icon 3002 must use packaging/windows/installer-icon.ico');
-  assert.match(content, /!define MUI_PAGE_CUSTOMFUNCTION_SHOW un\.SecretAreaUnInstFilesShow[\s\S]*ShowUninstDetails hide[\s\S]*Function un\.SecretAreaRenderSidebarBitmap[\s\S]*Function un\.SecretAreaApplyChromeLayout[\s\S]*Function un\.SecretAreaUnGuiInit[\s\S]*Function un\.SecretAreaStyleUnInstFiles[\s\S]*Function un\.onGUIEnd[\s\S]*!macro customUnInstall/, 'Uninstaller branch must implement full branded sidebar, card, dark details, and cleanup hooks');
+  assert.doesNotMatch(content, /progress\.ico|sa-progress\.ico/, 'Installation Progress must use packaging/windows/installer-icon.ico instead of progress.ico');
+  assert.match(content, /Function SecretAreaInstFilesShow[\s\S]*Push "\$PLUGINSDIR\\sa-installer\.ico"[\s\S]*Call SecretAreaSetHeaderIcon[\s\S]*CreateWindowExW[^\n]*3002[\s\S]*StrCpy \$saTmpIconPath "\$PLUGINSDIR\\sa-installer\.ico"/, 'Installation Progress header and card icon 3002 must both use packaging/windows/installer-icon.ico');
+  assert.match(content, /!define MUI_UNWELCOMEFINISHPAGE_BITMAP "\$\{SA_UNINST_SIDEBAR_BMP_SRC\}"[\s\S]*!macro customUnWelcomePage[\s\S]*!define MUI_PAGE_CUSTOMFUNCTION_SHOW un\.SecretAreaUnInstFilesShow[\s\S]*ShowUninstDetails hide[\s\S]*Function un\.SecretAreaRenderSidebarBitmap[\s\S]*Function un\.SecretAreaApplyChromeLayout[\s\S]*Function un\.SecretAreaEnterFinishChrome[\s\S]*Function un\.SecretAreaUnGuiInit[\s\S]*Function un\.SecretAreaStyleUnInstFiles[\s\S]*Function un\.SecretAreaUnWelcomeShow[\s\S]*Function un\.onGUIEnd[\s\S]*!macro customUnInstall/, 'Uninstaller branch must implement full branded Welcome/Progress/Finish sidebar, bitmap, card, dark details, and cleanup hooks');
 
   // Verify every SA_ LangString exists across EN (1033), FR (1036), ES (3082), AR (1025)
   const keyMatches = [...content.matchAll(/^LangString\s+(SA_[A-Z0-9_]+)\s+(\d+)\s+/gm)];

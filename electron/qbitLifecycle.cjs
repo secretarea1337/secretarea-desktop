@@ -38,10 +38,11 @@ function validateQbitExecutablePath(exePath, platform = process.platform) {
   if (/[\x00-\x1f\x7f]/.test(exePath)) return '';
   const cleaned = exePath.trim();
   const isWin = platform === 'win32';
-  const resolved = isWin ? path.win32.normalize(cleaned) : path.resolve(cleaned);
-  const isAbs = isWin ? path.win32.isAbsolute(resolved) : path.isAbsolute(resolved);
+  const pathImpl = isWin ? path.win32 : path.posix;
+  const resolved = pathImpl.normalize(cleaned);
+  const isAbs = pathImpl.isAbsolute(resolved);
   if (!isAbs) return '';
-  const base = (isWin ? path.win32.basename(resolved) : path.basename(resolved)).toLowerCase();
+  const base = pathImpl.basename(resolved).toLowerCase();
   if (isWin && base !== 'qbittorrent.exe') return '';
   if (!isWin && !ALLOWED_EXECUTABLE_BASENAMES.has(base)) return '';
   return resolved;
@@ -160,23 +161,26 @@ function resolveQbitIniCandidates(deps = {}) {
     ];
   }
 
+  const posixOrHost = String(homeDir || '').startsWith('/') ? path.posix : path;
+
   if (platform === 'darwin') {
     return [
-      path.join(homeDir, 'Library', 'Preferences', 'qBittorrent', 'qBittorrent.ini'),
-      path.join(homeDir, 'Library', 'Preferences', 'qBittorrent', 'qBittorrent.conf'),
-      path.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.conf'),
+      posixOrHost.join(homeDir, 'Library', 'Preferences', 'qBittorrent', 'qBittorrent.ini'),
+      posixOrHost.join(homeDir, 'Library', 'Preferences', 'qBittorrent', 'qBittorrent.conf'),
+      posixOrHost.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.conf'),
     ];
   }
 
   const xdgConfig = env.XDG_CONFIG_HOME && String(env.XDG_CONFIG_HOME).trim()
     ? String(env.XDG_CONFIG_HOME).trim()
-    : path.join(homeDir, '.config');
+    : posixOrHost.join(homeDir, '.config');
+  const xdgPathImpl = xdgConfig.startsWith('/') ? path.posix : path;
 
   const candidates = [
-    path.join(xdgConfig, 'qBittorrent', 'qBittorrent.conf'),
-    path.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.conf'),
-    path.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.ini'),
-    path.join(homeDir, '.var', 'app', 'org.qbittorrent.qBittorrent', 'config', 'qBittorrent', 'qBittorrent.conf'),
+    xdgPathImpl.join(xdgConfig, 'qBittorrent', 'qBittorrent.conf'),
+    posixOrHost.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.conf'),
+    posixOrHost.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.ini'),
+    posixOrHost.join(homeDir, '.var', 'app', 'org.qbittorrent.qBittorrent', 'config', 'qBittorrent', 'qBittorrent.conf'),
   ];
   return Array.from(new Set(candidates));
 }
@@ -416,12 +420,20 @@ async function detectInstalledQbitPaths(deps = {}) {
     if (!executablePath) {
       const localAppData = env.LOCALAPPDATA || '';
       const programFiles = env.ProgramFiles || 'C:\\Program Files';
+      const programW6432 = env.ProgramW6432 || '';
       const programFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-      const fallbackPaths = [
-        path.win32.join(programFiles, 'qBittorrent', 'qbittorrent.exe'),
-        path.win32.join(programFilesX86, 'qBittorrent', 'qbittorrent.exe'),
-        localAppData ? path.win32.join(localAppData, 'Programs', 'qBittorrent', 'qbittorrent.exe') : '',
-      ].filter(Boolean);
+      const fallbackPaths = Array.from(
+        new Set(
+          [
+            path.win32.join(programFiles, 'qBittorrent', 'qbittorrent.exe'),
+            programW6432 ? path.win32.join(programW6432, 'qBittorrent', 'qbittorrent.exe') : '',
+            'C:\\Program Files\\qBittorrent\\qbittorrent.exe',
+            path.win32.join(programFilesX86, 'qBittorrent', 'qbittorrent.exe'),
+            'C:\\Program Files (x86)\\qBittorrent\\qbittorrent.exe',
+            localAppData ? path.win32.join(localAppData, 'Programs', 'qBittorrent', 'qbittorrent.exe') : '',
+          ].filter(Boolean)
+        )
+      );
       for (const cand of fallbackPaths) {
         if (fsModule.existsSync(cand)) {
           executablePath = cand;
@@ -465,10 +477,12 @@ async function detectInstalledQbitPaths(deps = {}) {
     };
   }
 
+  const posixOrHost = String(homeDir || '').startsWith('/') ? path.posix : path;
+
   if (platform === 'darwin') {
     const bundleCandidates = [
       '/Applications/qBittorrent.app',
-      path.join(homeDir, 'Applications', 'qBittorrent.app'),
+      posixOrHost.join(homeDir, 'Applications', 'qBittorrent.app'),
       '/Applications/qbittorrent.app',
     ];
     const cliCandidates = [
@@ -507,7 +521,7 @@ async function detectInstalledQbitPaths(deps = {}) {
     let installedVersion = null;
     if (executablePath) {
       if (executablePath.toLowerCase().endsWith('.app')) {
-        const plistPath = path.join(executablePath, 'Contents', 'Info.plist');
+        const plistPath = path.posix.join(executablePath, 'Contents', 'Info.plist');
         if (fsModule.existsSync(plistPath)) {
           const plistOut = await execPromise(
             'plutil',
@@ -539,7 +553,7 @@ async function detectInstalledQbitPaths(deps = {}) {
     '/usr/bin/qbittorrent',
     '/usr/local/bin/qbittorrent',
     '/var/lib/flatpak/exports/bin/org.qbittorrent.qBittorrent',
-    path.join(homeDir, '.local', 'share', 'flatpak', 'exports', 'bin', 'org.qbittorrent.qBittorrent'),
+    posixOrHost.join(homeDir, '.local', 'share', 'flatpak', 'exports', 'bin', 'org.qbittorrent.qBittorrent'),
   ];
   const noxCandidates = [
     '/usr/bin/qbittorrent-nox',
@@ -650,15 +664,17 @@ async function launchQbitProcess(options = {}, deps = {}) {
       );
       if (psRes.ok) {
         const pidNum = parseInt(psRes.stdout, 10);
-        return {
-          ok: true,
-          launched: true,
-          alreadyRunning: false,
-          minimized: true,
-          executablePath: safeExe,
-          processName: 'qbittorrent.exe',
-          pid: Number.isFinite(pidNum) ? pidNum : null,
-        };
+        if (Number.isFinite(pidNum) && pidNum > 0) {
+          return {
+            ok: true,
+            launched: true,
+            alreadyRunning: false,
+            minimized: true,
+            executablePath: safeExe,
+            processName: 'qbittorrent.exe',
+            pid: pidNum,
+          };
+        }
       }
     }
 
@@ -756,7 +772,7 @@ async function launchQbitProcess(options = {}, deps = {}) {
       alreadyRunning: false,
       minimized,
       executablePath: safeExe,
-      processName: path.basename(safeExe),
+      processName: path.posix.basename(safeExe),
       pid: child?.pid ?? null,
     };
   } catch (err) {

@@ -641,6 +641,7 @@ test('MEGA pause followed by complete resume produces exact uncorrupted file', a
   const env = makeTempEnv();
   const { win } = makeFakeMainWindow();
   const fullMegaData = Buffer.from('MEGA_COMPLETE_DATA_AAAABBBBCCCCDDDDEEEE');
+  let attempt = 0;
 
   const dm = createDownloadManager({
     getMainWindow: () => win,
@@ -648,7 +649,6 @@ test('MEGA pause followed by complete resume produces exact uncorrupted file', a
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
     megaFileFactory: () => {
-      let attempt = 0;
       return {
         name: 'mega-full.bin',
         size: fullMegaData.length,

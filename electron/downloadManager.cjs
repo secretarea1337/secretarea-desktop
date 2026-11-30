@@ -415,6 +415,7 @@ function createDownloadManager({
     pollIntervalMs: 1500,
   };
   let qbitLifecyclePrefs = { ...DEFAULT_QBIT_LIFECYCLE_PREFS };
+  let hasLoadedPersistedTorrentConfig = false;
   let torrentConnected = false;
   let torrentVersion = null;
   let torrentWebApiVersion = null;
@@ -743,6 +744,7 @@ function createDownloadManager({
   }
 
   function readPersistedTorrentConfig() {
+    hasLoadedPersistedTorrentConfig = true;
     try {
       const filePath = getTorrentSecretPath();
       if (!fsImpl.existsSync(filePath)) return;
@@ -783,6 +785,7 @@ function createDownloadManager({
   }
 
   function writePersistedTorrentConfig(nextCfg, nextLifecycle = qbitLifecyclePrefs) {
+    hasLoadedPersistedTorrentConfig = true;
     try {
       const filePath = getTorrentSecretPath();
       ensureDirExists(path.dirname(filePath));
@@ -1910,16 +1913,36 @@ function createDownloadManager({
       writeStream.on('error', onWriteStreamError);
 
       reader = response.body.getReader();
+      let onReaderAbort = null;
+      const readerAbortPromise = new Promise((resolve) => {
+        if (controller.signal.aborted) {
+          resolve({ done: true, value: undefined });
+          return;
+        }
+        onReaderAbort = () => {
+          try {
+            if (typeof reader.cancel === 'function') {
+              void reader.cancel(controller.signal.reason).catch(() => {});
+            }
+          } catch {
+            // ignore reader cancel error
+          }
+          resolve({ done: true, value: undefined });
+        };
+        controller.signal.addEventListener('abort', onReaderAbort, { once: true });
+      });
+
       let downloaded = startOffset;
       let bytesTransferredThisSession = 0;
       let windowBytes = 0;
       let windowStart = Date.now();
       let smoothedSpeed = 0;
+      let hasPatchedFirstChunk = false;
 
       try {
         while (true) {
-          if (writeStreamError) throw writeStreamError;
-          const { done, value } = await reader.read();
+          if (writeStreamError || controller.signal.aborted) break;
+          const { done, value } = await Promise.race([reader.read(), readerAbortPromise]);
           if (done) break;
           if (controller.signal.aborted || writeStreamError) break;
           if (!value || value.byteLength === 0) continue;
@@ -1958,8 +1981,10 @@ function createDownloadManager({
           const now = Date.now();
           const elapsedMs = now - windowStart;
           const patchIntervalMs = Math.max(150, Math.min(2000, Number(perfConfig.throttleMs) || 350));
-          if (elapsedMs >= patchIntervalMs) {
-            const instantSpeed = (windowBytes * 1000) / elapsedMs;
+          if (!hasPatchedFirstChunk || elapsedMs >= patchIntervalMs) {
+            hasPatchedFirstChunk = true;
+            const effectiveElapsedMs = Math.max(1, elapsedMs);
+            const instantSpeed = (windowBytes * 1000) / effectiveElapsedMs;
             smoothedSpeed =
               smoothedSpeed > 0 ? smoothedSpeed * 0.6 + instantSpeed * 0.4 : instantSpeed;
             windowBytes = 0;
@@ -1981,6 +2006,9 @@ function createDownloadManager({
           }
         }
       } finally {
+        if (onReaderAbort) {
+          controller.signal.removeEventListener('abort', onReaderAbort);
+        }
         await closeWriteStreamSafe(writeStream);
         writeStream.removeListener('error', onWriteStreamError);
       }
@@ -2227,6 +2255,7 @@ function createDownloadManager({
       let windowBytes = 0;
       let windowStart = Date.now();
       let smoothedSpeed = 0;
+      let hasPatchedFirstChunk = false;
 
       await new Promise((resolve, reject) => {
         let settled = false;
@@ -2284,8 +2313,10 @@ function createDownloadManager({
           const now = Date.now();
           const elapsedMs = now - windowStart;
           const patchIntervalMs = Math.max(150, Math.min(2000, Number(perfConfig.throttleMs) || 350));
-          if (elapsedMs >= patchIntervalMs) {
-            const instant = (windowBytes * 1000) / elapsedMs;
+          if (!hasPatchedFirstChunk || elapsedMs >= patchIntervalMs) {
+            hasPatchedFirstChunk = true;
+            const effectiveElapsedMs = Math.max(1, elapsedMs);
+            const instant = (windowBytes * 1000) / effectiveElapsedMs;
             smoothedSpeed = smoothedSpeed > 0 ? smoothedSpeed * 0.6 + instant * 0.4 : instant;
             windowBytes = 0;
             windowStart = now;
@@ -4376,6 +4407,10 @@ function createDownloadManager({
     }
 
     if (task.source === 'mega') {
+      const existingEntry = activeMegaStreams.get(id);
+      if (existingEntry && !existingEntry.abortFlag?.paused && !existingEntry.abortFlag?.cancelled) {
+        return getSnapshot();
+      }
       if (activeMegaCleanupPromises.has(id)) {
         await activeMegaCleanupPromises.get(id);
       }
@@ -4385,6 +4420,10 @@ function createDownloadManager({
     } else if (task.source === 'qbittorrent') {
       void launchQbitTask(id);
     } else {
+      const existingController = activeHttpControllers.get(id);
+      if (existingController && !existingController.signal?.aborted) {
+        return getSnapshot();
+      }
       if (activeHttpCleanupPromises.has(id)) {
         await activeHttpCleanupPromises.get(id);
       }
@@ -4886,6 +4925,9 @@ function createDownloadManager({
   }
 
   async function quitQbitClient() {
+    if (!hasLoadedPersistedTorrentConfig) {
+      readPersistedTorrentConfig();
+    }
     userRequestedQuit = true;
     userQuitGeneration += 1;
     let shutdownSent = false;
