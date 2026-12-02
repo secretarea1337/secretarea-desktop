@@ -620,14 +620,18 @@ test('MEGA pause, resume, duplicate guard, and cancel during active writes relea
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(downloadInvocations, 2);
 
-    // Cancel while active writes are occurring -> waits for writeStream close before unlinking .part
+    // Cancel while active writes are occurring -> waits for writeStream close AND preserves .part until confirmed delete
     await dm.cancelDownload(task.id);
     assert.equal(dm.getRuntimeStats().activeMegaCount, 0);
     assert.equal(createdStreams[1].destroyed, true);
     assert.equal(createdStreams[1].listenerCount('data'), 0);
     assert.equal(createdStreams[1].listenerCount('error'), 0);
-    assert.equal(fs.existsSync(`${afterPause.savePath}.part`), false);
+    assert.equal(fs.existsSync(`${afterPause.savePath}.part`), true);
     assert.equal(dm.getSnapshot().tasks.find((x) => x.id === task.id).status, 'cancelled');
+
+    // Explicit confirmed delete unlinks .part cleanly
+    await dm.removeTask(task.id, true, { confirmed: true });
+    assert.equal(fs.existsSync(`${afterPause.savePath}.part`), false);
   } finally {
     await dm.shutdown();
     env.cleanup();
@@ -1420,4 +1424,3 @@ test('Security PoC 3: openFile / openFolder block traversal, system dirs, out-of
     env.cleanup();
   }
 });
-
