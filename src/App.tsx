@@ -1456,9 +1456,9 @@ export default function App() {
   );
 
   const handleRemoveDownload = useCallback(
-    async (id: string, deleteFiles = false) => {
+    async (id: string, deleteFiles = false, confirmed = false) => {
       if (downloadsBridge) {
-        const next = await downloadsBridge.remove(id, deleteFiles);
+        const next = await downloadsBridge.remove(id, deleteFiles, confirmed);
         if (next) setDownloadSnapshot(next);
         return;
       }
@@ -1959,6 +1959,9 @@ export default function App() {
         setConnectivityBadge('hidden');
         onlineBadgeTimerRef.current = null;
       }, 4000);
+      if (downloadsBridge?.notifyNetworkOnline) {
+        void downloadsBridge.notifyNetworkOnline().catch(() => null);
+      }
       if (gasUrl) {
         void refreshCatalogSilently(gasUrl);
       } else {
@@ -1974,7 +1977,7 @@ export default function App() {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [gasUrl, refreshCatalogSilently]);
+  }, [downloadsBridge, gasUrl, refreshCatalogSilently]);
 
   // Quietly fetch live Google Sheet catalog updates shortly after launch & on schedule
   useEffect(() => {
