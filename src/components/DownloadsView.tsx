@@ -61,7 +61,7 @@ interface DownloadsViewProps {
   onResumeDownload: (id: string) => void;
   onCancelDownload: (id: string) => void;
   onRetryDownload: (id: string) => void;
-  onRemoveDownload: (id: string, deleteFiles?: boolean) => void;
+  onRemoveDownload: (id: string, deleteFiles?: boolean, confirmed?: boolean) => void;
   onClearCompleted: () => void;
   onChooseFolder: () => void;
   onOpenFolder: (id?: string) => void;
@@ -161,7 +161,7 @@ interface DownloadTaskCardProps {
   onResumeDownload: (id: string) => void;
   onCancelDownload: (id: string) => void;
   onRetryDownload: (id: string) => void;
-  onRemoveDownload: (id: string, deleteFiles?: boolean) => void;
+  onRemoveDownload: (id: string, deleteFiles?: boolean, confirmed?: boolean) => void;
   onOpenFolder: (id?: string) => void;
   onOpenFile: (id: string) => void;
   onOpenExternal: (url: string) => void;
@@ -341,13 +341,19 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
                 </div>
 
                 {task.error && (
-                  <span className="text-[11.5px] text-amber-700 dark:text-amber-300 truncate max-w-full sm:max-w-lg">
+                  <span
+                    title={task.error}
+                    className="text-[11.5px] text-amber-700 dark:text-amber-300 truncate max-w-full sm:max-w-lg"
+                  >
                     {task.error}
                   </span>
                 )}
               </div>
             ) : task.error ? (
-              <p className="text-[11.5px] text-amber-700 dark:text-amber-300 truncate">
+              <p
+                title={task.error}
+                className="text-[11.5px] text-amber-700 dark:text-amber-300 truncate"
+              >
                 {task.error}
               </p>
             ) : null}
@@ -374,6 +380,17 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
             >
               <Play weight="fill" className="w-3.5 h-3.5" />
               <span>{t.actionResume}</span>
+            </button>
+          )}
+
+          {isDesktopApp && isPaused && !task.canPauseResume && (
+            <button
+              type="button"
+              onClick={() => onRetryDownload(task.id)}
+              className="sa-btn-primary min-h-[40px] px-3 py-2 text-[12px]"
+            >
+              <ArrowClockwise className="w-3.5 h-3.5" />
+              <span>{t.actionRetry}</span>
             </button>
           )}
 
@@ -436,7 +453,7 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
           {!isActive && (
             <button
               type="button"
-              onClick={() => onRemoveDownload(task.id, false)}
+              onClick={() => onRemoveDownload(task.id, false, false)}
               title={task.source === 'qbittorrent' ? t.actionDelete : t.actionRemove}
               aria-label={task.source === 'qbittorrent' ? t.actionDelete : t.actionRemove}
               className="inline-flex items-center justify-center min-h-[40px] w-10 rounded-lg bg-slate-100 hover:bg-rose-50 dark:bg-white/[0.06] dark:hover:bg-rose-500/20 border border-slate-200 hover:border-rose-300 dark:border-white/[0.1] dark:hover:border-rose-500/40 text-slate-500 hover:text-rose-700 dark:text-[#9cb0c9] dark:hover:text-rose-300 transition-colors shrink-0 cursor-pointer"
@@ -549,7 +566,28 @@ export function DownloadsView({
   const [isAddingTorrentFile, setIsAddingTorrentFile] = useState(false);
   const [activeTab, setActiveTab] = useState<DownloadFilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [pendingDeleteTask, setPendingDeleteTask] = useState<DownloadTask | null>(null);
   const hasTriggeredMountEnsureRef = useRef(false);
+
+  const handleRequestRemove = (id: string, deleteFiles = false, confirmed = false) => {
+    if (deleteFiles && confirmed) {
+      onRemoveDownload(id, true, true);
+      return;
+    }
+    const target = snapshot.tasks.find((item) => item.id === id);
+    if (!target) {
+      onRemoveDownload(id, false, false);
+      return;
+    }
+    const hasPartialOrTorrentData =
+      target.status !== 'completed' &&
+      (target.downloadedBytes > 0 || target.source === 'qbittorrent' || target.status === 'cancelled');
+    if (isDesktopApp && hasPartialOrTorrentData) {
+      setPendingDeleteTask(target);
+      return;
+    }
+    onRemoveDownload(id, false, false);
+  };
 
   useEffect(() => {
     if (!isDesktopApp || !onEnsureTorrentConnected || hasTriggeredMountEnsureRef.current) return;
@@ -1262,7 +1300,7 @@ export function DownloadsView({
                 onResumeDownload={onResumeDownload}
                 onCancelDownload={onCancelDownload}
                 onRetryDownload={onRetryDownload}
-                onRemoveDownload={onRemoveDownload}
+                onRemoveDownload={handleRequestRemove}
                 onOpenFolder={onOpenFolder}
                 onOpenFile={onOpenFile}
                 onOpenExternal={onOpenExternal}
@@ -1271,6 +1309,72 @@ export function DownloadsView({
           </div>
         )}
       </div>
+
+      {pendingDeleteTask && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sa-confirm-delete-download-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.12] p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="shrink-0 w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center">
+                <WarningCircle className="w-5 h-5" weight="fill" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <h3
+                  id="sa-confirm-delete-download-title"
+                  className="text-[15px] font-bold text-slate-900 dark:text-white"
+                >
+                  Preserve or Delete Partial Download?
+                </h3>
+                <p className="text-[12.5px] text-slate-600 dark:text-[#9cb0c9] leading-relaxed break-words">
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    {pendingDeleteTask.fileName || pendingDeleteTask.title}
+                  </span>{' '}
+                  {pendingDeleteTask.downloadedBytes > 0
+                    ? `has ${formatBytes(pendingDeleteTask.downloadedBytes)} saved on disk.`
+                    : 'may have saved partial pieces or resume data on disk.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = pendingDeleteTask.id;
+                  setPendingDeleteTask(null);
+                  onRemoveDownload(targetId, false, false);
+                }}
+                className="sa-btn-secondary w-full justify-center min-h-[40px] px-3 py-2 text-[12.5px]"
+              >
+                Remove from List (Keep Partial File on Disk)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = pendingDeleteTask.id;
+                  setPendingDeleteTask(null);
+                  onRemoveDownload(targetId, true, true);
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-[var(--sa-btn-radius)] bg-rose-600 hover:bg-rose-700 text-white text-[12.5px] font-semibold transition-colors cursor-pointer"
+              >
+                <Trash className="w-4 h-4" />
+                <span>Delete Download &amp; Partial Files Permanently</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingDeleteTask(null)}
+                className="w-full inline-flex items-center justify-center min-h-[38px] px-3 py-1.5 rounded-lg text-[12px] font-medium text-slate-500 hover:text-slate-800 dark:text-[#8b9bb4] dark:hover:text-white transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
