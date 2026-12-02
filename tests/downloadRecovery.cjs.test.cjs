@@ -79,6 +79,38 @@ async function waitFor(predicate, timeoutMs = 10000, stepMs = 15) {
   throw new Error(`Timed out after ${timeoutMs}ms waiting for condition`);
 }
 
+function findPartFileInDir(dir) {
+  if (!fs.existsSync(dir)) return null;
+  for (const name of fs.readdirSync(dir)) {
+    if (name.endsWith('.part')) {
+      return path.join(dir, name);
+    }
+  }
+  return null;
+}
+
+async function waitForPartBytesInDir(dir, minBytes, timeoutMs = 6000) {
+  let matched = null;
+  await waitFor(
+    () => {
+      const p = findPartFileInDir(dir);
+      if (!p) return false;
+      try {
+        if (fs.statSync(p).size >= minBytes) {
+          matched = p;
+          return true;
+        }
+      } catch {
+        // ignore transient file access race
+      }
+      return false;
+    },
+    timeoutMs,
+    10
+  );
+  return matched;
+}
+
 function rewritePublicTestUrlToLoopback(urlStr) {
   const parsed = new URL(urlStr);
   return `http://127.0.0.1:${parsed.port}${parsed.pathname}${parsed.search}`;
@@ -209,6 +241,7 @@ test('HTTP Range survives multi-stage drops at 3%, 35% stall, 60% manual pause, 
   const cutAt99PctBytes = Math.floor(totalSize * 0.99); // ~506 KiB
 
   let mode = 'cut-at-3pct';
+  let cut3Socket = null;
   let requestIndex = 0;
   let seenPauseSignal = false;
   let seenStallHit = false;
@@ -241,7 +274,7 @@ test('HTTP Range survives multi-stage drops at 3%, 35% stall, 60% manual pause, 
       });
       res.write(payload.subarray(start, endByte + 1), () => {
         mode = 'stall-at-35pct';
-        req.socket.destroy();
+        cut3Socket = req.socket;
       });
       return;
     }
@@ -352,6 +385,11 @@ test('HTTP Range survives multi-stage drops at 3%, 35% stall, 60% manual pause, 
   dm1.init();
   const created = await dm1.startDownload({ url: downloadUrl, title: 'MultiStageGame' });
 
+  await waitForPartBytesInDir(env.downloadDir, cutAt3PctBytes);
+  if (cut3Socket && !cut3Socket.destroyed) {
+    cut3Socket.destroy();
+  }
+
   await waitFor(() => seenStallHit && seenPauseSignal, 8000);
   await waitFor(() => {
     const task = dm1.getSnapshot().tasks.find((x) => x.id === created.id);
@@ -453,6 +491,7 @@ test('Wi-Fi outage exhausts transient retries, preserves .part while offline, an
   let serverOnline = false;
   let initialServed = false;
   let isOsOnline = true;
+  let activeCutSocket = null;
   const openSockets = new Set();
 
   const server = http.createServer((req, res) => {
@@ -473,8 +512,7 @@ test('Wi-Fi outage exhausts transient retries, preserves .part while offline, an
         ETag: '"offline-etag-1"',
       });
       res.write(payload.subarray(0, cutBytes), () => {
-        isOsOnline = false;
-        req.socket.destroy();
+        activeCutSocket = req.socket;
       });
       return;
     }
@@ -536,6 +574,12 @@ test('Wi-Fi outage exhausts transient retries, preserves .part while offline, an
     title: 'OfflineTest',
   });
 
+  await waitForPartBytesInDir(env.downloadDir, cutBytes);
+  isOsOnline = false;
+  if (activeCutSocket && !activeCutSocket.destroyed) {
+    activeCutSocket.destroy();
+  }
+
   await waitFor(() => {
     const curr = dm1.getSnapshot().tasks.find((x) => x.id === task.id);
     return curr && curr.status === 'failed' && /preserved|when connection returns/i.test(curr.error || '');
@@ -565,6 +609,7 @@ test('Wi-Fi outage exhausts transient retries, preserves .part while offline, an
   t.after(() => env2.cleanup());
   serverOnline = false;
   initialServed = false;
+  activeCutSocket = null;
   isOsOnline = true;
 
   dmPoll = createDownloadManager({
@@ -586,6 +631,12 @@ test('Wi-Fi outage exhausts transient retries, preserves .part while offline, an
     url: `http://cdn.test.invalid:${port}/offline-poll.bin`,
     title: 'OfflinePoll',
   });
+
+  await waitForPartBytesInDir(env2.downloadDir, cutBytes);
+  isOsOnline = false;
+  if (activeCutSocket && !activeCutSocket.destroyed) {
+    activeCutSocket.destroy();
+  }
 
   await waitFor(() => {
     const curr = dmPoll.getSnapshot().tasks.find((x) => x.id === task2.id);
@@ -614,6 +665,8 @@ test('HTTP non-resumable 200 fallback preserves partial .part cleanly, ETag chan
   const openSockets = new Set();
 
   let scenario = 'nonresumable-drop';
+  let activeNrSocket = null;
+  let activeEtagSocket = null;
   const server = http.createServer((req, res) => {
     openSockets.add(req.socket);
     req.socket.on('close', () => openSockets.delete(req.socket));
@@ -630,7 +683,7 @@ test('HTTP non-resumable 200 fallback preserves partial .part cleanly, ETag chan
           });
           res.write(payload.subarray(0, partialSize), () => {
             scenario = 'nonresumable-200-interrupt';
-            req.socket.destroy();
+            activeNrSocket = req.socket;
           });
           return;
         }
@@ -665,7 +718,9 @@ test('HTTP non-resumable 200 fallback preserves partial .part cleanly, ETag chan
           'Content-Length': String(payload.length),
           ETag: '"etag-old-version"',
         });
-        res.write(payload.subarray(0, partialSize), () => req.socket.destroy());
+        res.write(payload.subarray(0, partialSize), () => {
+          activeEtagSocket = req.socket;
+        });
         return;
       }
       res.writeHead(206, {
@@ -713,6 +768,11 @@ test('HTTP non-resumable 200 fallback preserves partial .part cleanly, ETag chan
     title: 'NonResumable',
   });
 
+  await waitForPartBytesInDir(env.downloadDir, partialSize);
+  if (activeNrSocket && !activeNrSocket.destroyed) {
+    activeNrSocket.destroy();
+  }
+
   await waitFor(() => {
     const curr = dm.getSnapshot().tasks.find((x) => x.id === nrTask.id);
     return curr && curr.status === 'failed' && /does not support resuming/i.test(curr.error || '');
@@ -738,6 +798,10 @@ test('HTTP non-resumable 200 fallback preserves partial .part cleanly, ETag chan
     url: `http://cdn.test.invalid:${port}/etag-change.bin`,
     title: 'ETagChange',
   });
+  await waitForPartBytesInDir(env.downloadDir, partialSize);
+  if (activeEtagSocket && !activeEtagSocket.destroyed) {
+    activeEtagSocket.destroy();
+  }
   await waitFor(() => {
     const curr = dm.getSnapshot().tasks.find((x) => x.id === etagTask.id);
     return curr && curr.status === 'failed' && /ETag\/Last-Modified/i.test(curr.error || '');
@@ -799,6 +863,7 @@ test('MediaFire temporary CDN link expiry clears stale resolvedUrl, re-extracts 
 
   let pageHits = 0;
   let cdnToken1Expired = false;
+  let token1Socket = null;
 
   const server = http.createServer((req, res) => {
     openSockets.add(req.socket);
@@ -828,7 +893,7 @@ test('MediaFire temporary CDN link expiry clears stale resolvedUrl, re-extracts 
       });
       res.write(payload.subarray(0, splitByte), () => {
         cdnToken1Expired = true;
-        req.socket.destroy();
+        token1Socket = req.socket;
       });
       return;
     }
@@ -874,6 +939,11 @@ test('MediaFire temporary CDN link expiry clears stale resolvedUrl, re-extracts 
   // Override URL port check? Note mediafire page links point to cdn.test.invalid; page itself is fetched through fetchFn
   // Since rewritePublicTestUrlToLoopback maps ANY host with port -> 127.0.0.1:port, www.mediafire.com:${port} hits our local server AND matches isMediaFireUrl!
   const task = await dm.startDownload({ url: mfUrl, title: 'MF Recovery' });
+
+  await waitForPartBytesInDir(env.downloadDir, splitByte);
+  if (token1Socket && !token1Socket.destroyed) {
+    token1Socket.destroy();
+  }
 
   await waitFor(() => dm.getSnapshot().tasks.find((x) => x.id === task.id)?.status === 'completed', 8000);
 
