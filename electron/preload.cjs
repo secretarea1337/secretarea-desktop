@@ -86,7 +86,8 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
     resume: (id) => ipcRenderer.invoke('downloads:resume', id),
     cancel: (id) => ipcRenderer.invoke('downloads:cancel', id),
     retry: (id) => ipcRenderer.invoke('downloads:retry', id),
-    remove: (id, deleteFiles) => ipcRenderer.invoke('downloads:remove', id, Boolean(deleteFiles)),
+    remove: (id, deleteFiles, confirmed) =>
+      ipcRenderer.invoke('downloads:remove', id, Boolean(deleteFiles), Boolean(confirmed)),
     clearCompleted: () => ipcRenderer.invoke('downloads:clear-completed'),
     chooseFolder: () => ipcRenderer.invoke('downloads:choose-folder'),
     openFolder: (id) => ipcRenderer.invoke('downloads:open-folder', id),
@@ -101,6 +102,7 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
     applyDetectedPort: (port) => ipcRenderer.invoke('downloads:apply-detected-port', port),
     saveQbitLifecyclePrefs: (prefs) => ipcRenderer.invoke('downloads:save-qbit-lifecycle-prefs', prefs),
     ensureConnected: () => ipcRenderer.invoke('downloads:ensure-connected'),
+    notifyNetworkOnline: () => ipcRenderer.invoke('downloads:network-online'),
     onUpdated: (callback) => {
       if (typeof callback !== 'function') {
         return () => {};
@@ -276,4 +278,3 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
     clearCredential: (providerId) => ipcRenderer.invoke('deals:clear-credential', providerId),
   },
 });
-
