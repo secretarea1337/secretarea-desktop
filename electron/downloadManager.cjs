@@ -5168,6 +5168,23 @@ function createDownloadManager({
     if (lower === userDataLower || lower.startsWith(userDataLower + path.sep)) {
       return true;
     }
+    if (runtimePlatform !== 'win32') {
+      const allowedTempPrefixes = [
+        '/var/folders/',
+        '/private/var/folders/',
+        '/var/tmp/',
+        '/private/var/tmp/',
+        '/private/tmp/',
+      ];
+      if (
+        lower === '/var/tmp' ||
+        lower === '/private/var/tmp' ||
+        lower === '/private/tmp' ||
+        allowedTempPrefixes.some((prefix) => lower.startsWith(prefix))
+      ) {
+        return false;
+      }
+    }
     const blockedPrefixes = [
       (envImpl.SystemRoot || 'C:\\Windows').toLowerCase(),
       (envImpl.ProgramFiles || 'C:\\Program Files').toLowerCase(),
