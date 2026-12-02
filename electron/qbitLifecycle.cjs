@@ -251,7 +251,7 @@ async function detectQbitProcessStatus(deps = {}) {
     const res = await execPromise(
       'tasklist.exe',
       ['/FI', 'IMAGENAME eq qbittorrent.exe', '/FO', 'CSV', '/NH'],
-      { timeoutMs: 3500 }
+      { timeoutMs: 4500 }
     );
     if (res.ok && res.stdout) {
       for (const rawLine of res.stdout.split(/\r?\n/)) {
@@ -354,96 +354,99 @@ async function detectInstalledQbitPaths(deps = {}) {
     deps.execFilePromise ||
     ((cmd, args, opts) => defaultExecFilePromise(cmd, args, opts, deps.execFileFn || execFile));
 
+  const includeVersion = deps.includeVersion !== false;
+
   if (platform === 'win32') {
     let executablePath = null;
     let registryVersion = null;
 
-    const psDetectScript = [
-      '$ErrorActionPreference = "SilentlyContinue";',
-      '$roots = @(',
-      '  "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*",',
-      '  "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*",',
-      '  "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*"',
-      ');',
-      '$entry = Get-ItemProperty $roots | Where-Object { $_.DisplayName -like "*qBittorrent*" } | Select-Object -First 1 DisplayVersion, InstallLocation, UninstallString;',
-      '$qbitReg = Get-ItemProperty "HKLM:\\SOFTWARE\\qBittorrent" | Select-Object -First 1 "(default)", InstallLocation;',
-      '$magnetCmd = (Get-ItemProperty "HKCU:\\Software\\Classes\\magnet\\shell\\open\\command")."(default)";',
-      '$classCmd = (Get-ItemProperty "HKLM:\\SOFTWARE\\Classes\\qBittorrent\\shell\\open\\command")."(default)";',
-      '@{ entry = $entry; qbitReg = $qbitReg; magnetCmd = $magnetCmd; classCmd = $classCmd } | ConvertTo-Json -Depth 4 -Compress',
-    ].join(' ');
-
-    const regRes = await execPromise(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psDetectScript],
-      { timeoutMs: 5000 }
+    const localAppData = env.LOCALAPPDATA || '';
+    const programFiles = env.ProgramFiles || 'C:\\Program Files';
+    const programW6432 = env.ProgramW6432 || '';
+    const programFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+    const standardWinPaths = Array.from(
+      new Set(
+        [
+          path.win32.join(programFiles, 'qBittorrent', 'qbittorrent.exe'),
+          programW6432 ? path.win32.join(programW6432, 'qBittorrent', 'qbittorrent.exe') : '',
+          'C:\\Program Files\\qBittorrent\\qbittorrent.exe',
+          path.win32.join(programFilesX86, 'qBittorrent', 'qbittorrent.exe'),
+          'C:\\Program Files (x86)\\qBittorrent\\qbittorrent.exe',
+          localAppData ? path.win32.join(localAppData, 'Programs', 'qBittorrent', 'qbittorrent.exe') : '',
+        ].filter(Boolean)
+      )
     );
 
-    if (regRes.ok && regRes.stdout) {
-      try {
-        const parsed = JSON.parse(regRes.stdout);
-        if (parsed?.entry?.DisplayVersion) {
-          registryVersion = normalizeVersionString(parsed.entry.DisplayVersion) || null;
-        }
-        const rawCandidates = [];
-        if (parsed?.entry?.InstallLocation) {
-          rawCandidates.push(path.win32.join(String(parsed.entry.InstallLocation), 'qbittorrent.exe'));
-        }
-        if (parsed?.qbitReg?.InstallLocation) {
-          rawCandidates.push(path.win32.join(String(parsed.qbitReg.InstallLocation), 'qbittorrent.exe'));
-        }
-        for (const cmdVal of [parsed?.magnetCmd, parsed?.classCmd, parsed?.entry?.UninstallString]) {
-          const str = String(cmdVal || '');
-          const exeMatch =
-            str.match(/"([^"]*qbittorrent\.exe)"/i) ||
-            str.match(/([A-Za-z]:\\[^\r\n"]*qbittorrent\.exe)/i);
-          if (exeMatch && exeMatch[1]) {
-            rawCandidates.push(exeMatch[1]);
-          } else if (str.toLowerCase().includes('qbittorrent') && str.toLowerCase().includes('uninst.exe')) {
-            const uninstMatch =
-              str.match(/"([^"]*uninst\.exe)"/i) || str.match(/([A-Za-z]:\\[^\r\n"]*uninst\.exe)/i);
-            if (uninstMatch && uninstMatch[1]) {
-              rawCandidates.push(path.win32.join(path.win32.dirname(uninstMatch[1]), 'qbittorrent.exe'));
-            }
-          }
-        }
-        for (const cand of rawCandidates) {
-          if (cand && fsModule.existsSync(cand)) {
-            executablePath = cand;
-            break;
-          }
-        }
-      } catch {
-        // continue to fallback path checks
+    for (const cand of standardWinPaths) {
+      if (fsModule.existsSync(cand)) {
+        executablePath = cand;
+        break;
       }
     }
 
     if (!executablePath) {
-      const localAppData = env.LOCALAPPDATA || '';
-      const programFiles = env.ProgramFiles || 'C:\\Program Files';
-      const programW6432 = env.ProgramW6432 || '';
-      const programFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-      const fallbackPaths = Array.from(
-        new Set(
-          [
-            path.win32.join(programFiles, 'qBittorrent', 'qbittorrent.exe'),
-            programW6432 ? path.win32.join(programW6432, 'qBittorrent', 'qbittorrent.exe') : '',
-            'C:\\Program Files\\qBittorrent\\qbittorrent.exe',
-            path.win32.join(programFilesX86, 'qBittorrent', 'qbittorrent.exe'),
-            'C:\\Program Files (x86)\\qBittorrent\\qbittorrent.exe',
-            localAppData ? path.win32.join(localAppData, 'Programs', 'qBittorrent', 'qbittorrent.exe') : '',
-          ].filter(Boolean)
-        )
+      const psDetectScript = [
+        '$ErrorActionPreference = "SilentlyContinue";',
+        '$roots = @(',
+        '  "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*",',
+        '  "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*",',
+        '  "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*"',
+        ');',
+        '$entry = Get-ItemProperty $roots | Where-Object { $_.DisplayName -like "*qBittorrent*" } | Select-Object -First 1 DisplayVersion, InstallLocation, UninstallString;',
+        '$qbitReg = Get-ItemProperty "HKLM:\\SOFTWARE\\qBittorrent" | Select-Object -First 1 "(default)", InstallLocation;',
+        '$magnetCmd = (Get-ItemProperty "HKCU:\\Software\\Classes\\magnet\\shell\\open\\command")."(default)";',
+        '$classCmd = (Get-ItemProperty "HKLM:\\SOFTWARE\\Classes\\qBittorrent\\shell\\open\\command")."(default)";',
+        '@{ entry = $entry; qbitReg = $qbitReg; magnetCmd = $magnetCmd; classCmd = $classCmd } | ConvertTo-Json -Depth 4 -Compress',
+      ].join(' ');
+
+      const regRes = await execPromise(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psDetectScript],
+        { timeoutMs: 7000 }
       );
-      for (const cand of fallbackPaths) {
-        if (fsModule.existsSync(cand)) {
-          executablePath = cand;
-          break;
+
+      if (regRes.ok && regRes.stdout) {
+        try {
+          const parsed = JSON.parse(regRes.stdout);
+          if (parsed?.entry?.DisplayVersion) {
+            registryVersion = normalizeVersionString(parsed.entry.DisplayVersion) || null;
+          }
+          const rawCandidates = [];
+          if (parsed?.entry?.InstallLocation) {
+            rawCandidates.push(path.win32.join(String(parsed.entry.InstallLocation), 'qbittorrent.exe'));
+          }
+          if (parsed?.qbitReg?.InstallLocation) {
+            rawCandidates.push(path.win32.join(String(parsed.qbitReg.InstallLocation), 'qbittorrent.exe'));
+          }
+          for (const cmdVal of [parsed?.magnetCmd, parsed?.classCmd, parsed?.entry?.UninstallString]) {
+            const str = String(cmdVal || '');
+            const exeMatch =
+              str.match(/"([^"]*qbittorrent\.exe)"/i) ||
+              str.match(/([A-Za-z]:\\[^\r\n"]*qbittorrent\.exe)/i);
+            if (exeMatch && exeMatch[1]) {
+              rawCandidates.push(exeMatch[1]);
+            } else if (str.toLowerCase().includes('qbittorrent') && str.toLowerCase().includes('uninst.exe')) {
+              const uninstMatch =
+                str.match(/"([^"]*uninst\.exe)"/i) || str.match(/([A-Za-z]:\\[^\r\n"]*uninst\.exe)/i);
+              if (uninstMatch && uninstMatch[1]) {
+                rawCandidates.push(path.win32.join(path.win32.dirname(uninstMatch[1]), 'qbittorrent.exe'));
+              }
+            }
+          }
+          for (const cand of rawCandidates) {
+            if (cand && fsModule.existsSync(cand)) {
+              executablePath = cand;
+              break;
+            }
+          }
+        } catch {
+          // continue safely
         }
       }
     }
 
     let exeVersion = null;
-    if (executablePath && fsModule.existsSync(executablePath)) {
+    if (includeVersion && executablePath && fsModule.existsSync(executablePath)) {
       const verRes = await execPromise(
         'powershell.exe',
         [
@@ -454,7 +457,7 @@ async function detectInstalledQbitPaths(deps = {}) {
           '-Command',
           '$v = (Get-Item -LiteralPath $env:QBIT_EXE_PATH).VersionInfo; @{ ProductVersion = $v.ProductVersion; FileVersion = $v.FileVersion } | ConvertTo-Json -Compress',
         ],
-        { timeoutMs: 4500, env: { QBIT_EXE_PATH: executablePath } }
+        { timeoutMs: 6000, env: { QBIT_EXE_PATH: executablePath } }
       );
       if (verRes.ok && verRes.stdout) {
         try {
@@ -660,7 +663,7 @@ async function launchQbitProcess(options = {}, deps = {}) {
       const psRes = await execPromise(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psCmd],
-        { timeoutMs: 6000, env: { QBIT_EXE_PATH: safeExe }, baseEnv: env }
+        { timeoutMs: 12000, env: { QBIT_EXE_PATH: safeExe }, baseEnv: env }
       );
       if (psRes.ok) {
         const pidNum = parseInt(psRes.stdout, 10);
@@ -675,6 +678,19 @@ async function launchQbitProcess(options = {}, deps = {}) {
             pid: pidNum,
           };
         }
+      }
+      // If PowerShell timed out or returned empty stdout, verify whether qBittorrent actually started before fallback spawn
+      const runningAfterPs = await detectQbitProcessStatus({ platform, execFilePromise: execPromise });
+      if (runningAfterPs.running) {
+        return {
+          ok: true,
+          launched: true,
+          alreadyRunning: false,
+          minimized: true,
+          executablePath: safeExe,
+          processName: runningAfterPs.processName || 'qbittorrent.exe',
+          pid: runningAfterPs.processes[0]?.pid ?? null,
+        };
       }
     }
 

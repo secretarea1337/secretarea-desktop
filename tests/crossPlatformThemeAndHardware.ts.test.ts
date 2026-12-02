@@ -22,6 +22,22 @@ import {
   setUiCursorVolume,
 } from '../src/utils/uiCursorSounds.ts';
 import {
+  setDefaultAmbientOsTone,
+  setDefaultAmbientVolume,
+  startDefaultAmbientSound,
+  stopDefaultAmbientSound,
+} from '../src/utils/ambientSoundscape.ts';
+import {
+  setPsVolume,
+  startPsAmbientSound,
+  stopPsAmbientSound,
+} from '../src/utils/psSounds.ts';
+import {
+  setXboxVolume,
+  startXboxAmbientSound,
+  stopXboxAmbientSound,
+} from '../src/utils/xboxSounds.ts';
+import {
   EMPTY_HARDWARE_SNAPSHOT,
   getMetricAvailability,
 } from '../src/services/hardwareMonitor.ts';
@@ -312,3 +328,26 @@ test('Hardware snapshot metricAvailability helper returns structured status clea
   assert.equal(entry?.state, 'unsupported');
   assert.equal(entry?.reason, 'Windows-only feature');
 });
+
+test('Ambient calm soundscape, PS5, and Xbox audio engines handle start/stop/volume/OS-tone cleanly without browser AudioContext', () => {
+  assert.doesNotThrow(() => {
+    setDefaultAmbientVolume(0.45);
+    setDefaultAmbientOsTone('macos');
+    startDefaultAmbientSound('macos');
+    setDefaultAmbientOsTone('linux');
+    setDefaultAmbientOsTone('windows');
+    setDefaultAmbientVolume(0);
+    stopDefaultAmbientSound();
+
+    setPsVolume(0.5);
+    startPsAmbientSound();
+    setPsVolume(0);
+    stopPsAmbientSound();
+
+    setXboxVolume(0.5);
+    startXboxAmbientSound();
+    setXboxVolume(0);
+    stopXboxAmbientSound();
+  });
+});
+

@@ -486,9 +486,15 @@ export function HealthDiagnosticsPanel({
                 {t.pnpErrorsHeader} ({inventory.diagnosticEvents.pnpErrors.length})
               </h4>
               {inventory.diagnosticEvents.pnpErrors.length === 0 ? (
-                <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-500/[0.08] border border-emerald-200 dark:border-emerald-400/25 p-3 text-[12px] text-emerald-800 dark:text-[#34d399]">
-                  {isDesktopApp ? t.pnpNoErrors : t.desktopOnlyHint}
-                </div>
+                inventory.platform !== 'win32' && isDesktopApp ? (
+                  <div className="rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200/80 dark:border-white/[0.06] p-3 text-[12px] text-slate-600 dark:text-[#9cb0c9]">
+                    {t.windowsDiagnosticsOnlyHint}
+                  </div>
+                ) : (
+                  <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-500/[0.08] border border-emerald-200 dark:border-emerald-400/25 p-3 text-[12px] text-emerald-800 dark:text-[#34d399]">
+                    {isDesktopApp ? t.pnpNoErrors : t.desktopOnlyHint}
+                  </div>
+                )
               ) : (
                 <div className="space-y-2 max-h-60 overflow-y-auto pe-1">
                   {inventory.diagnosticEvents.pnpErrors.map((err, i) => (

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import {
   compareAppVersions,
   DEFAULT_LAUNCHER_SETTINGS,
+  ensureCleanUpdateHistoryEpoch,
   getEffectivePerformanceConfig,
 } from '../src/services/launcherSettings.ts';
 import { createBackgroundUpdateScheduler } from '../src/services/desktopUpdater.ts';
@@ -12,7 +13,10 @@ import {
   MAX_NOTIFICATION_FEED_ITEMS,
   reconcileCatalogNotifications,
 } from '../src/services/notificationCenter.ts';
-import { buildMergedReleaseHistory } from '../src/data/releaseChangelog.ts';
+import {
+  buildMergedReleaseHistory,
+  classifyReleaseStatus,
+} from '../src/data/releaseChangelog.ts';
 import { ALL_SHEET_TABS, EMPTY_SHEET_CATALOG, resolveSheetRefItem } from '../src/utils/parsers.ts';
 import type { GameItem } from '../src/types.ts';
 
@@ -407,17 +411,60 @@ test('reconcileCatalogNotifications ignores static fallback syncs and only recor
   }
 });
 
-test('Update History resolves v1.0.12 changelog cleanly and never clones v1.0.3 for future versions', () => {
-  assert.equal(compareAppVersions('1.0.12', '1.0.11'), 1);
-  assert.equal(compareAppVersions('1.0.12', '1.0.12'), 0);
+test('Update History starts cleanly at v1.0.0 without legacy versions and auto-cleans stale v1.0.15 markers', () => {
+  assert.equal(compareAppVersions('1.0.15', '1.0.0'), 1);
+  assert.equal(compareAppVersions('1.0.0', '1.0.15'), -1);
+  assert.equal(compareAppVersions('1.0.0', '1.0.0'), 0);
 
   const history = buildMergedReleaseHistory({
     language: 'en',
-    currentVersion: '1.0.12',
+    currentVersion: '1.0.0',
   });
-  const currentEntry = history.find((r) => r.version === '1.0.12');
-  assert.ok(currentEntry);
-  assert.match(currentEntry.releaseTitle, /What's New|Notification/i);
+  assert.equal(history.length, 1);
+  assert.equal(history[0]?.version, '1.0.0');
+  assert.match(history[0]?.releaseTitle || '', /v1\.0\.0/i);
+
+  const downgradeStatus = classifyReleaseStatus({
+    release: history[0]!,
+    currentVersion: '1.0.15',
+    latestPublishedVersion: '1.0.0',
+    isDevMode: false,
+    isUpdateAvailableOverride: true,
+  });
+  assert.equal(downgradeStatus.isUpdateAvailable, true);
+  assert.equal(downgradeStatus.isPrevious, false);
+
+  const sameVersionUpdateStatus = classifyReleaseStatus({
+    release: history[0]!,
+    currentVersion: '1.0.0',
+    latestPublishedVersion: '1.0.0',
+    isDevMode: false,
+    isUpdateAvailableOverride: true,
+  });
+  assert.equal(sameVersionUpdateStatus.isInstalled, true);
+  assert.equal(sameVersionUpdateStatus.isUpdateAvailable, true);
+
+  // Simulate pre-reset v1.0.15 browser storage returning to v1.0.0
+  const fakeStoreMap = new Map<string, string>([
+    ['secretarea_last_seen_app_version_v1', '1.0.15'],
+    ['secretarea_last_onboarded_version_v1', '1.0.15'],
+    ['secretarea_release_history_cache_v1', 'stale'],
+  ]);
+  const mockStorage = {
+    getItem: (k: string) => fakeStoreMap.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      fakeStoreMap.set(k, v);
+    },
+    removeItem: (k: string) => {
+      fakeStoreMap.delete(k);
+    },
+  };
+  const cleanup = ensureCleanUpdateHistoryEpoch('1.0.0', mockStorage);
+  assert.equal(cleanup.cleaned, true);
+  assert.equal(cleanup.previousVersion, '1.0.15');
+  assert.equal(fakeStoreMap.get('secretarea_last_seen_app_version_v1'), undefined);
+  assert.equal(fakeStoreMap.get('secretarea_last_onboarded_version_v1'), '1.0.0');
+  assert.equal(fakeStoreMap.has('secretarea_release_history_cache_v1'), false);
 
   const futureHistory = buildMergedReleaseHistory({
     language: 'en',

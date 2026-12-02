@@ -1040,3 +1040,277 @@ test('12. Startup & lifecycle preferences persistence, autoStartQbit=false enfor
     envFixture.cleanup();
   }
 });
+
+test('13. Cold-boot auto-enable from qBittorrent.ini + window lifecycle unpause & recovery without manual toggle', async () => {
+  const srv = await startMockQbitWebUiServer({
+    username: 'admin',
+    password: '',
+    localhostBypass: true,
+    version: 'v5.0.3',
+    webApiVersion: '2.11.2',
+  });
+  const envFixture = createMockEnvAndFs({
+    platform: 'linux',
+    fakeBinaryPath: '/usr/bin/qbittorrent',
+    iniContent: `[Preferences]\nWebUI\\Enabled=true\nWebUI\\Port=${srv.port}\nWebUI\\Username=admin\n`,
+  });
+
+  let launcherSettings = { downloadFolder: envFixture.tempDir };
+  let winRef = null;
+  let processRunning = false;
+  let spawnCount = 0;
+
+  try {
+    const dm = createDownloadManager({
+      userDataPath: envFixture.userDataDir,
+      getMainWindow: () => winRef,
+      platformOverride: 'linux',
+      fsModule: envFixture.fakeFs,
+      osModule: envFixture.fakeOs,
+      envOverride: envFixture.env,
+      readSettings: () => launcherSettings,
+      writeSettings: (next) => {
+        launcherSettings = next;
+      },
+      backoffDelaysMs: [20, 40],
+      maxStartupWaitMs: 400,
+      netTcpConnectFn: async () => processRunning,
+      execFileFn: (_file, _args, _opts, cb) => {
+        if (processRunning) return cb(null, '9001 qbittorrent\n', '');
+        return cb(new Error('not running'), '', '');
+      },
+      spawnFn: () => {
+        spawnCount += 1;
+        processRunning = true;
+        return { unref() {} };
+      },
+    });
+
+    // Simulate Electron main.cjs: init() called BEFORE createWindow()!
+    // Initially qBittorrent fails to start on first attempt (not yet spawned because we override wait or fail first)
+    dm.init();
+    const initialStats = dm.getRuntimeStats();
+    assert.equal(initialStats.torrentEnabled, true, 'Must auto-enable from qBittorrent.ini on cold boot without torrent-webui.json');
+    assert.equal(initialStats.pausedTorrentPollingByHide, true, 'Poller pauses when mainWindow does not exist yet');
+
+    // Now createWindow() + ready-to-show fires on mainWindow
+    winRef = {
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      isVisible: () => true,
+      webContents: { send: () => {} },
+    };
+    dm.onWindowCreated();
+    assert.equal(dm.getRuntimeStats().pausedTorrentPollingByHide, false, 'onWindowCreated must unpause torrent poller');
+    assert.equal(dm.getRuntimeStats().torrentPollerActive, true, 'Torrent poller must be active after window created');
+
+    await dm.onWindowShown();
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline && !dm.getSnapshot().torrentConnected) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(dm.getSnapshot().torrentConnected, true, 'Cold-boot startup must auto-launch and connect to qBittorrent');
+    assert.equal(spawnCount, 1, 'Should auto-launch qBittorrent cleanly in background');
+
+    // Verify ensureTorrentConnectedIfNeeded is idempotent when already connected
+    const ensured = await dm.ensureTorrentConnectedIfNeeded();
+    assert.equal(ensured.torrentConnected, true);
+
+    await dm.shutdown();
+  } finally {
+    await srv.close();
+    envFixture.cleanup();
+  }
+});
+
+test('14. Localhost -> 127.0.0.1 fallback avoids ERR_CONNECTION_REFUSED + Windows slow PowerShell prevents duplicate spawn', async () => {
+  const srv = await startMockQbitWebUiServer({
+    username: 'admin',
+    password: '',
+    localhostBypass: true,
+    version: 'v5.0.3',
+    webApiVersion: '2.11.2',
+  });
+  const envFixture = createMockEnvAndFs({
+    platform: 'win32',
+    fakeBinaryPath: 'C:\\Program Files\\qBittorrent\\qbittorrent.exe',
+  });
+
+  let launcherSettings = { downloadFolder: envFixture.tempDir };
+  const attemptedHosts = [];
+
+  try {
+    // Part A: localhost rejects with ECONNREFUSED (e.g. ::1 mismatch), 127.0.0.1 succeeds
+    const dm = createDownloadManager({
+      userDataPath: envFixture.userDataDir,
+      platformOverride: 'linux',
+      fsModule: envFixture.fakeFs,
+      osModule: envFixture.fakeOs,
+      envOverride: envFixture.env,
+      readSettings: () => launcherSettings,
+      writeSettings: (next) => {
+        launcherSettings = next;
+      },
+      backoffDelaysMs: [20],
+      maxStartupWaitMs: 300,
+      netTcpConnectFn: async (host) => {
+        attemptedHosts.push(`tcp:${host}`);
+        return host === '127.0.0.1';
+      },
+      fetchFn: async (url, opts) => {
+        const parsed = new URL(String(url));
+        attemptedHosts.push(`http:${parsed.hostname}`);
+        if (parsed.hostname === 'localhost') {
+          const err = new Error('fetch failed');
+          err.cause = { code: 'ECONNREFUSED' };
+          throw err;
+        }
+        return globalThis.fetch(url, opts);
+      },
+    });
+
+    const snap = await dm.saveTorrentConfig({
+      enabled: true,
+      host: 'localhost',
+      port: srv.port,
+      username: 'admin',
+    });
+    assert.equal(snap.torrentConnected, true, 'localhost config must fall back cleanly to 127.0.0.1');
+    assert.ok(attemptedHosts.includes('http:localhost'));
+    assert.ok(attemptedHosts.includes('http:127.0.0.1'));
+    await dm.shutdown();
+
+    // Part B: Windows launchQbitProcess slow PowerShell re-checks tasklist before fallback spawnFn
+    let tasklistChecks = 0;
+    let fallbackSpawnCount = 0;
+    const launchRes = await qbitLifecycle.launchQbitProcess(
+      { executablePath: 'C:\\Program Files\\qBittorrent\\qbittorrent.exe', minimized: true },
+      {
+        platform: 'win32',
+        fsModule: {
+          existsSync: () => true,
+        },
+        execFilePromise: async (file) => {
+          if (String(file).toLowerCase().includes('powershell')) {
+            // Simulate PowerShell timing out even though Start-Process actually started qBittorrent
+            return { ok: false, stdout: '', stderr: 'timed out' };
+          }
+          if (String(file).toLowerCase().includes('tasklist')) {
+            tasklistChecks += 1;
+            return {
+              ok: true,
+              stdout: '"qbittorrent.exe","4321","Console","1","25,000 K"',
+              stderr: '',
+            };
+          }
+          return { ok: false, stdout: '', stderr: '' };
+        },
+        spawnFn: () => {
+          fallbackSpawnCount += 1;
+          return { unref() {} };
+        },
+      }
+    );
+
+    assert.equal(tasklistChecks >= 1, true, 'Must re-check tasklist before falling back to spawnFn');
+    assert.equal(fallbackSpawnCount, 0, 'Must NOT spawn duplicate qbittorrent.exe when PowerShell actually started it');
+    assert.equal(launchRes.ok, true);
+  } finally {
+    await srv.close();
+    envFixture.cleanup();
+  }
+});
+
+test('15. HTTP .torrent URL fetches bencode metadata + uploads multipart file to qBittorrent WebUI and blocks unsafe SSRF .torrent URLs', async () => {
+  const srv = await startMockQbitWebUiServer({
+    username: 'admin',
+    password: '',
+    localhostBypass: true,
+    version: 'v5.0.3',
+    webApiVersion: '2.11.2',
+  });
+  const envFixture = createMockEnvAndFs({
+    platform: 'linux',
+    fakeBinaryPath: '/usr/bin/qbittorrent',
+  });
+  let launcherSettings = { downloadFolder: envFixture.tempDir };
+
+  // Minimal valid bencoded .torrent: d4:infod6:lengthi1024e4:name12:Ubuntu.24.0412:piece lengthi16384e6:pieces20:0123456789abcdefghijee
+  const infoDict = 'd6:lengthi1024e4:name12:Ubuntu.24.0412:piece lengthi16384e6:pieces20:0123456789abcdefghijee';
+  const torrentBytes = Buffer.from(`d4:info${infoDict.slice(0, -1)}ee`, 'utf8');
+  const fullTorrentBuf = Buffer.from(
+    'd4:infod6:lengthi1024e4:name12:Ubuntu.24.0412:piece lengthi16384e6:pieces20:0123456789abcdefghijee',
+    'utf8'
+  );
+  assert.ok(torrentBytes.length > 0);
+
+  try {
+    const dm = createDownloadManager({
+      userDataPath: envFixture.userDataDir,
+      platformOverride: 'linux',
+      fsModule: envFixture.fakeFs,
+      osModule: envFixture.fakeOs,
+      envOverride: envFixture.env,
+      readSettings: () => launcherSettings,
+      writeSettings: (next) => {
+        launcherSettings = next;
+      },
+      backoffDelaysMs: [20],
+      netTcpConnectFn: async () => true,
+      fetchFn: async (url, opts) => {
+        const s = String(url);
+        if (s === 'https://releases.ubuntu.com/24.04/ubuntu.torrent') {
+          return new Response(fullTorrentBuf, {
+            status: 200,
+            headers: { 'content-type': 'application/x-bittorrent' },
+          });
+        }
+        return globalThis.fetch(url, opts);
+      },
+    });
+
+    await dm.saveTorrentConfig({
+      enabled: true,
+      host: '127.0.0.1',
+      port: srv.port,
+      username: 'admin',
+    });
+
+    const task = await dm.startDownload({
+      title: 'Ubuntu Torrent',
+      url: 'https://releases.ubuntu.com/24.04/ubuntu.torrent',
+      channelGroup: 'uTorrent Mirror',
+    });
+    assert.equal(task.source, 'qbittorrent');
+
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline && srv.calls.addedMagnets.length === 0) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(srv.calls.addedMagnets.length, 1, 'Multipart .torrent payload must be posted to /api/v2/torrents/add');
+    assert.ok(
+      srv.calls.addedMagnets[0].includes('name="torrents"'),
+      'HTTP .torrent link should upload actual fetched torrent bytes when valid bencode'
+    );
+    const updatedTask = dm.getSnapshot().tasks.find((t) => t.id === task.id);
+    assert.ok(updatedTask.torrentHash && updatedTask.torrentHash.length === 40, 'Should extract infoHash from fetched bencode');
+    assert.equal(updatedTask.fileName, 'Ubuntu.24.04');
+
+    // SSRF negative case: HTTP .torrent pointing to loopback must be blocked before fetching
+    await assert.rejects(
+      () =>
+        dm.startDownload({
+          title: 'Private Torrent',
+          url: 'http://127.0.0.1:9000/secret.torrent',
+          channelGroup: 'Torrent',
+        }),
+      /valid http:\/\/, https:\/\/, or magnet:/i
+    );
+
+    await dm.shutdown();
+  } finally {
+    await srv.close();
+    envFixture.cleanup();
+  }
+});
+

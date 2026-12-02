@@ -161,7 +161,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Cache Electron & Electron Builder (Windows)
         uses: actions/cache@v4
@@ -178,9 +177,14 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          npm ci --no-audit --no-fund
+          if (Test-Path "package-lock.json") {
+            npm ci --no-audit --no-fund
+          } else {
+            Write-Host "package-lock.json not found; installing dependencies with npm install..."
+            npm install --no-audit --no-fund
+          }
           if ($LASTEXITCODE -ne 0) {
-            throw "npm ci failed with exit code $LASTEXITCODE"
+            throw "Dependency installation failed with exit code $LASTEXITCODE"
           }
 
           if (
@@ -240,11 +244,11 @@ jobs:
           }
 
           Write-Host "=== CJS test suite completed successfully ==="
-          Write-Host "=== Starting TypeScript hardware audit tests ==="
+          Write-Host "=== Starting TypeScript test suites ==="
 
-          node --import tsx --test --test-force-exit tests/hardwareAudit.ts.test.ts
+          node --import tsx --test --test-force-exit tests/*.ts.test.ts
           if ($LASTEXITCODE -ne 0) {
-            throw "Hardware audit test suite failed with exit code $LASTEXITCODE"
+            throw "TypeScript test suite failed with exit code $LASTEXITCODE"
           }
 
           Write-Host "=== All desktop & optimization test suites passed ==="
@@ -330,7 +334,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Cache Electron & Electron Builder (Linux)
         uses: actions/cache@v4
@@ -347,7 +350,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          npm ci --no-audit --no-fund
+          if [ -f "package-lock.json" ]; then
+            npm ci --no-audit --no-fund
+          else
+            echo "package-lock.json not found; installing dependencies with npm install..."
+            npm install --no-audit --no-fund
+          fi
 
           if [ ! -d "node_modules/@typescript/typescript-linux-x64" ] || [ ! -d "node_modules/@rolldown/binding-linux-x64-gnu" ]; then
             echo "Resolving Linux x64 optional native binaries..."
@@ -374,10 +382,11 @@ jobs:
 
       - name: Run desktop & optimization test suites
         shell: bash
+        timeout-minutes: 10
         run: |
           set -euo pipefail
-          node --test tests/*.cjs.test.cjs
-          npx tsx --test tests/hardwareAudit.ts.test.ts
+          node --test --test-force-exit tests/*.cjs.test.cjs
+          node --import tsx --test --test-force-exit tests/*.ts.test.ts
 
       - name: Install Electron & Electron Builder
         run: npm install --no-save --no-audit --no-fund electron electron-builder
@@ -478,7 +487,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Cache Electron & Electron Builder (macOS x64)
         uses: actions/cache@v4
@@ -497,7 +505,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          npm ci --no-audit --no-fund
+          if [ -f "package-lock.json" ]; then
+            npm ci --no-audit --no-fund
+          else
+            echo "package-lock.json not found; installing dependencies with npm install..."
+            npm install --no-audit --no-fund
+          fi
 
           if [ ! -d "node_modules/@typescript/typescript-darwin-x64" ] || [ ! -d "node_modules/@rolldown/binding-darwin-x64" ]; then
             echo "Resolving macOS x64 optional native binaries..."
@@ -522,10 +535,11 @@ jobs:
 
       - name: Run desktop & optimization test suites
         shell: bash
+        timeout-minutes: 10
         run: |
           set -euo pipefail
-          node --test tests/*.cjs.test.cjs
-          npx tsx --test tests/hardwareAudit.ts.test.ts tests/performanceOptimization.ts.test.ts
+          node --test --test-force-exit tests/*.cjs.test.cjs
+          node --import tsx --test --test-force-exit tests/*.ts.test.ts
 
       - name: Install Electron & Electron Builder and rebuild native deps
         shell: bash
@@ -667,7 +681,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Cache Electron & Electron Builder (macOS arm64)
         uses: actions/cache@v4
@@ -686,7 +699,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          npm ci --no-audit --no-fund
+          if [ -f "package-lock.json" ]; then
+            npm ci --no-audit --no-fund
+          else
+            echo "package-lock.json not found; installing dependencies with npm install..."
+            npm install --no-audit --no-fund
+          fi
 
           if [ ! -d "node_modules/@typescript/typescript-darwin-arm64" ] || [ ! -d "node_modules/@rolldown/binding-darwin-arm64" ]; then
             echo "Resolving macOS arm64 optional native binaries..."
@@ -711,10 +729,11 @@ jobs:
 
       - name: Run desktop & optimization test suites
         shell: bash
+        timeout-minutes: 10
         run: |
           set -euo pipefail
-          node --test tests/*.cjs.test.cjs
-          npx tsx --test tests/hardwareAudit.ts.test.ts tests/performanceOptimization.ts.test.ts
+          node --test --test-force-exit tests/*.cjs.test.cjs
+          node --import tsx --test --test-force-exit tests/*.ts.test.ts
 
       - name: Install Electron & Electron Builder and rebuild native deps
         shell: bash

@@ -325,10 +325,12 @@ export function getAppVersionString(): string {
   } catch {
     // ignore undefined define during isolated tests
   }
-  return '1.0.12';
+  return '1.0.0';
 }
 
+export const UPDATE_HISTORY_RESET_EPOCH = '2026-12-01-reset-v1.0.0';
 const LAST_SEEN_VERSION_KEY = 'secretarea_last_seen_app_version_v1';
+const UPDATE_HISTORY_EPOCH_KEY = 'secretarea_update_history_epoch_v1';
 
 export function getLastSeenAppVersion(): string | null {
   try {
@@ -868,5 +870,48 @@ export function setLocalOnboardedVersion(version: string | null): void {
     }
   } catch {
     // Ignore storage failures cleanly
+  }
+}
+
+export function ensureCleanUpdateHistoryEpoch(
+  currentVersion: string,
+  storageOverride?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null
+): { cleaned: boolean; previousVersion: string | null } {
+  try {
+    const store =
+      storageOverride !== undefined
+        ? storageOverride
+        : typeof localStorage !== 'undefined'
+        ? localStorage
+        : null;
+    if (!store) {
+      return { cleaned: false, previousVersion: null };
+    }
+    const cleanCurr = currentVersion.replace(/^v/i, '').trim() || '1.0.0';
+    const storedEpoch = store.getItem(UPDATE_HISTORY_EPOCH_KEY);
+    const storedSeen = store.getItem(LAST_SEEN_VERSION_KEY)?.trim() || null;
+    const storedOnboarded = store.getItem(ONBOARDED_VERSION_STORAGE_KEY)?.trim() || null;
+
+    const seenIsHigher = Boolean(storedSeen && compareAppVersions(storedSeen, cleanCurr) > 0);
+    const onboardedIsHigher = Boolean(
+      storedOnboarded && compareAppVersions(storedOnboarded, cleanCurr) > 0
+    );
+
+    if (storedEpoch !== UPDATE_HISTORY_RESET_EPOCH || seenIsHigher || onboardedIsHigher) {
+      const previousVersion = seenIsHigher ? storedSeen : onboardedIsHigher ? storedOnboarded : null;
+      if (seenIsHigher) {
+        store.removeItem(LAST_SEEN_VERSION_KEY);
+      }
+      if (onboardedIsHigher) {
+        store.setItem(ONBOARDED_VERSION_STORAGE_KEY, cleanCurr);
+      }
+      store.removeItem('secretarea_release_history_cache_v1');
+      store.removeItem('secretarea_changelog_cache_v1');
+      store.setItem(UPDATE_HISTORY_EPOCH_KEY, UPDATE_HISTORY_RESET_EPOCH);
+      return { cleaned: true, previousVersion };
+    }
+    return { cleaned: false, previousVersion: null };
+  } catch {
+    return { cleaned: false, previousVersion: null };
   }
 }

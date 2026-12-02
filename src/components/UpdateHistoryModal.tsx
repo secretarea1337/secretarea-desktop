@@ -83,7 +83,7 @@ export function UpdateHistoryModal({
         if (!entries || entries.length === 0) {
           entries = await fetchPublicReleaseHistory();
         }
-        if (Array.isArray(entries) && entries.length > 0) {
+        if (Array.isArray(entries)) {
           setRemoteReleases(entries);
         }
       } catch {
@@ -137,11 +137,16 @@ export function UpdateHistoryModal({
     let updateEntry: ReleaseChangelogEntry | null = null;
     let devEntry: ReleaseChangelogEntry | null = null;
     for (const rel of allReleases) {
+      const matchesAvailableUpdate = Boolean(
+        cleanAvailableUpdateVersion &&
+          compareReleaseVersions(rel.version, cleanAvailableUpdateVersion) === 0
+      );
       const status = classifyReleaseStatus({
         release: rel,
         currentVersion: cleanCurrentVersion,
         latestPublishedVersion,
         isDevMode: effectiveIsDevMode,
+        isUpdateAvailableOverride: matchesAvailableUpdate,
       });
       if (!updateEntry && status.isUpdateAvailable) {
         updateEntry = rel;
@@ -432,11 +437,16 @@ export function UpdateHistoryModal({
             </div>
           ) : (
             filteredReleases.map((release) => {
+              const matchesAvailableUpdate = Boolean(
+                cleanAvailableUpdateVersion &&
+                  compareReleaseVersions(release.version, cleanAvailableUpdateVersion) === 0
+              );
               const status = classifyReleaseStatus({
                 release,
                 currentVersion: cleanCurrentVersion,
                 latestPublishedVersion,
                 isDevMode: effectiveIsDevMode,
+                isUpdateAvailableOverride: matchesAvailableUpdate,
               });
               const counts = getReleaseCategoryCounts(release.items);
               const formattedDate = release.publishedAt

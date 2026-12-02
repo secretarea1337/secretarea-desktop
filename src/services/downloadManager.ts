@@ -48,6 +48,7 @@ export interface SecretAreaDownloadsBridge {
   saveQbitLifecyclePrefs: (
     prefs: Partial<QbitLifecyclePreferences>
   ) => Promise<DownloadManagerSnapshot | null>;
+  ensureConnected?: () => Promise<DownloadManagerSnapshot | null>;
   onUpdated: (callback: (snapshot: DownloadManagerSnapshot) => void) => () => void;
 }
 
@@ -134,10 +135,7 @@ export function detectDownloadSourceFromUrl(
   const groupLower = (channelGroup || '').toLowerCase();
   if (
     lower.startsWith('magnet:') ||
-    lower.endsWith('.torrent') ||
-    lower.includes('.torrent?') ||
-    groupLower.includes('magnet') ||
-    groupLower.includes('torrent')
+    /\.torrent(\?|$)/i.test(lower)
   ) {
     return 'qbittorrent';
   }
@@ -147,19 +145,54 @@ export function detectDownloadSourceFromUrl(
   if (lower.includes('mega.nz') || lower.includes('mega.co.nz') || groupLower.includes('mega')) {
     return 'mega';
   }
+  if (
+    groupLower.includes('magnet') ||
+    groupLower.includes('torrent') ||
+    groupLower.includes('utorrent')
+  ) {
+    return 'qbittorrent';
+  }
   return 'direct';
 }
 
 export function isValidDownloadInputUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
-  if (!trimmed) return false;
-  if (/^magnet:\?/i.test(trimmed)) return true;
+  if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return false;
+  if (/^magnet:\?/i.test(trimmed)) return !/\s/.test(trimmed);
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
   } catch {
     return false;
   }
+}
+
+export function isSafeExternalBrowserUrl(rawUrl: string): boolean {
+  return isValidDownloadInputUrl(rawUrl);
+}
+
+export function sanitizeCoverImageSrc(rawUrl?: string | null): string | undefined {
+  if (typeof rawUrl !== 'string') return undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 4096 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+    return undefined;
+  }
+  if (/^(?:\/assets\/|\.\/assets\/|assets\/|img\/)/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const proto = parsed.protocol.toLowerCase();
+    if ((proto === 'http:' || proto === 'https:') && !parsed.username && !parsed.password) {
+      return trimmed;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 export function buildMirrorDownloadPayload(
@@ -200,10 +233,12 @@ export function loadWebFallbackSnapshot(): DownloadManagerSnapshot {
       if (Array.isArray(parsed)) {
         tasks = parsed.map((rawItem) => {
           if (!rawItem || typeof rawItem !== 'object') return rawItem;
-          const item: DownloadTask =
-            rawItem.source === 'utorrent'
+          const item: DownloadTask = {
+            ...(rawItem.source === 'utorrent'
               ? { ...rawItem, source: 'qbittorrent' as const }
-              : rawItem;
+              : rawItem),
+            coverImage: sanitizeCoverImageSrc(rawItem.coverImage),
+          };
           if (
             item.status === 'completed' &&
             Number(item.totalBytes || 0) === 0 &&
@@ -323,7 +358,7 @@ export function createWebFallbackTask(payload: StartDownloadPayload): DownloadTa
     url: cleanUrl,
     source,
     channelGroup: payload.channelGroup || 'Direct Link',
-    coverImage: payload.coverImage,
+    coverImage: sanitizeCoverImageSrc(payload.coverImage),
     gameId: payload.gameId,
     gameTab: payload.gameTab,
     status: 'queued',

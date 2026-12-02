@@ -477,12 +477,72 @@ async function readMacSysctlAsync() {
     'hw.memsize',
     'hw.cpufrequency',
     'hw.cpufrequency_max',
+    'hw.l2cachesize',
+    'hw.l3cachesize',
+    'kern.hv_support',
     'kern.osproductversion',
     'kern.osversion',
   ];
   const res = await runExecSafe('sysctl', keys, 2000);
   if (!res.ok) return {};
   return parseMacSysctlOutput(res.stdout);
+}
+
+/**
+ * Parses `ioreg -r -c AppleSmartBattery` cleanly for real battery telemetry on MacBooks.
+ * Never fabricates values; returns null when no battery exists (e.g. Mac Mini / iMac / Mac Studio).
+ */
+async function readMacBatteryDetailsAsync() {
+  const res = await runExecSafe('ioreg', ['-r', '-c', 'AppleSmartBattery'], 2500);
+  if (!res.ok || !res.stdout) return null;
+  const text = res.stdout;
+  if (!/AppleSmartBattery/i.test(text)) return null;
+
+  const extractInt = (key) => {
+    const m = text.match(new RegExp(`"${key}"\\s*=\\s*(-?\\d+)`));
+    if (!m) return null;
+    const n = Number(m[1]);
+    return Number.isFinite(n) ? n : null;
+  };
+  const extractBool = (key) => {
+    const m = text.match(new RegExp(`"${key}"\\s*=\\s*(Yes|No|true|false)`, 'i'));
+    if (!m) return null;
+    return /^(yes|true)$/i.test(m[1]);
+  };
+
+  const designCapMah = extractInt('DesignCapacity');
+  const maxCapMah = extractInt('AppleRawMaxCapacity') ?? extractInt('NominalChargeCapacity') ?? extractInt('MaxCapacity');
+  const cycleCount = extractInt('CycleCount');
+  const voltageMv = extractInt('Voltage');
+  const amperageMa = extractInt('Amperage');
+  const isCharging = extractBool('IsCharging');
+  const externalConnected = extractBool('ExternalConnected');
+  const currentPct = extractInt('CurrentCapacity');
+
+  const designMwh =
+    designCapMah && voltageMv && designCapMah > 0 && voltageMv > 0
+      ? Math.round((designCapMah * voltageMv) / 1000)
+      : null;
+  const fullMwh =
+    maxCapMah && voltageMv && maxCapMah > 0 && voltageMv > 0
+      ? Math.round((maxCapMah * voltageMv) / 1000)
+      : null;
+  const rateWatts =
+    amperageMa !== null && voltageMv && voltageMv > 0
+      ? Number((Math.abs(amperageMa * voltageMv) / 1e6).toFixed(1))
+      : null;
+
+  return {
+    present: true,
+    chargePercent: currentPct !== null && currentPct >= 0 && currentPct <= 100 ? currentPct : null,
+    isCharging,
+    acConnected: externalConnected,
+    cycleCount: cycleCount !== null && cycleCount >= 0 ? cycleCount : null,
+    designCapacityMwh: designMwh,
+    fullChargeCapacityMwh: fullMwh,
+    voltageMv: voltageMv !== null && voltageMv > 0 ? voltageMv : null,
+    chargeRateWatts: rateWatts,
+  };
 }
 
 /**
@@ -587,5 +647,6 @@ module.exports = {
   readMacVmStatAsync,
   readMacSystemProfilerDisplaysAsync,
   readMacSysctlAsync,
+  readMacBatteryDetailsAsync,
   buildMetricAvailability,
 };

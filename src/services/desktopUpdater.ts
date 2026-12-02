@@ -93,6 +93,7 @@ export interface DesktopSettingsStatePayload {
   onboardingCompleted?: boolean;
   lastOnboardedVersion?: string | null;
   lastSeenVersion?: string | null;
+  justUpdatedSameVersion?: boolean;
   appVersion?: string;
   isPackaged: boolean;
   platform: string;

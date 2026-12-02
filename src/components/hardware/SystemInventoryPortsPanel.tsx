@@ -40,7 +40,14 @@ export function SystemInventoryPortsPanel({
   provenanceLabels,
   t,
 }: SystemInventoryPortsPanelProps) {
-  const [portTab, setPortTab] = useState<PortBucketTab>('confirmed_physical');
+  const [portTab, setPortTab] = useState<PortBucketTab>(() =>
+    inventory.ports.confirmedPhysical.length > 0
+      ? 'confirmed_physical'
+      : inventory.ports.controllers.length > 0
+      ? 'controller'
+      : 'connected_device'
+  );
+  const isDesktopMode = inventory.sourceMode === 'desktop_ipc';
 
   const isLaptop =
     inventory.system.formFactor === 'laptop' || inventory.system.formFactor === 'tablet_convertible';
@@ -122,7 +129,12 @@ export function SystemInventoryPortsPanel({
                   inventory.system.sensorBackends.smartctlAvailable ? 'smartctl' : null,
                 ]
                   .filter(Boolean)
-                  .join(', ') || 'OS Built-in CIM/WMI'
+                  .join(', ') ||
+                (snapshot.platform === 'linux'
+                  ? 'Linux sysfs / procfs / hwmon'
+                  : snapshot.platform === 'darwin'
+                  ? 'macOS sysctl / vm_stat / IOKit'
+                  : 'OS Built-in CIM/WMI')
               }
             />
           </div>
@@ -588,9 +600,16 @@ export function SystemInventoryPortsPanel({
               <span>{t.networkTitle}</span>
             </h4>
             <div className="space-y-2 max-h-64 overflow-y-auto pe-1">
-              {inventory.network.adapters
-                .filter((a) => a.kind !== 'virtual')
-                .map((a) => (
+              {(() => {
+                const physicalAdapters = inventory.network.adapters.filter((a) => a.kind !== 'virtual');
+                if (physicalAdapters.length === 0) {
+                  return (
+                    <div className="text-[12px] text-slate-500 dark:text-[#8b9bb4]">
+                      {t.noNetworkDetected || t.naValue}
+                    </div>
+                  );
+                }
+                return physicalAdapters.map((a) => (
                   <div
                     key={a.id}
                     className="rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200/80 dark:border-white/[0.06] p-3 text-[12px] space-y-0.5"
@@ -607,7 +626,8 @@ export function SystemInventoryPortsPanel({
                       {a.signalQualityPercent !== null ? ` · Signal ${a.signalQualityPercent}% (${a.rssiDbm} dBm)` : ''}
                     </div>
                   </div>
-                ))}
+                ));
+              })()}
             </div>
           </div>
 
@@ -618,7 +638,9 @@ export function SystemInventoryPortsPanel({
             </h4>
             <div className="space-y-1.5 max-h-64 overflow-y-auto pe-1">
               {inventory.peripherals.length === 0 && inventory.otherComponents.length === 0 ? (
-                <div className="text-[12px] text-slate-500 dark:text-[#8b9bb4]">{t.desktopOnlyHint}</div>
+                <div className="text-[12px] text-slate-500 dark:text-[#8b9bb4]">
+                  {isDesktopMode ? t.noPeripheralsDetected : t.desktopOnlyHint}
+                </div>
               ) : (
                 <>
                   {inventory.peripherals.map((p) => (

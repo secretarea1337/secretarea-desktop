@@ -63,6 +63,8 @@ import {
   formatBytes,
   formatDownloadSpeed,
   formatEta,
+  isSafeExternalBrowserUrl,
+  sanitizeCoverImageSrc,
 } from '../services/downloadManager';
 
 interface GameDetailModalProps {
@@ -1891,7 +1893,7 @@ export function GameDetailModal({
                       {game.parsedTools.length > 0 ? (
                         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 sm:gap-3">
                           {game.parsedTools
-                            .filter((tool) => /^https?:\/\//i.test((tool.url || '').trim()))
+                            .filter((tool) => isSafeExternalBrowserUrl(tool.url || ''))
                             .map((tool, i) => (
                             <motion.a
                               key={`${tool.name}-${i}`}
@@ -2411,7 +2413,7 @@ export function GameDetailModal({
                                     </button>
                                   ) : (
                                     <a
-                                      href={/^magnet:\?/i.test(mirror.url) ? mirror.url : /^https?:\/\//i.test(mirror.url) ? mirror.url : '#'}
+                                      href={isSafeExternalBrowserUrl(mirror.url) ? mirror.url.trim() : '#'}
                                       onClick={() => onStartDownload?.(mirror, game)}
                                       className="group relative overflow-hidden flex-1 sm:flex-initial inline-flex items-center justify-center gap-2.5 px-4 sm:px-5 py-2.5 bg-[var(--sa-accent)] hover:bg-[var(--sa-accent-hover)] text-[var(--sa-accent-fg)] text-[13px] font-semibold transition-colors"
                                     >
@@ -2462,7 +2464,7 @@ export function GameDetailModal({
                                   </button>
                                 ) : (
                                   <a
-                                    href={/^https?:\/\//i.test(mirror.url) ? mirror.url : '#'}
+                                    href={isSafeExternalBrowserUrl(mirror.url) ? mirror.url.trim() : '#'}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={() => onStartDownload?.(mirror, game)}
@@ -2476,9 +2478,9 @@ export function GameDetailModal({
                                   </a>
                                 )}
 
-                                {isDesktopApp && /^https?:\/\//i.test(mirror.url) && (
+                                {isDesktopApp && isSafeExternalBrowserUrl(mirror.url) && (
                                   <a
-                                    href={mirror.url}
+                                    href={mirror.url.trim()}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     title={tr.downloads.detailOpenExternal}
@@ -2647,7 +2649,7 @@ export function GameDetailModal({
         onClose={() => setIsHvGuideOpen(false)}
       />
 
-      {lightboxImageUrl && (
+      {lightboxImageUrl && sanitizeCoverImageSrc(lightboxImageUrl) && (
         <div
           role="dialog"
           aria-modal="true"
@@ -2664,7 +2666,7 @@ export function GameDetailModal({
             <X className="w-5 h-5" />
           </button>
           <img
-            src={lightboxImageUrl}
+            src={sanitizeCoverImageSrc(lightboxImageUrl)}
             alt={`${game.name} screenshot`}
             referrerPolicy="no-referrer"
             onClick={(e) => e.stopPropagation()}

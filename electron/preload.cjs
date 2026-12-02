@@ -100,6 +100,7 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
     quitQbit: () => ipcRenderer.invoke('downloads:quit-qbit'),
     applyDetectedPort: (port) => ipcRenderer.invoke('downloads:apply-detected-port', port),
     saveQbitLifecyclePrefs: (prefs) => ipcRenderer.invoke('downloads:save-qbit-lifecycle-prefs', prefs),
+    ensureConnected: () => ipcRenderer.invoke('downloads:ensure-connected'),
     onUpdated: (callback) => {
       if (typeof callback !== 'function') {
         return () => {};

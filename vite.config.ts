@@ -62,6 +62,20 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.resolve(distDir, 'build-meta.json'),
+              JSON.stringify(
+                {
+                  version: APP_VERSION,
+                  builtAt: new Date().toISOString(),
+                },
+                null,
+                2
+              ),
+              'utf8'
+            );
+          }
         },
       },
     ],

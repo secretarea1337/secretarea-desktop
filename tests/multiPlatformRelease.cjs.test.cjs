@@ -166,6 +166,10 @@ test('GitHub Actions workflow builds Windows, Linux, and macOS (x64 & arm64) and
   }
 
   assert.equal(yml.includes('npm ci --no-audit --no-fund'), true);
+  assert.equal(yml.includes('npm install --no-audit --no-fund'), true);
+  assert.equal(/cache:\s*npm/.test(yml), false, 'Do not enable setup-node cache: npm when package-lock.json may be absent');
+  assert.equal((yml.match(/tests\/\*\.cjs\.test\.cjs/g) || []).length, 4, 'All 4 OS jobs must execute tests/*.cjs.test.cjs');
+  assert.equal((yml.match(/tests\/\*\.ts\.test\.ts/g) || []).length, 4, 'All 4 OS jobs must execute tests/*.ts.test.ts');
   assert.equal(yml.includes('actions/cache@v4'), true);
 });
 

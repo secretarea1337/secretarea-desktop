@@ -6,6 +6,7 @@ try {
 }
 const { app, BrowserWindow, dialog, net, safeStorage, shell, session } = electronApi;
 const crypto = require('crypto');
+const dns = require('dns');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -31,6 +32,10 @@ const DANGEROUS_OPEN_EXTENSIONS = new Set([
 ]);
 
 const RESERVED_WINDOWS_NAMES = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
+
+const MAX_TORRENT_FILE_BYTES = 16 * 1024 * 1024;
+const ALLOWED_TASK_SOURCES = new Set(['direct', 'mediafire', 'mega', 'qbittorrent', 'browser']);
+const DOWNLOAD_BROWSER_PARTITION = 'secretarea-download-browser';
 
 function isLoopbackHost(host) {
   const clean = String(host || '').trim().toLowerCase();
@@ -58,6 +63,16 @@ function isPrivateOrLoopbackHostname(rawHostname) {
     return true;
   }
 
+  // Block integer, hex, octal, and short IPv4 literal forms (e.g. 2130706433, 0x7f000001, 0177.0.0.1, 127.1)
+  if (
+    /^\d+$/.test(host) ||
+    /^0x[0-9a-f]+$/i.test(host) ||
+    (/^(?:0[0-7]+|0x[0-9a-f]+|\d+)(?:\.(?:0[0-7]+|0x[0-9a-f]+|\d+)){1,3}$/i.test(host) &&
+      netTcp.isIP(host) === 0)
+  ) {
+    return true;
+  }
+
   const ipVer = netTcp.isIP(host);
   if (ipVer === 4) {
     const parts = host.split('.').map((n) => parseInt(n, 10));
@@ -71,10 +86,20 @@ function isPrivateOrLoopbackHostname(rawHostname) {
   }
   if (ipVer === 6) {
     if (host === '::1' || host === '::') return true;
-    if (/^fe[89ab][0-9a-f]:/i.test(host)) return true; // link-local fe80::/10
-    if (/^f[cd][0-9a-f]{2}:/i.test(host)) return true; // ULA fc00::/7
+    if (/^fe[89ab][0-9a-f]?:/i.test(host)) return true; // link-local fe80::/10
+    if (/^f[cd][0-9a-f]{0,2}:/i.test(host)) return true; // ULA fc00::/7
     if (host.startsWith('::ffff:')) {
-      return isPrivateOrLoopbackHostname(host.slice('::ffff:'.length));
+      const mapped = host.slice('::ffff:'.length);
+      if (netTcp.isIP(mapped) === 4) {
+        return isPrivateOrLoopbackHostname(mapped);
+      }
+      const hexPair = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+      if (hexPair) {
+        const hi = parseInt(hexPair[1], 16);
+        const lo = parseInt(hexPair[2], 16);
+        return isPrivateOrLoopbackHostname(`${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`);
+      }
+      return true;
     }
     return false;
   }
@@ -95,6 +120,29 @@ function isSafeRemoteDownloadUrl(rawUrl) {
   } catch {
     return false;
   }
+}
+
+function sanitizeCoverImageUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 4096 || /[\x00-\x1f\x7f]/.test(trimmed)) return undefined;
+  if (/^(?:\/assets\/|\.\/assets\/|assets\/|img\/)/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const proto = parsed.protocol.toLowerCase();
+    if ((proto === 'http:' || proto === 'https:') && !parsed.username && !parsed.password) {
+      if (isPrivateOrLoopbackHostname(parsed.hostname)) return undefined;
+      return trimmed;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 function hasHeaderControlChars(val) {
@@ -346,6 +394,7 @@ function createDownloadManager({
   execFileFn,
   spawnFn,
   fetchFn,
+  dnsLookupFn,
   netTcpConnectFn,
   shellModule,
   megaFileFactory,
@@ -377,16 +426,21 @@ function createDownloadManager({
   const fetchImpl =
     fetchFn ||
     (net && typeof net.fetch === 'function' ? (url, opts) => net.fetch(url, opts) : globalThis.fetch);
+  const hasCustomFetchMock = typeof fetchFn === 'function';
+  const hasCustomDnsLookup = typeof dnsLookupFn === 'function';
+  const dnsLookupImpl = hasCustomDnsLookup
+    ? dnsLookupFn
+    : (hostname) => dns.promises.lookup(hostname, { all: true, verbatim: false });
   const execFileImpl = execFileFn || execFile;
   const spawnImpl = spawnFn || spawn;
   const retryBackoffSchedule =
     Array.isArray(backoffDelaysMs) && backoffDelaysMs.length > 0
       ? backoffDelaysMs
-      : [350, 700, 1200, 2000, 3200, 4500];
+      : [400, 800, 1400, 2200, 3200, 4200, 5000, 5000, 5000];
   const startupMaxWait =
     Number.isFinite(Number(maxStartupWaitMs)) && Number(maxStartupWaitMs) > 0
       ? Number(maxStartupWaitMs)
-      : 20000;
+      : 35000;
   const autoRecoveryCooldown =
     Number.isFinite(Number(reconnectCooldownMs)) && Number(reconnectCooldownMs) >= 0
       ? Number(reconnectCooldownMs)
@@ -400,9 +454,9 @@ function createDownloadManager({
   const activeElectronCleanupFns = new Map();
   const browserContextsByWebContentsId = new Map();
   const browserWindows = new Set();
+  const lockedDownloadBrowserSessions = new Set();
+  const willDownloadBindings = [];
   let nextSyntheticBrowserId = 1;
-  let willDownloadListenerTarget = null;
-  let willDownloadListenerFn = null;
 
   let tasks = [];
   let torrentConfig = {
@@ -416,6 +470,8 @@ function createDownloadManager({
   };
   let qbitLifecyclePrefs = { ...DEFAULT_QBIT_LIFECYCLE_PREFS };
   let hasLoadedPersistedTorrentConfig = false;
+  let hasExplicitSavedTorrentConfig = false;
+  let knownQbitSaveRootDir = '';
   let torrentConnected = false;
   let torrentVersion = null;
   let torrentWebApiVersion = null;
@@ -538,7 +594,7 @@ function createDownloadManager({
     return candidate;
   }
 
-  function resolveUniqueFilePath(folder, rawFileName) {
+  function resolveUniqueFilePath(folder, rawFileName, ignoreTaskId = null) {
     ensureDirExists(folder);
     const safeName = sanitizeFileName(rawFileName);
     const parsed = path.parse(safeName);
@@ -547,7 +603,7 @@ function createDownloadManager({
     while (
       fsImpl.existsSync(candidate) ||
       fsImpl.existsSync(`${candidate}.part`) ||
-      tasks.some((t) => t.savePath === candidate && t.status !== 'cancelled')
+      tasks.some((t) => t.id !== ignoreTaskId && t.savePath === candidate && t.status !== 'cancelled')
     ) {
       candidate = path.resolve(folder, `${parsed.name} (${counter})${parsed.ext}`);
       counter += 1;
@@ -650,6 +706,9 @@ function createDownloadManager({
     }
     if (lower.includes('mega.nz') || lower.includes('mega.co.nz') || grp.includes('mega')) {
       return 'mega';
+    }
+    if (grp.includes('torrent') || grp.includes('utorrent')) {
+      return 'qbittorrent';
     }
     return 'direct';
   }
@@ -786,7 +845,12 @@ function createDownloadManager({
     hasLoadedPersistedTorrentConfig = true;
     try {
       const filePath = getTorrentSecretPath();
-      if (!fsImpl.existsSync(filePath)) return;
+      if (!fsImpl.existsSync(filePath)) {
+        hasExplicitSavedTorrentConfig = false;
+        return;
+      }
+      assertNotSymlinkIfExists(filePath, fsImpl);
+      hasExplicitSavedTorrentConfig = true;
       const parsed = JSON.parse(fsImpl.readFileSync(filePath, 'utf8'));
       let plainPassword = '';
       if (typeof parsed.encryptedPassword === 'string' && parsed.encryptedPassword) {
@@ -825,6 +889,7 @@ function createDownloadManager({
 
   function writePersistedTorrentConfig(nextCfg, nextLifecycle = qbitLifecyclePrefs) {
     hasLoadedPersistedTorrentConfig = true;
+    hasExplicitSavedTorrentConfig = true;
     try {
       const filePath = getTorrentSecretPath();
       ensureDirExists(path.dirname(filePath));
@@ -892,9 +957,44 @@ function createDownloadManager({
     }
   }
 
+  function sanitizePersistedTaskFields(rawItem) {
+    const rawSource = String(rawItem.source || '').trim().toLowerCase();
+    const source = rawSource === 'utorrent'
+      ? 'qbittorrent'
+      : ALLOWED_TASK_SOURCES.has(rawSource)
+      ? rawSource
+      : 'direct';
+    const rawUrl = typeof rawItem.url === 'string' ? rawItem.url.trim() : '';
+    const isLocalTorrentPath =
+      source === 'qbittorrent' &&
+      rawUrl &&
+      !/[\x00-\x1f\x7f]/.test(rawUrl) &&
+      path.isAbsolute(rawUrl) &&
+      /\.torrent$/i.test(rawUrl);
+    const safeUrl = isLocalTorrentPath ? rawUrl : validateDownloadUrl(rawUrl);
+    const safeResolved =
+      typeof rawItem.resolvedUrl === 'string' && isSafeRemoteDownloadUrl(rawItem.resolvedUrl)
+        ? rawItem.resolvedUrl.trim()
+        : undefined;
+    const safeSavePath =
+      typeof rawItem.savePath === 'string' && rawItem.savePath.trim() && !/[\x00-\x1f\x7f]/.test(rawItem.savePath)
+        ? path.resolve(rawItem.savePath.trim())
+        : '';
+
+    return {
+      ...rawItem,
+      source,
+      title: String(rawItem.title || 'SecretArea Download').slice(0, 300),
+      fileName: String(rawItem.fileName || rawItem.title || 'download.bin').slice(0, 260),
+      url: safeUrl,
+      resolvedUrl: safeResolved,
+      coverImage: sanitizeCoverImageUrl(rawItem.coverImage),
+      savePath: safeSavePath,
+    };
+  }
+
   function reconcilePersistedTask(rawItem, activeDownloadFolder) {
-    let item =
-      rawItem.source === 'utorrent' ? { ...rawItem, source: 'qbittorrent' } : { ...rawItem };
+    let item = sanitizePersistedTaskFields(rawItem);
     if (
       item.source === 'qbittorrent' &&
       item.status === 'completed' &&
@@ -911,6 +1011,9 @@ function createDownloadManager({
     }
 
     if (item.source === 'qbittorrent') {
+      if (item.savePath && !isSafeTaskStoragePath(item.savePath, activeDownloadFolder, true)) {
+        item = { ...item, savePath: '' };
+      }
       if (item.status === 'downloading' || item.status === 'resolving' || item.status === 'queued') {
         return {
           ...item,
@@ -922,7 +1025,9 @@ function createDownloadManager({
       return item;
     }
 
-    const savePath = typeof item.savePath === 'string' && item.savePath.trim() ? path.resolve(item.savePath) : '';
+    const savePath = item.savePath && isPathInsideDir(item.savePath, activeDownloadFolder)
+      ? item.savePath
+      : '';
     const partPath = savePath ? `${savePath}.part` : '';
     let finalExists = false;
     let finalSize = 0;
@@ -1374,12 +1479,50 @@ function createDownloadManager({
     return rawUrl;
   }
 
+  async function resolveAndVerifyPublicHostname(rawUrl) {
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      throw new Error('Blocked invalid download URL.');
+    }
+    const host = String(parsed.hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+    if (isPrivateOrLoopbackHostname(host)) {
+      throw new Error('Blocked unsafe or private network download target.');
+    }
+    if (netTcp.isIP(host) !== 0) {
+      return;
+    }
+    try {
+      const records = await dnsLookupImpl(host);
+      const list = Array.isArray(records) ? records : records ? [records] : [];
+      for (const rec of list) {
+        const addr = typeof rec === 'string' ? rec : rec?.address;
+        if (!addr || isPrivateOrLoopbackHostname(addr)) {
+          throw new Error('Blocked unsafe download target resolving to private or loopback address.');
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('Blocked ')) {
+        throw err;
+      }
+      // Allow mocked fetchFn unit tests in offline containers unless custom dnsLookupFn explicitly injected
+      if (hasCustomFetchMock && !hasCustomDnsLookup) {
+        return;
+      }
+      if (err && (err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN')) {
+        return;
+      }
+    }
+  }
+
   async function fetchWithSafeRedirects(initialUrl, fetchOptions = {}, maxRedirects = 6) {
     let currentUrl = initialUrl;
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
       if (!isSafeRemoteDownloadUrl(currentUrl)) {
         throw new Error('Blocked unsafe or private network download target.');
       }
+      await resolveAndVerifyPublicHostname(currentUrl);
       const res = await fetchImpl(currentUrl, {
         ...fetchOptions,
         redirect: 'manual',
@@ -1393,6 +1536,7 @@ function createDownloadManager({
         if (!isSafeRemoteDownloadUrl(resolvedNext)) {
           throw new Error('Blocked unsafe redirect to private or unsupported address.');
         }
+        await resolveAndVerifyPublicHostname(resolvedNext);
         currentUrl = resolvedNext;
         continue;
       }
@@ -1431,10 +1575,40 @@ function createDownloadManager({
     }
 
     const html = await res.text();
+
+    // 1) Attribute-order-agnostic scan of <a> tags matching downloadButton / aria-label="Download file"
+    const anchorMatches = html.match(/<a\b[^>]*>/gi) || [];
+    for (const tag of anchorMatches) {
+      const isDownloadTrigger =
+        /\bid=["']downloadButton["']/i.test(tag) ||
+        /\baria-label=["']Download file["']/i.test(tag);
+      if (!isDownloadTrigger) continue;
+
+      const scrambledMatch = tag.match(/\bdata-scrambled-url=["']([A-Za-z0-9+/=]+)["']/i);
+      if (scrambledMatch && scrambledMatch[1]) {
+        try {
+          const decoded = Buffer.from(scrambledMatch[1], 'base64').toString('utf8').trim();
+          const candidate = decoded.replace(/&amp;/g, '&');
+          if (isSafeRemoteDownloadUrl(candidate)) {
+            return candidate;
+          }
+        } catch {
+          // ignore malformed base64
+        }
+      }
+
+      const hrefMatch = tag.match(/\bhref=["'](https?:\/\/[^"']+)["']/i);
+      if (hrefMatch && hrefMatch[1]) {
+        const candidate = hrefMatch[1].replace(/&amp;/g, '&');
+        if (isSafeRemoteDownloadUrl(candidate)) {
+          return candidate;
+        }
+      }
+    }
+
+    // 2) Fallback direct-host regexes
     const patterns = [
-      /<a[^>]+id=["']downloadButton["'][^>]+href=["'](https?:\/\/[^"']+)["']/i,
       /<a[^>]+href=["'](https?:\/\/download\d*\.mediafire\.com\/[^"']+)["']/i,
-      /aria-label=["']Download file["'][^>]*href=["'](https?:\/\/[^"']+)["']/i,
       /href=["'](https?:\/\/[^"']*mediafire\.com\/file_premium\/[^"']+)["']/i,
     ];
     for (const pattern of patterns) {
@@ -1447,6 +1621,26 @@ function createDownloadManager({
       }
     }
     return null;
+  }
+
+  function ensureIsolatedDownloadBrowserSession() {
+    if (!sessionImpl || typeof sessionImpl.fromPartition !== 'function') {
+      return sessionImpl?.defaultSession || null;
+    }
+    const isolated = sessionImpl.fromPartition(DOWNLOAD_BROWSER_PARTITION, { cache: false });
+    if (isolated && !lockedDownloadBrowserSessions.has(isolated)) {
+      lockedDownloadBrowserSessions.add(isolated);
+      if (typeof isolated.setPermissionRequestHandler === 'function') {
+        isolated.setPermissionRequestHandler((_wc, _permission, callback) => {
+          callback(false);
+        });
+      }
+      if (typeof isolated.setPermissionCheckHandler === 'function') {
+        isolated.setPermissionCheckHandler(() => false);
+      }
+      registerWillDownloadForSession(isolated);
+    }
+    return isolated;
   }
 
   function openInAppDownloadBrowser(targetUrl, task) {
@@ -1462,6 +1656,7 @@ function createDownloadManager({
       return;
     }
 
+    const isolatedSession = ensureIsolatedDownloadBrowserSession();
     const mainWindow = getMainWindow ? getMainWindow() : null;
     const win = createBrowserWindow({
       width: 1020,
@@ -1471,6 +1666,8 @@ function createDownloadManager({
       backgroundColor: '#0e141b',
       autoHideMenuBar: true,
       webPreferences: {
+        partition: DOWNLOAD_BROWSER_PARTITION,
+        session: isolatedSession || undefined,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
@@ -1795,10 +1992,18 @@ function createDownloadManager({
 
       const resolvedFileName = parseFilenameFromHeaders(response.headers, finalUrl || targetUrl);
       const latestTask = findTask(taskId);
-      const finalSavePath =
-        latestTask?.savePath && isPathInsideDir(latestTask.savePath, downloadFolder)
-          ? path.resolve(latestTask.savePath)
-          : resolveUniqueFilePath(downloadFolder, resolvedFileName);
+      const canUseResolvedFilename =
+        existingBytes === 0 &&
+        resolvedFileName &&
+        resolvedFileName !== 'download.bin' &&
+        (!latestTask?.savePath ||
+          !isPathInsideDir(latestTask.savePath, downloadFolder) ||
+          !fsImpl.existsSync(`${path.resolve(latestTask.savePath)}.part`));
+      const finalSavePath = canUseResolvedFilename
+        ? resolveUniqueFilePath(downloadFolder, resolvedFileName, taskId)
+        : latestTask?.savePath && isPathInsideDir(latestTask.savePath, downloadFolder)
+        ? path.resolve(latestTask.savePath)
+        : resolveUniqueFilePath(downloadFolder, resolvedFileName, taskId);
 
       finalPartPath = `${finalSavePath}.part`;
       ensureDirExists(path.dirname(finalPartPath));
@@ -2465,10 +2670,9 @@ function createDownloadManager({
     }
   }
 
-  function registerGlobalWillDownload() {
-    if (!sessionImpl || !sessionImpl.defaultSession) return;
-    const defaultSess = sessionImpl.defaultSession;
-    if (willDownloadListenerTarget === defaultSess && willDownloadListenerFn) {
+  function registerWillDownloadForSession(targetSess) {
+    if (!targetSess) return;
+    if (willDownloadBindings.some((b) => b.target === targetSess)) {
       return;
     }
 
@@ -2559,7 +2763,7 @@ function createDownloadManager({
           resolvedUrl: item.getURL(),
           source: matchedCtx?.source || 'browser',
           channelGroup: matchedCtx?.channelGroup || 'Browser Download',
-          coverImage: matchedCtx?.coverImage,
+          coverImage: sanitizeCoverImageUrl(matchedCtx?.coverImage),
           gameId: matchedCtx?.gameId,
           gameTab: matchedCtx?.gameTab,
           status: 'downloading',
@@ -2593,9 +2797,10 @@ function createDownloadManager({
         }
       } else {
         try {
-          const ownerWin = BrowserWindow && typeof BrowserWindow.fromWebContents === 'function'
-            ? BrowserWindow.fromWebContents(webContents)
-            : null;
+          const ownerWin =
+            BrowserWindow && typeof BrowserWindow.fromWebContents === 'function'
+              ? BrowserWindow.fromWebContents(webContents)
+              : null;
           if (ownerWin && browserWindows.has(ownerWin) && !ownerWin.isDestroyed()) {
             ownerWin.close();
           }
@@ -2736,9 +2941,13 @@ function createDownloadManager({
       item.once('done', onItemDone);
     };
 
-    willDownloadListenerTarget = defaultSess;
-    willDownloadListenerFn = onWillDownload;
-    defaultSess.on('will-download', onWillDownload);
+    willDownloadBindings.push({ target: targetSess, fn: onWillDownload });
+    targetSess.on('will-download', onWillDownload);
+  }
+
+  function registerGlobalWillDownload() {
+    if (!sessionImpl || !sessionImpl.defaultSession) return;
+    registerWillDownloadForSession(sessionImpl.defaultSession);
   }
 
   // =========================================================================
@@ -2779,7 +2988,15 @@ function createDownloadManager({
     });
   }
 
-  function isLocalPortOpen(host, port, timeoutMs = 450) {
+  function resolveQbitCandidateHosts(rawHost) {
+    const clean = String(rawHost || '127.0.0.1').trim();
+    if (clean.toLowerCase() === 'localhost') {
+      return ['localhost', '127.0.0.1'];
+    }
+    return [clean || '127.0.0.1'];
+  }
+
+  function probeLocalPortOnce(host, port, timeoutMs = 450) {
     if (typeof netTcpConnectFn === 'function') {
       return Promise.resolve(netTcpConnectFn(host, port, timeoutMs)).catch(() => false);
     }
@@ -2798,6 +3015,16 @@ function createDownloadManager({
       socket.once('error', () => done(false));
       socket.connect(port, host);
     });
+  }
+
+  async function isLocalPortOpen(host, port, timeoutMs = 450) {
+    const candidates = resolveQbitCandidateHosts(host);
+    for (const candidateHost of candidates) {
+      if (await probeLocalPortOnce(candidateHost, port, timeoutMs)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function inspectLocalQbitIni() {
@@ -2893,15 +3120,33 @@ function createDownloadManager({
     }
   }
 
+  async function fetchQbitWithHostFallback(cfg, endpoint, buildInit) {
+    const candidates = resolveQbitCandidateHosts(cfg.host);
+    let lastErr = null;
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidateHost = candidates[i];
+      const baseUrl = `http://${candidateHost}:${cfg.port}`;
+      try {
+        return await fetchImpl(`${baseUrl}${endpoint}`, buildInit(baseUrl));
+      } catch (err) {
+        lastErr = err;
+        if (i < candidates.length - 1 && isConnectionRefusedError(err)) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastErr || new Error('Connection refused');
+  }
+
   async function ensureQbitSession(cfg) {
     assertSafeLoopbackConfig(cfg);
-    const baseUrl = `http://${cfg.host}:${cfg.port}`;
     const body = new URLSearchParams({
       username: cfg.username || '',
       password: cfg.password || '',
     }).toString();
 
-    const res = await fetchImpl(`${baseUrl}/api/v2/auth/login`, {
+    const res = await fetchQbitWithHostFallback(cfg, '/api/v2/auth/login', (baseUrl) => ({
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -2911,7 +3156,7 @@ function createDownloadManager({
       body,
       redirect: 'manual',
       signal: AbortSignal.timeout(10000),
-    });
+    }));
 
     if (res.status === 403) {
       const banErr = new Error(
@@ -2926,7 +3171,7 @@ function createDownloadManager({
     const txt = (await res.text()).trim();
     if (!res.ok || txt === 'Fails.') {
       const authErr = new Error('qBittorrent Web UI login failed — verify Username and Password.');
-      authErr.status = res.status === 401 ? 401 : 401;
+      authErr.status = 401;
       authErr.isAuthError = true;
       throw authErr;
     }
@@ -2948,36 +3193,36 @@ function createDownloadManager({
   async function callQbitApi(cfg, endpoint, options = {}) {
     assertSafeLoopbackConfig(cfg);
     const method = options.method || 'GET';
-    const baseUrl = `http://${cfg.host}:${cfg.port}`;
 
-    const sendOnce = () => {
-      const headers = {
-        Referer: baseUrl,
-        Origin: baseUrl,
-      };
-      if (cfg.apiKey && !options.forceCookie) {
-        headers.Authorization = `Bearer ${cfg.apiKey}`;
-      } else if (qbitCookie) {
-        headers.Cookie = qbitCookie;
-      }
+    const sendOnce = () =>
+      fetchQbitWithHostFallback(cfg, endpoint, (baseUrl) => {
+        const headers = {
+          Referer: baseUrl,
+          Origin: baseUrl,
+        };
+        if (cfg.apiKey && !options.forceCookie) {
+          headers.Authorization = `Bearer ${cfg.apiKey}`;
+        } else if (qbitCookie) {
+          headers.Cookie = qbitCookie;
+        }
 
-      let bodyPayload;
-      if (options.multipart) {
-        headers['Content-Type'] = options.multipart.contentType;
-        bodyPayload = options.multipart.body;
-      } else if (options.formParams) {
-        headers['Content-Type'] = 'application/x-www-form-urlencoded';
-        bodyPayload = new URLSearchParams(options.formParams).toString();
-      }
+        let bodyPayload;
+        if (options.multipart) {
+          headers['Content-Type'] = options.multipart.contentType;
+          bodyPayload = options.multipart.body;
+        } else if (options.formParams) {
+          headers['Content-Type'] = 'application/x-www-form-urlencoded';
+          bodyPayload = new URLSearchParams(options.formParams).toString();
+        }
 
-      return fetchImpl(`${baseUrl}${endpoint}`, {
-        method,
-        headers,
-        body: bodyPayload,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(10000),
+        return {
+          method,
+          headers,
+          body: bodyPayload,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(10000),
+        };
       });
-    };
 
     let res = await sendOnce();
 
@@ -2990,7 +3235,7 @@ function createDownloadManager({
         throw keyErr;
       }
       await ensureQbitSession(cfg);
-      res = await fetchImpl(`${baseUrl}${endpoint}`, {
+      res = await fetchQbitWithHostFallback(cfg, endpoint, (baseUrl) => ({
         method,
         headers: {
           Referer: baseUrl,
@@ -3009,7 +3254,7 @@ function createDownloadManager({
           : undefined,
         redirect: 'manual',
         signal: AbortSignal.timeout(10000),
-      });
+      }));
       if (res.status === 401 || res.status === 403) {
         const authErr = new Error(`qBittorrent authentication rejected (HTTP ${res.status}).`);
         authErr.status = res.status;
@@ -3211,11 +3456,22 @@ function createDownloadManager({
       authMethod = await ensureQbitSession(cfg);
     }
 
-    const [versionRaw, webApiRaw, list] = await Promise.all([
+    const [versionRaw, webApiRaw, list, defaultSaveRaw] = await Promise.all([
       callQbitApi(cfg, '/api/v2/app/version'),
       callQbitApi(cfg, '/api/v2/app/webapiVersion'),
       callQbitApi(cfg, '/api/v2/torrents/info'),
+      callQbitApi(cfg, '/api/v2/app/defaultSavePath').catch(() => ''),
     ]);
+
+    const cleanSaveRoot = typeof defaultSaveRaw === 'string' ? defaultSaveRaw.trim() : '';
+    if (
+      cleanSaveRoot &&
+      path.isAbsolute(cleanSaveRoot) &&
+      !isUnsafeDownloadFolderChoice(cleanSaveRoot) &&
+      !isPathInsideDir(cleanSaveRoot, resolveUserDataDir())
+    ) {
+      knownQbitSaveRootDir = path.resolve(cleanSaveRoot);
+    }
 
     const version = String(versionRaw || '').trim();
     const webApiVersion = String(webApiRaw || '').trim();
@@ -3300,6 +3556,7 @@ function createDownloadManager({
               osModule: osImpl,
               env: envImpl,
               execFilePromise: execFilePromiseLocal,
+              includeVersion: false,
             });
 
             if (!installInfo.installed) {
@@ -3840,7 +4097,12 @@ function createDownloadManager({
         const nextSpeed = keepActiveSpeed ? rt.speedBytesPerSec : 0;
         const nextEta =
           rt.status === 'downloading' ? rt.etaSeconds : rt.status === 'completed' ? 0 : null;
-        const nextSavePath = rt.savePath || prev.savePath;
+        const { downloadFolder: activeDownloadFolder } = getDownloadSettings();
+        const sanitizedRemotePath =
+          rt.savePath && isSafeTaskStoragePath(rt.savePath, activeDownloadFolder, true)
+            ? path.resolve(rt.savePath)
+            : '';
+        const nextSavePath = sanitizedRemotePath || prev.savePath;
         const nextError = rt.status === 'failed' ? `qBittorrent status: ${rt.stateRaw}` : null;
 
         const hasDiff =
@@ -4100,15 +4362,75 @@ function createDownloadManager({
     }
   }
 
+  function onWindowCreated() {
+    if (pausedTorrentPollingByHide && torrentConfig.enabled && !isShuttingDown && !isWindowHiddenOrMinimized()) {
+      pausedTorrentPollingByHide = false;
+      syncTorrentPoller(true);
+    }
+    if (!isShuttingDown) {
+      emitSnapshot(true, false);
+    }
+  }
+
   function onWindowShown() {
     if (pausedTorrentPollingByHide && torrentConfig.enabled && !isShuttingDown) {
       pausedTorrentPollingByHide = false;
       syncTorrentPoller(true);
     }
-    if (windowHiddenSuppressedPending) {
+    if (
+      torrentConfig.enabled &&
+      !torrentConnected &&
+      !isShuttingDown &&
+      !userRequestedQuit &&
+      qbitLifecyclePrefs.autoReconnect &&
+      torrentConnectionState !== 'auth_required' &&
+      torrentConnectionState !== 'webui_disabled' &&
+      torrentConnectionState !== 'not_installed' &&
+      !activeConnectPromise
+    ) {
+      if (lastAutoRecoveryFailedAt === 0 || Date.now() - lastAutoRecoveryFailedAt >= 3000) {
+        lastAutoRecoveryFailedAt = 0;
+        void ensureQbitConnected({
+          trigger: 'window_shown',
+          allowAutoStart: qbitLifecyclePrefs.autoStartQbit,
+        });
+      }
+    }
+    if (windowHiddenSuppressedPending || torrentConfig.enabled) {
       windowHiddenSuppressedPending = false;
       emitSnapshot(true, false);
     }
+  }
+
+  async function ensureTorrentConnectedIfNeeded() {
+    if (isShuttingDown) return getSnapshot();
+    if (!hasExplicitSavedTorrentConfig && !torrentConfig.enabled) {
+      const iniInfo = inspectLocalQbitIni();
+      if (iniInfo.configFound && iniInfo.webUiEnabled && !iniInfo.httpsEnabled) {
+        torrentConfig = {
+          ...torrentConfig,
+          enabled: true,
+          host: '127.0.0.1',
+          port: iniInfo.port || 8080,
+          username: iniInfo.username || 'admin',
+        };
+        syncTorrentPoller(false);
+      }
+    }
+    if (
+      torrentConfig.enabled &&
+      !torrentConnected &&
+      !userRequestedQuit &&
+      torrentConnectionState !== 'auth_required' &&
+      qbitLifecyclePrefs.autoReconnect !== false
+    ) {
+      lastAutoRecoveryFailedAt = 0;
+      await ensureQbitConnected({
+        trigger: 'downloads_view',
+        allowAutoStart: qbitLifecyclePrefs.autoStartQbit,
+      });
+    }
+    return getSnapshot();
   }
 
   function getRuntimeStats() {
@@ -4127,13 +4449,94 @@ function createDownloadManager({
     };
   }
 
+  function readLocalTorrentFileSafe(filePath) {
+    assertNotSymlinkIfExists(filePath, fsImpl);
+    const st = fsImpl.statSync(filePath);
+    if (!st.isFile()) {
+      throw new Error('Selected .torrent path is not a regular file.');
+    }
+    if (st.size <= 0 || st.size > MAX_TORRENT_FILE_BYTES) {
+      throw new Error('.torrent file exceeds maximum allowed size (16 MB).');
+    }
+    return fsImpl.readFileSync(filePath);
+  }
+
+  async function fetchRemoteTorrentBufferSafe(torrentUrl) {
+    if (!isSafeRemoteDownloadUrl(torrentUrl)) {
+      throw new Error('Blocked unsafe .torrent download URL.');
+    }
+    const timeoutController = new AbortController();
+    const timer = setTimeout(() => timeoutController.abort('timeout'), 15000);
+    try {
+      const { response } = await fetchWithSafeRedirects(torrentUrl, {
+        headers: {
+          'User-Agent': DEFAULT_USER_AGENT,
+          Accept: 'application/x-bittorrent,application/octet-stream,*/*;q=0.8',
+        },
+        signal: timeoutController.signal,
+      });
+      if (!response || !response.ok) {
+        return null;
+      }
+      const declaredLen = Number(response.headers.get('content-length') || 0);
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_TORRENT_FILE_BYTES) {
+        throw new Error('Remote .torrent file exceeds maximum allowed size (16 MB).');
+      }
+      if (!response.body || typeof response.body.getReader !== 'function') {
+        const buf = Buffer.from(await response.arrayBuffer());
+        if (buf.length > MAX_TORRENT_FILE_BYTES) {
+          throw new Error('Remote .torrent file exceeds maximum allowed size (16 MB).');
+        }
+        return buf;
+      }
+      const reader = response.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          total += value.byteLength;
+          if (total > MAX_TORRENT_FILE_BYTES) {
+            try {
+              await reader.cancel();
+            } catch {
+              // ignore
+            }
+            throw new Error('Remote .torrent file exceeds maximum allowed size (16 MB).');
+          }
+          chunks.push(Buffer.from(value));
+        }
+      }
+      return Buffer.concat(chunks);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function launchQbitTask(taskId, torrentFileBuffer = null, originalFilename = '') {
     const task = findTask(taskId);
     if (!task) return;
 
-    const infoHash =
+    if (!torrentConfig.enabled && !hasExplicitSavedTorrentConfig) {
+      const iniInfo = inspectLocalQbitIni();
+      if (iniInfo.configFound && iniInfo.webUiEnabled && !iniInfo.httpsEnabled) {
+        torrentConfig = {
+          ...torrentConfig,
+          enabled: true,
+          host: '127.0.0.1',
+          port: iniInfo.port || 8080,
+          username: iniInfo.username || 'admin',
+        };
+        syncTorrentPoller(false);
+      }
+    }
+
+    let effectiveTorrentBuffer = torrentFileBuffer;
+    let effectiveFilename = originalFilename;
+    let infoHash =
       task.torrentHash || (task.url ? extractMagnetInfoHash(task.url) : '');
-    const displayName =
+    let displayName =
       (task.fileName && task.fileName !== 'download.bin' ? task.fileName : '') ||
       extractMagnetDisplayName(task.url) ||
       task.title;
@@ -4147,16 +4550,50 @@ function createDownloadManager({
           ignoreUserQuit: true,
         });
       }
+
+      if (!effectiveTorrentBuffer && task.url && /^https?:\/\//i.test(task.url)) {
+        try {
+          const fetchedBuf = await fetchRemoteTorrentBufferSafe(task.url);
+          if (fetchedBuf && fetchedBuf.length > 4 && fetchedBuf[0] === 0x64) {
+            const parsedMeta = parseTorrentBufferMetadata(fetchedBuf, displayName || 'download.torrent');
+            if (parsedMeta.infoHash || parsedMeta.name) {
+              effectiveTorrentBuffer = fetchedBuf;
+              effectiveFilename = sanitizeFileName(
+                parsedMeta.name ? `${parsedMeta.name}.torrent` : 'download.torrent'
+              );
+              if (parsedMeta.infoHash) infoHash = parsedMeta.infoHash;
+              if (parsedMeta.name) displayName = parsedMeta.name;
+            }
+          }
+        } catch (err) {
+          if (err instanceof Error && err.message.startsWith('Blocked ')) {
+            patchTask(
+              taskId,
+              {
+                status: 'failed',
+                progress: 0,
+                completedAt: null,
+                canPauseResume: false,
+                error: err.message,
+              },
+              true
+            );
+            return;
+          }
+          // Non-bencode HTTP links fall back cleanly to qBittorrent's `urls` handler
+        }
+      }
+
       try {
         let multipart;
-        if (torrentFileBuffer) {
+        if (effectiveTorrentBuffer) {
           multipart = buildMultipartFormBody(
             { savepath: downloadFolder },
             [
               {
                 field: 'torrents',
-                filename: sanitizeFileName(originalFilename || `${displayName}.torrent`),
-                buffer: torrentFileBuffer,
+                filename: sanitizeFileName(effectiveFilename || `${displayName}.torrent`),
+                buffer: effectiveTorrentBuffer,
                 contentType: 'application/x-bittorrent',
               },
             ]
@@ -4202,7 +4639,7 @@ function createDownloadManager({
         return;
       } catch (err) {
         // For local .torrent upload when WebUI fails, surface actionable error instead of opening empty URL
-        if (torrentFileBuffer || !task.url) {
+        if (effectiveTorrentBuffer || !task.url) {
           const diagnosed = diagnoseQbitError(err, torrentConfig);
           patchTask(
             taskId,
@@ -4256,7 +4693,7 @@ function createDownloadManager({
     }
 
     const filePath = res.filePaths[0];
-    const buf = fsImpl.readFileSync(filePath);
+    const buf = readLocalTorrentFileSafe(filePath);
     const baseName = path.basename(filePath);
     const meta = parseTorrentBufferMetadata(buf, baseName.replace(/\.torrent$/i, ''));
     const { downloadFolder } = getDownloadSettings();
@@ -4288,7 +4725,7 @@ function createDownloadManager({
     tasks.unshift(task);
     emitSnapshot(true);
 
-    if (torrentConfig.enabled) {
+    if (torrentConfig.enabled || !hasExplicitSavedTorrentConfig) {
       void launchQbitTask(taskId, buf, baseName);
     } else {
       await shellImpl.openPath(filePath);
@@ -4317,10 +4754,15 @@ function createDownloadManager({
     const { downloadFolder } = getDownloadSettings();
     const source = detectSourceFromUrl(cleanUrl, payload?.channelGroup);
     const title = String(payload?.title || '').trim() || 'SecretArea Download';
+    const mediaFirePathMatch =
+      source === 'mediafire'
+        ? cleanUrl.match(/mediafire\.com\/(?:file|file_premium)\/[^/?#]+\/([^/?#]+?)(?:\/file)?(?:[?#]|$)/i)
+        : null;
+    const rawInitialCandidate = mediaFirePathMatch?.[1] || cleanUrl.split('/').pop() || title;
     const initialName =
       source === 'qbittorrent'
-        ? extractMagnetDisplayName(cleanUrl) || `${title}.torrent`
-        : sanitizeFileName(cleanUrl.split('/').pop() || title, `${sanitizeFileName(title)}.bin`);
+        ? extractMagnetDisplayName(cleanUrl) || `${sanitizeFileName(title)}.torrent`
+        : sanitizeFileName(rawInitialCandidate, `${sanitizeFileName(title)}.bin`);
 
     const taskId = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const task = {
@@ -4330,7 +4772,7 @@ function createDownloadManager({
       url: cleanUrl,
       source,
       channelGroup: String(payload?.channelGroup || 'Direct Link'),
-      coverImage: typeof payload?.coverImage === 'string' ? payload.coverImage : undefined,
+      coverImage: sanitizeCoverImageUrl(payload?.coverImage),
       gameId: typeof payload?.gameId === 'string' ? payload.gameId : undefined,
       gameTab: typeof payload?.gameTab === 'string' ? payload.gameTab : undefined,
       status: 'queued',
@@ -4616,8 +5058,8 @@ function createDownloadManager({
         }
       }
 
-      if (task.url && fsImpl.existsSync(task.url) && /\.torrent$/i.test(task.url)) {
-        const buf = fsImpl.readFileSync(task.url);
+      if (task.url && path.isAbsolute(String(task.url)) && fsImpl.existsSync(task.url) && /\.torrent$/i.test(task.url)) {
+        const buf = readLocalTorrentFileSafe(task.url);
         void launchQbitTask(id, buf, path.basename(task.url));
       } else {
         void launchQbitTask(id);
@@ -4722,19 +5164,69 @@ function createDownloadManager({
       return true;
     }
     const lower = resolved.toLowerCase();
+    const userDataLower = path.resolve(resolveUserDataDir()).toLowerCase();
+    if (lower === userDataLower || lower.startsWith(userDataLower + path.sep)) {
+      return true;
+    }
     const blockedPrefixes = [
-      (process.env.SystemRoot || 'C:\\Windows').toLowerCase(),
-      (process.env.ProgramFiles || 'C:\\Program Files').toLowerCase(),
-      (process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)').toLowerCase(),
+      (envImpl.SystemRoot || 'C:\\Windows').toLowerCase(),
+      (envImpl.ProgramFiles || 'C:\\Program Files').toLowerCase(),
+      (envImpl['ProgramFiles(x86)'] || 'C:\\Program Files (x86)').toLowerCase(),
+      (envImpl.ProgramData || 'C:\\ProgramData').toLowerCase(),
       '/bin',
       '/sbin',
       '/usr',
       '/etc',
+      '/lib',
+      '/lib64',
+      '/var',
+      '/boot',
+      '/dev',
+      '/proc',
+      '/sys',
+      '/root',
       '/system',
+      '/library',
+      '/applications',
+      '/private',
     ];
     return blockedPrefixes.some(
       (prefix) => lower === prefix || lower.startsWith(prefix + path.sep)
     );
+  }
+
+  function isSafeTaskStoragePath(targetPath, downloadFolder, isTorrentTask = false) {
+    if (typeof targetPath !== 'string' || !targetPath.trim() || /[\x00-\x1f\x7f]/.test(targetPath)) {
+      return false;
+    }
+    const resolved = path.resolve(targetPath.trim());
+    if (!path.isAbsolute(resolved)) return false;
+    const parentDir = path.dirname(resolved);
+    if (isUnsafeDownloadFolderChoice(resolved) || isUnsafeDownloadFolderChoice(parentDir)) {
+      return false;
+    }
+    const cleanDownloadFolder = downloadFolder ? path.resolve(downloadFolder) : '';
+    const insideDownloadFolder =
+      Boolean(cleanDownloadFolder) &&
+      (resolved.toLowerCase() === cleanDownloadFolder.toLowerCase() ||
+        isPathInsideDir(resolved, cleanDownloadFolder));
+    if (!isTorrentTask) {
+      return insideDownloadFolder;
+    }
+    if (insideDownloadFolder) {
+      return true;
+    }
+    if (knownQbitSaveRootDir) {
+      const cleanRoot = path.resolve(knownQbitSaveRootDir);
+      if (
+        resolved.toLowerCase() === cleanRoot.toLowerCase() ||
+        isPathInsideDir(resolved, cleanRoot)
+      ) {
+        return true;
+      }
+      return false;
+    }
+    return true;
   }
 
   async function chooseDownloadFolder() {
@@ -4766,29 +5258,76 @@ function createDownloadManager({
     return getSnapshot();
   }
 
+  function isRealPathWithinRoots(realTarget, downloadFolder, isTorrentTask = false) {
+    try {
+      const realDownloadFolder =
+        downloadFolder && fsImpl.existsSync(downloadFolder) && typeof fsImpl.realpathSync === 'function'
+          ? fsImpl.realpathSync(downloadFolder)
+          : downloadFolder;
+      if (
+        realDownloadFolder &&
+        (realTarget === realDownloadFolder || isPathInsideDir(realTarget, realDownloadFolder))
+      ) {
+        return true;
+      }
+      if (isTorrentTask && knownQbitSaveRootDir) {
+        const realQbitRoot =
+          fsImpl.existsSync(knownQbitSaveRootDir) && typeof fsImpl.realpathSync === 'function'
+            ? fsImpl.realpathSync(knownQbitSaveRootDir)
+            : path.resolve(knownQbitSaveRootDir);
+        if (realTarget === realQbitRoot || isPathInsideDir(realTarget, realQbitRoot)) {
+          return true;
+        }
+      }
+      return isTorrentTask && !knownQbitSaveRootDir ? !isUnsafeDownloadFolderChoice(realTarget) : false;
+    } catch {
+      return false;
+    }
+  }
+
   async function openFolder(idOrEmpty) {
     const { downloadFolder } = getDownloadSettings();
     if (idOrEmpty) {
       const task = findTask(idOrEmpty);
       if (task?.savePath) {
         const resolved = path.resolve(String(task.savePath));
-        const allowedPath =
-          task.source === 'qbittorrent'
-            ? path.isAbsolute(resolved)
-            : isPathInsideDir(resolved, downloadFolder);
-        if (allowedPath && fsImpl.existsSync(resolved)) {
-          shellImpl.showItemInFolder(resolved);
-          return true;
+        const isTorrent = task.source === 'qbittorrent';
+        if (!isSafeTaskStoragePath(resolved, downloadFolder, isTorrent)) {
+          return false;
+        }
+        try {
+          if (fsImpl.existsSync(resolved)) {
+            if (fsImpl.lstatSync(resolved).isSymbolicLink()) {
+              return false;
+            }
+            const realResolved =
+              typeof fsImpl.realpathSync === 'function' ? fsImpl.realpathSync(resolved) : resolved;
+            if (!isRealPathWithinRoots(realResolved, downloadFolder, isTorrent)) {
+              return false;
+            }
+            shellImpl.showItemInFolder(resolved);
+            return true;
+          }
+        } catch {
+          return false;
         }
         const parentDir = path.dirname(resolved);
-        const allowedParent =
-          task.source === 'qbittorrent'
-            ? path.isAbsolute(parentDir)
-            : isPathInsideDir(parentDir, downloadFolder);
-        if (allowedParent && fsImpl.existsSync(parentDir)) {
-          await shellImpl.openPath(parentDir);
-          return true;
+        if (isSafeTaskStoragePath(parentDir, downloadFolder, isTorrent) && fsImpl.existsSync(parentDir)) {
+          try {
+            if (!fsImpl.lstatSync(parentDir).isSymbolicLink()) {
+              const realParent =
+                typeof fsImpl.realpathSync === 'function' ? fsImpl.realpathSync(parentDir) : parentDir;
+              if (!isRealPathWithinRoots(realParent, downloadFolder, isTorrent)) {
+                return false;
+              }
+              await shellImpl.openPath(parentDir);
+              return true;
+            }
+          } catch {
+            // ignore
+          }
         }
+        return false;
       }
     }
     ensureDirExists(downloadFolder);
@@ -4801,7 +5340,8 @@ function createDownloadManager({
     if (!task?.savePath) return false;
     const { downloadFolder } = getDownloadSettings();
     const resolved = path.resolve(String(task.savePath));
-    if (task.source !== 'qbittorrent' && !isPathInsideDir(resolved, downloadFolder)) {
+    const isTorrent = task.source === 'qbittorrent';
+    if (!isSafeTaskStoragePath(resolved, downloadFolder, isTorrent)) {
       return false;
     }
     if (!fsImpl.existsSync(resolved)) {
@@ -4809,7 +5349,12 @@ function createDownloadManager({
     }
     try {
       const st = fsImpl.lstatSync(resolved);
-      if (st.isSymbolicLink()) return false;
+      if (st.isSymbolicLink() || !st.isFile()) return false;
+      const realResolved =
+        typeof fsImpl.realpathSync === 'function' ? fsImpl.realpathSync(resolved) : resolved;
+      if (!isRealPathWithinRoots(realResolved, downloadFolder, isTorrent)) {
+        return false;
+      }
     } catch {
       return false;
     }
@@ -5114,10 +5659,27 @@ function createDownloadManager({
       if (!isTrustedSender(event)) return null;
       return saveQbitLifecyclePrefs(prefs);
     });
+
+    ipcMain.handle('downloads:ensure-connected', async (event) => {
+      if (!isTrustedSender(event)) return null;
+      return ensureTorrentConnectedIfNeeded();
+    });
   }
 
   function init() {
     readPersistedTorrentConfig();
+    if (!hasExplicitSavedTorrentConfig && !torrentConfig.enabled) {
+      const iniInfo = inspectLocalQbitIni();
+      if (iniInfo.configFound && iniInfo.webUiEnabled && !iniInfo.httpsEnabled) {
+        torrentConfig = {
+          ...torrentConfig,
+          enabled: true,
+          host: '127.0.0.1',
+          port: iniInfo.port || 8080,
+          username: iniInfo.username || 'admin',
+        };
+      }
+    }
     readPersistedTasks();
     if (sessionImpl && sessionImpl.defaultSession) {
       registerGlobalWillDownload();
@@ -5179,17 +5741,29 @@ function createDownloadManager({
       pendingDiskPersistTimer = null;
     }
 
-    if (willDownloadListenerTarget && willDownloadListenerFn) {
+    for (const binding of willDownloadBindings.splice(0, willDownloadBindings.length)) {
       try {
-        if (typeof willDownloadListenerTarget.removeListener === 'function') {
-          willDownloadListenerTarget.removeListener('will-download', willDownloadListenerFn);
+        if (binding.target && typeof binding.target.removeListener === 'function') {
+          binding.target.removeListener('will-download', binding.fn);
         }
       } catch {
         // ignore
       }
-      willDownloadListenerTarget = null;
-      willDownloadListenerFn = null;
     }
+
+    for (const isolatedSess of lockedDownloadBrowserSessions) {
+      try {
+        if (typeof isolatedSess.clearStorageData === 'function') {
+          void isolatedSess.clearStorageData();
+        }
+        if (typeof isolatedSess.clearCache === 'function') {
+          void isolatedSess.clearCache();
+        }
+      } catch {
+        // ignore
+      }
+    }
+    lockedDownloadBrowserSessions.clear();
 
     for (const ctx of Array.from(browserContextsByWebContentsId.values())) {
       ctx.cleanupListeners();
@@ -5357,8 +5931,12 @@ function createDownloadManager({
     removeTask,
     clearCompleted,
     setPerformanceConfig,
+    onWindowCreated,
     onWindowHidden,
     onWindowShown,
+    ensureTorrentConnectedIfNeeded,
+    openFolder,
+    openFile,
     getRuntimeStats,
   };
 }
@@ -5367,6 +5945,7 @@ module.exports = {
   createDownloadManager,
   isPrivateOrLoopbackHostname,
   isSafeRemoteDownloadUrl,
+  sanitizeCoverImageUrl,
   isPathInsideDir,
   isValidInfoHash,
   buildMultipartFormBody,

@@ -1093,3 +1093,328 @@ test('qBittorrent shutdown awaits graceful close when managed & idle, respects k
     env.cleanup();
   }
 });
+
+test('Security PoC 1: SSRF obfuscated IPs, DNS rebinding, private redirect targets, and unsafe coverImage URIs are blocked', async () => {
+  const env = makeTempEnv();
+  const { win } = makeFakeMainWindow();
+  const { isPrivateOrLoopbackHostname, isSafeRemoteDownloadUrl, sanitizeCoverImageUrl } = require('../electron/downloadManager.cjs');
+
+  try {
+    // 1. Obfuscated loopback & private IPv4/IPv6 forms
+    for (const host of [
+      'localhost',
+      'localhost.localdomain',
+      'foo.localhost',
+      'router.local',
+      'metadata.internal',
+      '2130706433',
+      '0x7f000001',
+      '0177.0.0.1',
+      '127.1',
+      '169.254.169.254',
+      '[::ffff:127.0.0.1]',
+      '[::ffff:7f00:1]',
+      '[fe80::1]',
+      '[fc00::1]',
+    ]) {
+      assert.equal(isPrivateOrLoopbackHostname(host), true, `Must classify ${host} as private/loopback`);
+      assert.equal(isSafeRemoteDownloadUrl(`http://${host}/payload.bin`), false, `Must reject http://${host}/payload.bin`);
+    }
+
+    assert.equal(isSafeRemoteDownloadUrl('https://cdn.example.com/game-setup.zip'), true);
+    assert.equal(isSafeRemoteDownloadUrl('https://user:pass@cdn.example.com/file.zip'), false);
+
+    // 2. Cover image URI sanitization blocks SVG XSS, javascript:, and loopback SSRF
+    assert.equal(sanitizeCoverImageUrl('data:image/svg+xml;base64,PHN2Zy8+'), undefined);
+    assert.equal(sanitizeCoverImageUrl('javascript:alert(1)'), undefined);
+    assert.equal(sanitizeCoverImageUrl('http://127.0.0.1:8080/internal.png'), undefined);
+    assert.equal(sanitizeCoverImageUrl('https://cdn.example.com/cover.jpg'), 'https://cdn.example.com/cover.jpg');
+    assert.equal(sanitizeCoverImageUrl('data:image/png;base64,iVBORw0KGgo='), 'data:image/png;base64,iVBORw0KGgo=');
+
+    // 3. DNS rebinding check: public domain resolving to 169.254.169.254 or 127.0.0.1 fails before fetchFn runs
+    let fetchedDuringRebind = 0;
+    const dmRebind = createDownloadManager({
+      getMainWindow: () => win,
+      readSettings: env.readSettings,
+      writeSettings: env.writeSettings,
+      userDataPath: env.userDataDir,
+      dnsLookupFn: async () => [{ address: '169.254.169.254', family: 4 }],
+      fetchFn: async () => {
+        fetchedDuringRebind += 1;
+        return new Response('secret', { status: 200 });
+      },
+    });
+    dmRebind.init();
+
+    const rebindTask = await dmRebind.startDownload({
+      title: 'DNS Rebind Attempt',
+      url: 'https://rebind.attacker.example/file.zip',
+    });
+    await waitFor(() => dmRebind.getSnapshot().tasks.find((t) => t.id === rebindTask.id)?.status === 'failed');
+    const failedRebind = dmRebind.getSnapshot().tasks.find((t) => t.id === rebindTask.id);
+    assert.match(failedRebind.error || '', /Blocked unsafe download target resolving to private/i);
+    assert.equal(fetchedDuringRebind, 0, 'Fetch must NEVER execute when DNS resolves to private/metadata IP');
+    await dmRebind.shutdown();
+
+    // 4. Open-redirect to loopback/private target is blocked cleanly
+    const dmRedirect = createDownloadManager({
+      getMainWindow: () => win,
+      readSettings: env.readSettings,
+      writeSettings: env.writeSettings,
+      userDataPath: env.userDataDir,
+      dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+      fetchFn: async () =>
+        new Response('', {
+          status: 302,
+          headers: { location: 'http://127.0.0.1:8080/api/v2/app/shutdown' },
+        }),
+    });
+    dmRedirect.init();
+    const redirectTask = await dmRedirect.startDownload({
+      title: 'SSRF Redirect Attempt',
+      url: 'https://cdn.example.com/redirect-me',
+    });
+    await waitFor(() => dmRedirect.getSnapshot().tasks.find((t) => t.id === redirectTask.id)?.status === 'failed');
+    const failedRedir = dmRedirect.getSnapshot().tasks.find((t) => t.id === redirectTask.id);
+    assert.match(failedRedir.error || '', /Blocked unsafe redirect/i);
+    await dmRedirect.shutdown();
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Security PoC 2: MediaFire data-scrambled-url extraction + Download Browser isolated partition & permission lockdown', async () => {
+  const env = makeTempEnv();
+  const { win } = makeFakeMainWindow();
+  const harness = createFakeBrowserHarness();
+
+  // Upgrade harness session with fromPartition & permission locks to verify isolation
+  const partitionEmitter = new EventEmitter();
+  let permissionRequestHandler = null;
+  let permissionCheckHandler = null;
+  let clearedStorage = 0;
+  let clearedCache = 0;
+  partitionEmitter.setPermissionRequestHandler = (fn) => {
+    permissionRequestHandler = fn;
+  };
+  partitionEmitter.setPermissionCheckHandler = (fn) => {
+    permissionCheckHandler = fn;
+  };
+  partitionEmitter.clearStorageData = async () => {
+    clearedStorage += 1;
+  };
+  partitionEmitter.clearCache = async () => {
+    clearedCache += 1;
+  };
+  harness.sessionModule.fromPartition = () => partitionEmitter;
+
+  const scrambledTarget = Buffer.from('https://download999.mediafire.com/abc/game_patch.7z', 'utf8').toString('base64');
+
+  try {
+    const dm = createDownloadManager({
+      getMainWindow: () => win,
+      readSettings: env.readSettings,
+      writeSettings: env.writeSettings,
+      userDataPath: env.userDataDir,
+      sessionModule: harness.sessionModule,
+      browserWindowFactory: harness.browserWindowFactory,
+      dnsLookupFn: async () => [{ address: '104.16.1.1', family: 4 }],
+      fetchFn: async (url) => {
+        const u = String(url);
+        if (u.startsWith('https://www.mediafire.com/file/')) {
+          return new Response(
+            `<html><body><a aria-label="Download file" data-scrambled-url="${scrambledTarget}" id="downloadButton">Download</a></body></html>`,
+            { status: 200, headers: { 'content-type': 'text/html' } }
+          );
+        }
+        if (u === 'https://download999.mediafire.com/abc/game_patch.7z') {
+          const payload = Buffer.from('MEDIAFIRE_PATCH_BYTES');
+          return new Response(payload, {
+            status: 200,
+            headers: {
+              'content-type': 'application/octet-stream',
+              'content-length': String(payload.length),
+            },
+          });
+        }
+        return new Response('html fallback', { status: 200, headers: { 'content-type': 'text/html' } });
+      },
+    });
+    dm.init();
+
+    // Case A: MediaFire HTML page with reversed attrs + data-scrambled-url completes automatically
+    const mfTask = await dm.startDownload({
+      title: 'Game Patch',
+      url: 'https://www.mediafire.com/file/abc123/game_patch.7z/file',
+    });
+    assert.equal(mfTask.source, 'mediafire');
+    await waitFor(() => dm.getSnapshot().tasks.find((t) => t.id === mfTask.id)?.status === 'completed');
+    const doneMf = dm.getSnapshot().tasks.find((t) => t.id === mfTask.id);
+    assert.equal(doneMf.fileName, 'game_patch.7z');
+    assert.equal(fs.readFileSync(doneMf.savePath, 'utf8'), 'MEDIAFIRE_PATCH_BYTES');
+
+    // Case B: Interactive browser fallback uses isolated partition, denies permissions, captures will-download, and scrubs session on shutdown
+    const browserTask = await dm.startDownload({
+      title: 'Manual Captcha Mirror',
+      url: 'https://mirror.example.com/wait-page',
+    });
+    await waitFor(() => harness.createdWindows.length === 1);
+    const bWin = harness.createdWindows[0];
+    assert.equal(bWin.opts.webPreferences.partition, 'secretarea-download-browser');
+    assert.equal(bWin.opts.webPreferences.sandbox, true);
+    assert.equal(bWin.opts.webPreferences.nodeIntegration, false);
+    assert.equal(bWin.opts.webPreferences.contextIsolation, true);
+
+    assert.equal(typeof permissionRequestHandler, 'function');
+    assert.equal(typeof permissionCheckHandler, 'function');
+    let granted = true;
+    permissionRequestHandler({}, 'media', (allowed) => {
+      granted = allowed;
+    });
+    assert.equal(granted, false, 'Download Browser must deny all browser permissions');
+    assert.equal(permissionCheckHandler(), false);
+
+    // Trigger will-download inside isolated partition and verify private redirect rejection + valid capture
+    const blockedItem = harness.createFakeDownloadItem({
+      filename: 'bad.bin',
+      url: 'http://127.0.0.1:8080/internal',
+      totalBytes: 100,
+    });
+    let cancelledOnPrivate = false;
+    partitionEmitter.emit('will-download', { preventDefault: () => { cancelledOnPrivate = true; } }, blockedItem, bWin.webContents);
+    assert.equal(cancelledOnPrivate, true, 'will-download must block loopback/private targets');
+    await waitFor(() => dm.getSnapshot().tasks.find((t) => t.id === browserTask.id)?.status === 'failed');
+
+    // Now test clean isolated download capture -> completion
+    const browserTask2 = await dm.startDownload({
+      title: 'Manual Captcha Mirror 2',
+      url: 'https://mirror.example.com/wait-page-2',
+    });
+    await waitFor(() => harness.createdWindows.length === 2);
+    const bWin2 = harness.createdWindows[1];
+    const okItem = harness.createFakeDownloadItem({
+      filename: 'game_extra.zip',
+      url: 'https://mirror.example.com/cdn/game_extra.zip',
+      totalBytes: 512,
+    });
+    partitionEmitter.emit('will-download', { preventDefault: () => {} }, okItem, bWin2.webContents);
+    okItem.completeNow();
+    await waitFor(() => dm.getSnapshot().tasks.find((t) => t.id === browserTask2.id)?.status === 'completed');
+
+    await dm.shutdown();
+    assert.equal(partitionEmitter.listenerCount('will-download'), 0, 'Partition listener must detach cleanly on shutdown');
+    assert.equal(clearedStorage, 1, 'Isolated browser session storage must be cleared on shutdown');
+    assert.equal(clearedCache, 1, 'Isolated browser session cache must be cleared on shutdown');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Security PoC 3: openFile / openFolder block traversal, system dirs, out-of-root paths, and symlinks', async () => {
+  const env = makeTempEnv();
+  const { win } = makeFakeMainWindow();
+  const openedPaths = [];
+  const revealedPaths = [];
+
+  try {
+    const validFile = path.join(env.downloadDir, 'safe-archive.zip');
+    fs.writeFileSync(validFile, 'ZIPDATA');
+
+    const outsideSecret = path.join(env.root, 'outside-secret.txt');
+    fs.writeFileSync(outsideSecret, 'TOPSECRET');
+
+    const symlinkInsideDownloads = path.join(env.downloadDir, 'link-escape.txt');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(outsideSecret, symlinkInsideDownloads);
+      symlinkCreated = true;
+    } catch {
+      symlinkCreated = false;
+    }
+
+    // Persist malicious/crafted tasks directly in state JSON to test confinement enforcement
+    const tasksFile = path.join(env.userDataDir, 'downloads-state.json');
+    const craftedTasks = [
+      {
+        id: 't-valid',
+        title: 'Valid Zip',
+        fileName: 'safe-archive.zip',
+        url: 'https://cdn.example.com/safe-archive.zip',
+        source: 'direct',
+        status: 'completed',
+        savePath: validFile,
+        totalBytes: 7,
+        downloadedBytes: 7,
+        createdAt: Date.now(),
+      },
+      {
+        id: 't-traversal',
+        title: 'Outside Task',
+        fileName: 'outside-secret.txt',
+        url: 'https://cdn.example.com/outside-secret.txt',
+        source: 'direct',
+        status: 'completed',
+        savePath: outsideSecret,
+        totalBytes: 9,
+        downloadedBytes: 9,
+        createdAt: Date.now(),
+      },
+    ];
+    if (symlinkCreated) {
+      craftedTasks.push({
+        id: 't-symlink',
+        title: 'Symlink Escape',
+        fileName: 'link-escape.txt',
+        url: 'https://cdn.example.com/link-escape.txt',
+        source: 'direct',
+        status: 'completed',
+        savePath: symlinkInsideDownloads,
+        totalBytes: 9,
+        downloadedBytes: 9,
+        createdAt: Date.now(),
+      });
+    }
+    fs.writeFileSync(tasksFile, JSON.stringify(craftedTasks));
+
+    const dm = createDownloadManager({
+      getMainWindow: () => win,
+      readSettings: env.readSettings,
+      writeSettings: env.writeSettings,
+      userDataPath: env.userDataDir,
+      shellModule: {
+        openPath: async (p) => {
+          openedPaths.push(p);
+          return '';
+        },
+        showItemInFolder: (p) => {
+          revealedPaths.push(p);
+        },
+        openExternal: async () => {},
+      },
+    });
+    dm.init();
+
+    // Valid task opens cleanly
+    assert.equal(await dm.openFile('t-valid'), true);
+    assert.equal(await dm.openFolder('t-valid'), true);
+    assert.equal(openedPaths.length, 1);
+    assert.equal(revealedPaths.length, 1);
+
+    // Crafted outside-root path must have been stripped by reconcilePersistedTask and blocked by openFile/openFolder
+    assert.equal(await dm.openFile('t-traversal'), false, 'Outside downloadFolder path must NEVER open');
+    assert.equal(await dm.openFolder('t-traversal'), false, 'Outside downloadFolder dir must NEVER open');
+
+    if (symlinkCreated) {
+      assert.equal(await dm.openFile('t-symlink'), false, 'Symlink inside downloads must NEVER be opened');
+      assert.equal(await dm.openFolder('t-symlink'), false, 'Symlink target must NEVER be revealed');
+    }
+
+    assert.equal(openedPaths.includes(outsideSecret), false);
+    assert.equal(revealedPaths.includes(symlinkInsideDownloads), false);
+
+    await dm.shutdown();
+  } finally {
+    env.cleanup();
+  }
+});
+

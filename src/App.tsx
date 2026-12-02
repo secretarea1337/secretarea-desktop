@@ -121,6 +121,7 @@ import {
   createWebFallbackTask,
   EMPTY_DOWNLOAD_SNAPSHOT,
   getDesktopDownloadsBridge,
+  isSafeExternalBrowserUrl,
   loadWebFallbackSnapshot,
   saveWebFallbackTasks,
   saveWebFallbackTorrentConfig,
@@ -146,6 +147,7 @@ import {
   DEFAULT_LAUNCHER_SETTINGS,
   detectRuntimePlatform,
   detectSystemPrefersDark,
+  ensureCleanUpdateHistoryEpoch,
   getActiveConsoleTheme,
   getAppVersionString,
   getEffectivePerformanceConfig,
@@ -448,13 +450,17 @@ export default function App() {
 
   // Sync persisted Electron desktop settings & first-install-only Welcome Setup
   useEffect(() => {
-    if (!settingsBridge) return;
+    if (!settingsBridge) {
+      ensureCleanUpdateHistoryEpoch(getAppVersionString());
+      return;
+    }
     let active = true;
     void settingsBridge
       .getDesktopSettings()
       .then((desktopSettings) => {
         if (!active) return;
         const currentVer = desktopSettings?.appVersion?.trim() || getAppVersionString();
+        const epochCleanup = ensureCleanUpdateHistoryEpoch(currentVer);
         setResolvedAppVersion(currentVer);
         if (typeof desktopSettings?.isPackaged === 'boolean') {
           setIsPackagedBuild(desktopSettings.isPackaged);
@@ -495,16 +501,23 @@ export default function App() {
             const previousSeen =
               desktopSettings.lastSeenVersion ||
               desktopSettings.lastOnboardedVersion ||
+              epochCleanup.previousVersion ||
               getLastSeenAppVersion();
-            if (!previousSeen || compareAppVersions(currentVer, previousSeen) > 0) {
-              setJustUpdatedFromVersion(previousSeen || null);
+            const versionChanged =
+              !previousSeen || compareAppVersions(currentVer, previousSeen) !== 0;
+            const sameVersionUpdated = Boolean(desktopSettings.justUpdatedSameVersion);
+
+            if (versionChanged || sameVersionUpdated) {
+              setJustUpdatedFromVersion(
+                previousSeen || (sameVersionUpdated ? currentVer : null)
+              );
               setIsJustUpdatedOpen(true);
               setIsUpdateHistoryOpen(true);
               setLastSeenAppVersion(currentVer);
               void settingsBridge.markVersionSeen?.(currentVer);
             } else {
               setLastSeenAppVersion(currentVer);
-              if (!desktopSettings.lastSeenVersion) {
+              if (desktopSettings.lastSeenVersion !== currentVer) {
                 void settingsBridge.markVersionSeen?.(currentVer);
               }
             }
@@ -1494,18 +1507,25 @@ export default function App() {
 
   const handleOpenExternalUrl = useCallback(
     async (url: string) => {
+      if (!isSafeExternalBrowserUrl(url)) return;
       if (downloadsBridge) {
         await downloadsBridge.openExternal(url);
         return;
       }
       const a = document.createElement('a');
-      a.href = url;
+      a.href = url.trim();
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       a.click();
     },
     [downloadsBridge]
   );
+
+  const handleEnsureTorrentConnected = useCallback(async () => {
+    if (!downloadsBridge?.ensureConnected) return;
+    const next = await downloadsBridge.ensureConnected().catch(() => null);
+    if (next) setDownloadSnapshot(next);
+  }, [downloadsBridge]);
 
   const handleDetectTorrentClient =
     useCallback(async (): Promise<TorrentDetectionResult | null> => {
@@ -2615,6 +2635,7 @@ export default function App() {
               onStartQbitBackground={handleStartQbitBackground}
               onQuitQbit={handleQuitQbit}
               onApplyDetectedPort={handleApplyDetectedTorrentPort}
+              onEnsureTorrentConnected={handleEnsureTorrentConnected}
             />
           )}
 
@@ -2781,7 +2802,14 @@ export default function App() {
             isDevMode={!isPackagedBuild || import.meta.env.DEV}
             isJustUpdated={isJustUpdatedOpen}
             justUpdatedFromVersion={justUpdatedFromVersion}
-            availableUpdateVersion={desktopUpdateState?.availableVersion || null}
+            availableUpdateVersion={
+              desktopUpdateState &&
+              (desktopUpdateState.status === 'available' ||
+                desktopUpdateState.status === 'downloading' ||
+                desktopUpdateState.status === 'downloaded')
+                ? desktopUpdateState.availableVersion || null
+                : null
+            }
             updaterBridge={updaterBridge}
             onClose={() => {
               setIsUpdateHistoryOpen(false);

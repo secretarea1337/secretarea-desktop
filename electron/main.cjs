@@ -21,6 +21,14 @@ const {
   normalizePerformancePayload,
   applyPerformanceConfigToSubsystems: applyPerfConfigCore,
 } = require('./performanceConfig.cjs');
+const {
+  UPDATE_HISTORY_RESET_EPOCH,
+  compareSemverVersions,
+  extractUpdateCandidateSignature,
+  extractGithubReleaseSignature,
+  evaluateUpdateAvailability,
+  reconcileStartupUpdateState,
+} = require('./updaterEvaluator.cjs');
 
 const GITHUB_OWNER = 'secretarea1337';
 const GITHUB_REPO = 'secretarea-desktop';
@@ -189,23 +197,6 @@ function isAutoUpdateSupported() {
   return true;
 }
 
-function compareSemverVersions(a, b) {
-  const parse = (v) => {
-    const clean = String(v || '').replace(/^v/i, '').trim().split('-')[0];
-    return clean.split('.').map((n) => parseInt(n, 10) || 0);
-  };
-  const pa = parse(a);
-  const pb = parse(b);
-  const len = Math.max(pa.length, pb.length, 3);
-  for (let i = 0; i < len; i++) {
-    const va = pa[i] || 0;
-    const vb = pb[i] || 0;
-    if (va > vb) return 1;
-    if (va < vb) return -1;
-  }
-  return 0;
-}
-
 const updateState = {
   status: 'idle',
   currentVersion: readPackageVersion(),
@@ -242,6 +233,71 @@ function patchUpdateState(patch) {
 
 const PACKAGED_DIST_DIR = path.resolve(__dirname, '../dist');
 const PACKAGED_INDEX_HTML = path.resolve(PACKAGED_DIST_DIR, 'index.html');
+const PACKAGED_BUILD_META = path.resolve(PACKAGED_DIST_DIR, 'build-meta.json');
+
+let cachedBundledBuildMeta = null;
+let hasReconciledStartupState = false;
+let lastEvaluatedCandidate = null;
+
+function readBundledBuildMeta() {
+  if (cachedBundledBuildMeta) {
+    return cachedBundledBuildMeta;
+  }
+  let version = readPackageVersion();
+  let builtAt = null;
+  try {
+    if (fs.existsSync(PACKAGED_BUILD_META)) {
+      const parsed = JSON.parse(fs.readFileSync(PACKAGED_BUILD_META, 'utf8'));
+      if (parsed && typeof parsed.version === 'string' && parsed.version.trim()) {
+        version = parsed.version.trim();
+      }
+      if (parsed && typeof parsed.builtAt === 'string' && parsed.builtAt.trim()) {
+        builtAt = parsed.builtAt.trim();
+      }
+    }
+  } catch {
+    // ignore malformed build-meta.json cleanly
+  }
+  if (!builtAt) {
+    try {
+      if (fs.existsSync(PACKAGED_INDEX_HTML)) {
+        builtAt = fs.statSync(PACKAGED_INDEX_HTML).mtime.toISOString();
+      } else if (app.isPackaged && fs.existsSync(process.execPath)) {
+        builtAt = fs.statSync(process.execPath).mtime.toISOString();
+      }
+    } catch {
+      builtAt = null;
+    }
+  }
+  cachedBundledBuildMeta = { version, builtAt };
+  return cachedBundledBuildMeta;
+}
+
+function reconcileUpdaterAndHistoryAtStartup() {
+  if (hasReconciledStartupState) return;
+  hasReconciledStartupState = true;
+  const persisted = readDesktopLauncherSettings();
+  const buildMeta = readBundledBuildMeta();
+  const result = reconcileStartupUpdateState({
+    settings: persisted,
+    currentVersion: readPackageVersion(),
+    currentBuiltAt: buildMeta.builtAt,
+    resetEpoch: UPDATE_HISTORY_RESET_EPOCH,
+  });
+  if (result.shouldClearCaches) {
+    releaseNotesCache.clear();
+    releaseHistoryCache = { items: null, fetchedAt: 0 };
+  }
+  if (result.changed) {
+    try {
+      const filePath = getLauncherSettingsPath();
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, JSON.stringify(result.nextSettings, null, 2), 'utf8');
+    } catch {
+      // ignore startup reconciliation write error
+    }
+  }
+}
 
 function isPathInsideDir(targetPath, baseDir) {
   if (!targetPath || !baseDir || typeof targetPath !== 'string' || typeof baseDir !== 'string') {
@@ -298,7 +354,46 @@ function configureAutoUpdater() {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = false;
-  autoUpdater.allowDowngrade = false;
+  autoUpdater.allowDowngrade = true;
+
+  autoUpdater.isUpdateAvailable = async (updateInfo) => {
+    if (!updateInfo || typeof updateInfo.version !== 'string' || !updateInfo.version.trim()) {
+      throw new Error(
+        `This file could not be downloaded, or the latest version (from update server) does not have a valid semver version: "${updateInfo?.version}"`
+      );
+    }
+    if (!(await Promise.resolve(autoUpdater.isUpdateSupported(updateInfo)))) {
+      return false;
+    }
+    if (!(await Promise.resolve(autoUpdater.isUserWithinRollout(updateInfo)))) {
+      return false;
+    }
+
+    reconcileUpdaterAndHistoryAtStartup();
+    const candidate = extractUpdateCandidateSignature(updateInfo, process.platform, process.arch);
+    const buildMeta = readBundledBuildMeta();
+    const persisted = readDesktopLauncherSettings();
+    const evalResult = evaluateUpdateAvailability({
+      currentVersion: updateState.currentVersion,
+      currentBuiltAt: buildMeta.builtAt,
+      installedSignature: persisted.installedReleaseSignature || null,
+      remoteVersion: candidate.version || updateInfo.version,
+      remoteSha512: candidate.sha512,
+      remoteReleaseDate: candidate.releaseDate,
+      allowDowngrade: true,
+      allowSameVersion: true,
+    });
+
+    if (evalResult.adoptSignature) {
+      writeDesktopLauncherSettings({ installedReleaseSignature: evalResult.adoptSignature });
+    }
+
+    if (evalResult.updateAvailable) {
+      lastEvaluatedCandidate = candidate;
+      return true;
+    }
+    return false;
+  };
 
   const devConfigPath = path.join(__dirname, '../dev-app-update.yml');
   if (!app.isPackaged && fs.existsSync(devConfigPath)) {
@@ -322,6 +417,8 @@ function configureAutoUpdater() {
   });
 
   autoUpdater.on('update-available', (info) => {
+    releaseNotesCache.clear();
+    releaseHistoryCache = { items: null, fetchedAt: 0 };
     patchUpdateState({
       status: 'available',
       availableVersion: info?.version || null,
@@ -369,6 +466,24 @@ function configureAutoUpdater() {
   });
 
   autoUpdater.on('update-downloaded', (info) => {
+    releaseNotesCache.clear();
+    releaseHistoryCache = { items: null, fetchedAt: 0 };
+    const candidate = extractUpdateCandidateSignature(info, process.platform, process.arch);
+    const buildMeta = readBundledBuildMeta();
+    writeDesktopLauncherSettings({
+      pendingUpdateInstall: {
+        version:
+          candidate.version ||
+          String(info?.version || updateState.availableVersion || '')
+            .replace(/^v/i, '')
+            .trim(),
+        previousVersion: readPackageVersion(),
+        previousBuiltAt: buildMeta.builtAt || null,
+        sha512: candidate.sha512 || lastEvaluatedCandidate?.sha512 || null,
+        releaseDate: candidate.releaseDate || lastEvaluatedCandidate?.releaseDate || null,
+        downloadedAt: new Date().toISOString(),
+      },
+    });
     patchUpdateState({
       status: 'downloaded',
       availableVersion: info?.version || updateState.availableVersion,
@@ -493,7 +608,32 @@ async function runUpdateCheck({ manual }) {
             ? latestRel.html_url
             : `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
         const directPlatformUrl = getManualDownloadUrlForCurrentPlatform(releaseUrl);
-        if (compareSemverVersions(latestVer, updateState.currentVersion) > 0) {
+        reconcileUpdaterAndHistoryAtStartup();
+        const ghSig = extractGithubReleaseSignature(
+          latestRel,
+          process.platform,
+          process.arch,
+          detectLinuxPackageType()
+        );
+        const buildMeta = readBundledBuildMeta();
+        const persisted = readDesktopLauncherSettings();
+        const evalResult = evaluateUpdateAvailability({
+          currentVersion: updateState.currentVersion,
+          currentBuiltAt: buildMeta.builtAt,
+          installedSignature: persisted.installedReleaseSignature || null,
+          remoteVersion: latestVer,
+          remoteSha512: ghSig.sha512,
+          remoteReleaseDate: ghSig.releaseDate,
+          allowDowngrade: true,
+          allowSameVersion: true,
+        });
+        if (evalResult.adoptSignature) {
+          writeDesktopLauncherSettings({ installedReleaseSignature: evalResult.adoptSignature });
+        }
+        if (evalResult.updateAvailable) {
+          lastEvaluatedCandidate = ghSig;
+          releaseNotesCache.clear();
+          releaseHistoryCache = { items: null, fetchedAt: 0 };
           patchUpdateState({
             status: 'available',
             availableVersion: latestVer,
@@ -505,7 +645,7 @@ async function runUpdateCheck({ manual }) {
               typeof latestRel.body === 'string' && latestRel.body.trim()
                 ? stripHtmlNotes(latestRel.body) || latestRel.body.trim()
                 : null,
-            releaseDate: typeof latestRel.published_at === 'string' ? latestRel.published_at : null,
+            releaseDate: ghSig.releaseDate || (typeof latestRel.published_at === 'string' ? latestRel.published_at : null),
             manualDownloadUrl: directPlatformUrl,
             progress: null,
             error: null,
@@ -713,6 +853,8 @@ function registerUpdaterIpc() {
       onboardingCompleted: completed,
       lastOnboardedVersion: completed ? version : null,
       lastSeenVersion: completed ? version : null,
+      justUpdatedBuildNotice: false,
+      updateHistoryEpoch: UPDATE_HISTORY_RESET_EPOCH,
     });
     return getDesktopSettingsPayload();
   });
@@ -724,7 +866,11 @@ function registerUpdaterIpc() {
         ? rawVersion.trim()
         : readPackageVersion();
     const version = /^[0-9A-Za-z._-]{1,32}$/.test(candidate) ? candidate : readPackageVersion();
-    writeDesktopLauncherSettings({ lastSeenVersion: version });
+    writeDesktopLauncherSettings({
+      lastSeenVersion: version,
+      justUpdatedBuildNotice: false,
+      updateHistoryEpoch: UPDATE_HISTORY_RESET_EPOCH,
+    });
     return getDesktopSettingsPayload();
   });
 
@@ -1205,6 +1351,7 @@ function syncLoginItemWithOs(enabled) {
 }
 
 function getDesktopSettingsPayload() {
+  reconcileUpdaterAndHistoryAtStartup();
   const persisted = readDesktopLauncherSettings();
   let startWithComputer = persisted.startWithComputer;
   if (app.isPackaged && (process.platform === 'win32' || process.platform === 'darwin')) {
@@ -1238,6 +1385,7 @@ function getDesktopSettingsPayload() {
       typeof persisted.lastSeenVersion === 'string' && persisted.lastSeenVersion.trim()
         ? persisted.lastSeenVersion.trim()
         : null,
+    justUpdatedSameVersion: Boolean(persisted.justUpdatedBuildNotice),
     appVersion: readPackageVersion(),
     isPackaged: app.isPackaged,
     platform: process.platform,
@@ -1854,6 +2002,9 @@ function createWindow(options = {}) {
   mainWindow.once('ready-to-show', () => {
     if (!startHidden) {
       mainWindow?.show();
+      if (downloadManager && typeof downloadManager.onWindowShown === 'function') {
+        downloadManager.onWindowShown();
+      }
     }
     emitUpdateState();
 
@@ -1938,6 +2089,10 @@ function createWindow(options = {}) {
     }
     mainWindow = null;
   });
+
+  if (downloadManager && typeof downloadManager.onWindowCreated === 'function') {
+    downloadManager.onWindowCreated();
+  }
 }
 
 app.on('second-instance', () => {
@@ -2138,6 +2293,7 @@ app.whenReady().then(async () => {
   }
   configureSecurityPolicies();
   configureYouTubeEmbedHeaders();
+  reconcileUpdaterAndHistoryAtStartup();
   configureAutoUpdater();
   registerUpdaterIpc();
 

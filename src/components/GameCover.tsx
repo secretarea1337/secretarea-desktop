@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { GameController } from '@phosphor-icons/react';
+import { sanitizeCoverImageSrc } from '../services/downloadManager';
 
 interface GameCoverProps {
   src?: string;
@@ -18,11 +19,12 @@ export const GameCover = memo(function GameCover({
   priority = false,
   compact = false,
 }: GameCoverProps) {
+  const safeSrc = sanitizeCoverImageSrc(src);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
-  }, [src]);
+  }, [safeSrc]);
 
   useEffect(() => {
     if (!failed) return;
@@ -31,7 +33,7 @@ export const GameCover = memo(function GameCover({
     return () => window.removeEventListener('online', handleOnline);
   }, [failed]);
 
-  if (!src || failed) {
+  if (!safeSrc || failed) {
     return (
       <div
         className={`relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-slate-200 via-slate-100 to-slate-200 dark:from-[#1f2937] dark:via-[#16202d] dark:to-[#0e141b] text-center select-none ${className}`}
@@ -52,7 +54,7 @@ export const GameCover = memo(function GameCover({
 
   return (
     <img
-      src={src}
+      src={safeSrc}
       alt={alt}
       loading={priority ? 'eager' : 'lazy'}
       decoding="async"

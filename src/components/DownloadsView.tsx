@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState, type FormEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Archive,
   ArrowClockwise,
@@ -38,6 +38,7 @@ import {
   formatBytes,
   formatDownloadSpeed,
   formatEta,
+  isSafeExternalBrowserUrl,
   isValidDownloadInputUrl,
   type StartDownloadPayload,
 } from '../services/downloadManager';
@@ -72,6 +73,7 @@ interface DownloadsViewProps {
   onStartQbitBackground?: () => Promise<void> | void;
   onQuitQbit?: () => Promise<void> | void;
   onApplyDetectedPort?: (port: number) => Promise<void> | void;
+  onEnsureTorrentConnected?: () => Promise<void> | void;
 }
 
 function getSourceIcon(source: DownloadSourceType) {
@@ -420,14 +422,16 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => onOpenExternal(task.url)}
-            title={t.actionOpenExternal}
-            className="sa-btn-secondary min-h-[40px] w-10 px-0 justify-center"
-          >
-            <ArrowSquareOut className="w-4 h-4" />
-          </button>
+          {isSafeExternalBrowserUrl(task.url) && (
+            <button
+              type="button"
+              onClick={() => onOpenExternal(task.url)}
+              title={t.actionOpenExternal}
+              className="sa-btn-secondary min-h-[40px] w-10 px-0 justify-center"
+            >
+              <ArrowSquareOut className="w-4 h-4" />
+            </button>
+          )}
 
           {!isActive && (
             <button
@@ -534,6 +538,7 @@ export function DownloadsView({
   onStartQbitBackground,
   onQuitQbit,
   onApplyDetectedPort,
+  onEnsureTorrentConnected,
 }: DownloadsViewProps) {
   const tr = getTranslations(language);
   const t = tr.downloads;
@@ -544,6 +549,29 @@ export function DownloadsView({
   const [isAddingTorrentFile, setIsAddingTorrentFile] = useState(false);
   const [activeTab, setActiveTab] = useState<DownloadFilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const hasTriggeredMountEnsureRef = useRef(false);
+
+  useEffect(() => {
+    if (!isDesktopApp || !onEnsureTorrentConnected || hasTriggeredMountEnsureRef.current) return;
+    const state = snapshot.torrentConnectionState;
+    if (
+      !snapshot.torrentConnected &&
+      state !== 'checking' &&
+      state !== 'starting' &&
+      state !== 'connecting' &&
+      state !== 'auth_required' &&
+      snapshot.qbitLifecyclePrefs?.autoReconnect !== false
+    ) {
+      hasTriggeredMountEnsureRef.current = true;
+      void onEnsureTorrentConnected();
+    }
+  }, [
+    isDesktopApp,
+    onEnsureTorrentConnected,
+    snapshot.torrentConnected,
+    snapshot.torrentConnectionState,
+    snapshot.qbitLifecyclePrefs?.autoReconnect,
+  ]);
 
   const counts = useMemo(() => {
     let active = 0;

@@ -8,6 +8,7 @@ const { readManagedLhmSensors } = require('./lhmLibBridge.cjs');
 const {
   readMacSysctlAsync,
   readMacSystemProfilerDisplaysAsync,
+  readMacBatteryDetailsAsync,
   probeLinuxRaplEnergyAsync,
 } = require('./platformTelemetry.cjs');
 
@@ -918,6 +919,151 @@ function createDeepInventoryCollector({ getLhmLibraryInfo, onElevationDetected }
     return { fans, temps };
   }
 
+  async function readLinuxSysfsDeepExtras() {
+    const readDmi = async (name) => {
+      try {
+        const val = await fsp.readFile(path.join('/sys/class/dmi/id', name), 'utf8');
+        return cleanStr(val);
+      } catch {
+        return null;
+      }
+    };
+
+    const [
+      sysVendor,
+      productName,
+      productSku,
+      productFamily,
+      chassisTypeRaw,
+      boardVendor,
+      boardName,
+      boardVersion,
+      biosVendor,
+      biosVersion,
+      biosDate,
+    ] = await Promise.all([
+      readDmi('sys_vendor'),
+      readDmi('product_name'),
+      readDmi('product_sku'),
+      readDmi('product_family'),
+      readDmi('chassis_type'),
+      readDmi('board_vendor'),
+      readDmi('board_name'),
+      readDmi('board_version'),
+      readDmi('bios_vendor'),
+      readDmi('bios_version'),
+      readDmi('bios_date'),
+    ]);
+
+    let osPrettyName = null;
+    let osVersionId = null;
+    let osBuildId = null;
+    try {
+      if (fs.existsSync('/etc/os-release')) {
+        const osRel = await fsp.readFile('/etc/os-release', 'utf8');
+        osPrettyName = cleanStr(osRel.match(/^PRETTY_NAME\s*=\s*"?([^"\r\n]+)"?/m)?.[1] || '');
+        osVersionId = cleanStr(osRel.match(/^VERSION_ID\s*=\s*"?([^"\r\n]+)"?/m)?.[1] || '');
+        osBuildId = cleanStr(osRel.match(/^BUILD_ID\s*=\s*"?([^"\r\n]+)"?/m)?.[1] || '');
+      }
+    } catch {
+      // ignore
+    }
+
+    let l2CacheKB = null;
+    let l3CacheKB = null;
+    try {
+      const cacheDir = '/sys/devices/system/cpu/cpu0/cache';
+      if (fs.existsSync(cacheDir)) {
+        const idxDirs = await fsp.readdir(cacheDir);
+        for (const d of idxDirs) {
+          if (!/^index\d+$/.test(d)) continue;
+          const level = toNum(await fsp.readFile(path.join(cacheDir, d, 'level'), 'utf8').catch(() => ''));
+          const sizeStr = (await fsp.readFile(path.join(cacheDir, d, 'size'), 'utf8').catch(() => '')).trim();
+          const m = sizeStr.match(/^(\d+)\s*([KMG])?$/i);
+          if (!level || !m) continue;
+          let kb = Number(m[1]);
+          if (/^M$/i.test(m[2] || '')) kb *= 1024;
+          if (/^G$/i.test(m[2] || '')) kb *= 1024 * 1024;
+          if (level === 2 && !l2CacheKB) l2CacheKB = kb;
+          if (level === 3 && !l3CacheKB) l3CacheKB = kb;
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    let battery = null;
+    try {
+      const psDir = '/sys/class/power_supply';
+      if (fs.existsSync(psDir)) {
+        const supplies = await fsp.readdir(psDir);
+        const batDir = supplies.find((s) => /^BAT\d+$/i.test(s));
+        if (batDir) {
+          const base = path.join(psDir, batDir);
+          const readBat = (f) => fsp.readFile(path.join(base, f), 'utf8').then((x) => x.trim()).catch(() => '');
+          const [mfg, tech, statusStr, capStr, cycStr, eDes, eFull, cDes, cFull, pNow, vNow] = await Promise.all([
+            readBat('manufacturer'),
+            readBat('technology'),
+            readBat('status'),
+            readBat('capacity'),
+            readBat('cycle_count'),
+            readBat('energy_full_design'),
+            readBat('energy_full'),
+            readBat('charge_full_design'),
+            readBat('charge_full'),
+            readBat('power_now'),
+            readBat('voltage_now'),
+          ]);
+          const voltMv = toNum(vNow) ? Math.round(Number(vNow) / 1000) : null;
+          let designMwh = toNum(eDes) ? Math.round(Number(eDes) / 1000) : null;
+          let fullMwh = toNum(eFull) ? Math.round(Number(eFull) / 1000) : null;
+          if (!designMwh && toNum(cDes) && voltMv) {
+            designMwh = Math.round((Number(cDes) * voltMv) / 1e6);
+          }
+          if (!fullMwh && toNum(cFull) && voltMv) {
+            fullMwh = Math.round((Number(cFull) * voltMv) / 1e6);
+          }
+          const rateW = toNum(pNow) ? Number((Math.abs(Number(pNow)) / 1e6).toFixed(1)) : null;
+          battery = {
+            present: true,
+            manufacturer: cleanStr(mfg),
+            chemistry: cleanStr(tech),
+            chargePercent: toNum(capStr),
+            isCharging: /^charging$/i.test(statusStr) ? true : /^discharging$/i.test(statusStr) ? false : null,
+            cycleCount: toNum(cycStr) !== null && Number(cycStr) > 0 ? Number(cycStr) : null,
+            designCapacityMwh: designMwh,
+            fullChargeCapacityMwh: fullMwh,
+            chargeRateWatts: rateW,
+            voltageMv: voltMv,
+          };
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    const chassisNum = toNum(chassisTypeRaw);
+    return {
+      sysVendor,
+      productName,
+      productSku,
+      productFamily,
+      chassisTypes: chassisNum ? [chassisNum] : [],
+      boardVendor,
+      boardName,
+      boardVersion,
+      biosVendor,
+      biosVersion,
+      biosDate,
+      osPrettyName,
+      osVersionId,
+      osBuildId,
+      l2CacheKB,
+      l3CacheKB,
+      battery,
+    };
+  }
+
   function parseSensorsList(rawSensors, sourceName) {
     const fans = [];
     const boardTemps = [];
@@ -1026,12 +1172,16 @@ function createDeepInventoryCollector({ getLhmLibraryInfo, onElevationDetected }
         siGraphics,
         siNetIfaces,
         siBattery,
+        siUsbDevs,
+        siAudioDevs,
         winData,
         linuxSensors,
         linuxTpmInfo,
         linuxRaplProbe,
+        linuxExtras,
         macSysctl,
         macProfiler,
+        macBattery,
         nvSmiRes,
       ] = await Promise.all([
         si.system().catch(() => null),
@@ -1043,17 +1193,25 @@ function createDeepInventoryCollector({ getLhmLibraryInfo, onElevationDetected }
         si.graphics().catch(() => null),
         si.networkInterfaces().catch(() => []),
         si.battery().catch(() => null),
+        !isWindows ? si.usb().catch(() => []) : Promise.resolve([]),
+        !isWindows ? si.audio().catch(() => []) : Promise.resolve([]),
         isWindows ? queryWindowsDeepData().catch(() => null) : Promise.resolve(null),
         isLinux ? readLinuxSensors().catch(() => ({ fans: [], temps: [] })) : Promise.resolve({ fans: [], temps: [] }),
         isLinux ? readLinuxTpmInfo().catch(() => null) : Promise.resolve(null),
         isLinux ? probeLinuxRaplEnergyAsync().catch(() => null) : Promise.resolve(null),
+        isLinux ? readLinuxSysfsDeepExtras().catch(() => null) : Promise.resolve(null),
         isDarwin ? readMacSysctlAsync().catch(() => ({})) : Promise.resolve({}),
         isDarwin ? readMacSystemProfilerDisplaysAsync(os.totalmem()).catch(() => ({ gpus: [], displays: [] })) : Promise.resolve({ gpus: [], displays: [] }),
+        isDarwin ? readMacBatteryDetailsAsync().catch(() => null) : Promise.resolve(null),
         queryNvidiaSmiDeep(),
       ]);
 
-      const chassis = mapChassisFormFactor(winData?.enc?.ChassisTypes);
-      const hasBattery = Boolean(siBattery?.hasBattery || winData?.bat);
+      const chassis = mapChassisFormFactor(
+        winData?.enc?.ChassisTypes || linuxExtras?.chassisTypes
+      );
+      const hasBattery = Boolean(
+        siBattery?.hasBattery || winData?.bat || linuxExtras?.battery?.present || macBattery?.present
+      );
       const hwModelStr = String(macSysctl?.hwModel || siSys?.model || '').toLowerCase();
       const formFactor =
         chassis.formFactor !== 'unknown'
@@ -1126,7 +1284,7 @@ function createDeepInventoryCollector({ getLhmLibraryInfo, onElevationDetected }
       }
 
       const cpuModel = cleanStr(winData?.cpu?.Name) || cleanStr(`${siCpu?.manufacturer || ''} ${siCpu?.brand || ''}`);
-      const boardModel = cleanStr(winData?.bb?.Product) || cleanStr(siBoard?.model);
+      const boardModel = cleanStr(winData?.bb?.Product) || cleanStr(siBoard?.model) || cleanStr(linuxExtras?.boardName);
       const guessedPlatform = detectPlatformSupportAndChipset(boardModel, cpuModel);
 
       // Parse sensors from LHM WMI, Direct LibreHardwareMonitorLib, OHM WMI, or Linux hwmon
@@ -1404,12 +1562,40 @@ function createDeepInventoryCollector({ getLhmLibraryInfo, onElevationDetected }
         }
       }
 
-      // Displays with EDID physical dimensions matched by normalized InstanceName
+      // Displays with EDID physical dimensions matched by normalized InstanceName on Windows,
+      // and rich SPDisplaysDataType Retina/ProMotion merge on macOS
       const siDispList = asArray(siGraphics?.displays);
       const monIds = asArray(winData?.monIds);
       const monParams = asArray(winData?.monParams);
       const monConns = asArray(winData?.monConn);
-      const displays = matchWmiMonitors(siDispList, monIds, monParams, monConns, asArray(winData?.videoCtrls));
+      let displays = matchWmiMonitors(siDispList, monIds, monParams, monConns, asArray(winData?.videoCtrls));
+      if (isDarwin && asArray(macProfiler?.displays).length > 0) {
+        const macDisps = asArray(macProfiler.displays);
+        displays = macDisps.map((md, idx) => {
+          const matchingSi = displays[idx] || {};
+          return {
+            id: md.id || `mac-disp-${idx}`,
+            name: md.model || matchingSi.name || (idx === 0 ? 'Built-in Retina Display' : `Display ${idx + 1}`),
+            manufacturer: matchingSi.manufacturer || 'Apple',
+            serialMasked: matchingSi.serialMasked || null,
+            diagonalInches: matchingSi.diagonalInches || null,
+            physicalWidthMm: matchingSi.physicalWidthMm || null,
+            physicalHeightMm: matchingSi.physicalHeightMm || null,
+            nativeResolution: md.resolutionText || matchingSi.nativeResolution || null,
+            currentResolution: md.resolutionText || matchingSi.currentResolution || null,
+            refreshRateHz: md.refreshRateHz ?? matchingSi.refreshRateHz ?? null,
+            maxRefreshRateHz: md.refreshRateHz ?? matchingSi.maxRefreshRateHz ?? null,
+            colorDepthBits: matchingSi.colorDepthBits || null,
+            connectionType: md.connectionType || matchingSi.connectionType || null,
+            gpuPnpDeviceId: null,
+            isInternal: Boolean(md.builtin || matchingSi.isInternal),
+            isPrimary: Boolean(md.isPrimary ?? idx === 0),
+            hdrCapable: null,
+            vrrCapable: null,
+            provenance: 'detected',
+          };
+        });
+      }
 
       // Ports & Connectors (4 Strict Categories)
       const confirmedPhysical = [];
@@ -1648,19 +1834,118 @@ function createDeepInventoryCollector({ getLhmLibraryInfo, onElevationDetected }
         });
       });
 
+      if (!isWindows) {
+        asArray(siUsbDevs).forEach((u, idx) => {
+          const uName = cleanStr(u?.name) || cleanStr(u?.type);
+          if (!uName) return;
+          const nl = `${uName} ${u?.type || ''}`.toLowerCase();
+          if (nl.includes('root hub') || nl.includes('host controller') || u?.type === 'Controller') {
+            const isUsb4 = nl.includes('usb4') || nl.includes('thunderbolt');
+            const is3 = nl.includes('3.') || nl.includes('xhci') || nl.includes('superspeed');
+            controllers.push({
+              id: `ctrl-usb-posix-${idx}`,
+              category: 'controller',
+              kind: 'usb',
+              name: uName,
+              connectorType: isUsb4 ? 'USB4 / Thunderbolt Host Controller' : is3 ? 'xHCI USB 3.x Host Controller' : 'USB Host Controller',
+              versionOrSpec: isUsb4 ? 'USB4 / TB (Host)' : is3 ? 'USB 3.x xHCI' : 'USB Host',
+              theoreticalBandwidth: isUsb4 ? '40 Gbps (Controller)' : is3 ? '5–20 Gbps (Controller)' : '480 Mbps (Controller)',
+              status: 'active',
+              connectedDeviceName: null,
+              capabilities: ['Host Controller (Does NOT equal 1 physical port)'],
+              confidence: 'high',
+              source: isDarwin ? 'macOS IOKit USB' : 'Linux sysfs USB',
+              provenance: 'detected',
+            });
+            return;
+          }
+          if (nl.includes('hub')) return;
+          const pCat = classifyPeripheralCategory(uName, u?.type, u?.vendor);
+          peripherals.push({
+            id: `periph-posix-${idx}`,
+            name: uName,
+            category: pCat,
+            manufacturer: cleanStr(u?.vendor),
+            status: 'Connected / OK',
+            connectionBus: cleanStr(u?.bus) ? `USB Bus ${u.bus}` : 'USB',
+            driverVersion: null,
+            provenance: 'detected',
+          });
+          connectedDevices.push({
+            id: `conn-usb-posix-${idx}`,
+            category: 'connected_device',
+            kind: pCat === 'storage_usb' ? 'storage' : pCat === 'audio' ? 'audio' : 'usb',
+            name: uName,
+            connectorType: 'USB Bus Device',
+            versionOrSpec: cleanStr(u?.vendor),
+            theoreticalBandwidth: null,
+            status: 'connected',
+            connectedDeviceName: uName,
+            capabilities: [cleanStr(u?.type) || 'USB Device'],
+            confidence: 'high',
+            source: isDarwin ? 'macOS IOKit USB' : 'Linux sysfs USB',
+            provenance: 'detected',
+          });
+        });
+
+        asArray(siAudioDevs).forEach((aud, idx) => {
+          const aName = cleanStr(aud?.name);
+          if (!aName) return;
+          controllers.push({
+            id: `ctrl-audio-posix-${idx}`,
+            category: 'controller',
+            kind: 'audio',
+            name: aName,
+            connectorType: cleanStr(aud?.channel) || 'Audio Hardware Controller',
+            versionOrSpec: cleanStr(aud?.manufacturer),
+            theoreticalBandwidth: null,
+            status: cleanStr(aud?.status) || 'active',
+            connectedDeviceName: null,
+            capabilities: ['Audio Codec / Endpoint Host'],
+            confidence: 'high',
+            source: isDarwin ? 'macOS CoreAudio' : 'Linux ALSA / Audio',
+            provenance: 'detected',
+          });
+          otherComponents.push({
+            id: `comp-audio-posix-${idx}`,
+            name: aName,
+            category: 'audio_controller',
+            manufacturer: cleanStr(aud?.manufacturer),
+            driverVersion: null,
+            status: cleanStr(aud?.status) || 'OK',
+            errorCode: 0,
+            provenance: 'detected',
+          });
+        });
+      }
+
       const bluetoothAdapters = networkAdapters
         .filter((a) => a.kind === 'bluetooth')
         .map((a) => ({ name: a.name, status: a.status, driverVersion: a.driverVersion }));
 
-      // Battery details
-      const batDesign = toNum(siBattery?.designedCapacity) ?? toNum(winData?.batStatic?.DesignedCapacity);
-      const batFull = toNum(siBattery?.maxCapacity) ?? toNum(winData?.batFull?.FullChargedCapacity);
+      // Battery details (Windows WMI + Linux sysfs/BAT* + macOS AppleSmartBattery)
+      const batDesign =
+        toNum(siBattery?.designedCapacity) ??
+        toNum(winData?.batStatic?.DesignedCapacity) ??
+        linuxExtras?.battery?.designCapacityMwh ??
+        macBattery?.designCapacityMwh ??
+        null;
+      const batFull =
+        toNum(siBattery?.maxCapacity) ??
+        toNum(winData?.batFull?.FullChargedCapacity) ??
+        linuxExtras?.battery?.fullChargeCapacityMwh ??
+        macBattery?.fullChargeCapacityMwh ??
+        null;
       const batHealth =
         batDesign && batFull && batDesign > 0
           ? Math.min(100, Math.max(1, Math.round((batFull / batDesign) * 100)))
           : null;
       const batWear = batHealth !== null ? Math.max(0, 100 - batHealth) : null;
       const chargeRateMw = toNum(winData?.batStat?.ChargeRate) || toNum(winData?.batStat?.DischargeRate);
+      const batRateWatts =
+        chargeRateMw
+          ? Number((chargeRateMw / 1000).toFixed(1))
+          : linuxExtras?.battery?.chargeRateWatts ?? macBattery?.chargeRateWatts ?? null;
 
       // Build complete DeepHardwareInventory
       const inventory = {
@@ -1672,20 +1957,30 @@ function createDeepInventoryCollector({ getLhmLibraryInfo, onElevationDetected }
         system: {
           formFactor,
           chassisTypeLabel: chassis.label || (isDarwin ? macSysctl?.hwModel || 'Mac' : null),
-          manufacturer: cleanStr(winData?.cs?.Manufacturer) || cleanStr(siSys?.manufacturer) || (isDarwin ? 'Apple' : null),
-          model: cleanStr(winData?.cs?.Model) || cleanStr(winData?.csp?.Name) || cleanStr(siSys?.model) || cleanStr(macSysctl?.hwModel),
-          sku: cleanStr(winData?.cs?.SystemSKUNumber) || cleanStr(winData?.csp?.SKUNumber) || cleanStr(siSys?.sku),
-          family: cleanStr(winData?.cs?.SystemFamily),
+          manufacturer: cleanStr(winData?.cs?.Manufacturer) || cleanStr(siSys?.manufacturer) || cleanStr(linuxExtras?.sysVendor) || (isDarwin ? 'Apple' : null),
+          model: cleanStr(winData?.cs?.Model) || cleanStr(winData?.csp?.Name) || cleanStr(siSys?.model) || cleanStr(linuxExtras?.productName) || cleanStr(macSysctl?.hwModel),
+          sku: cleanStr(winData?.cs?.SystemSKUNumber) || cleanStr(winData?.csp?.SKUNumber) || cleanStr(siSys?.sku) || cleanStr(linuxExtras?.productSku),
+          family: cleanStr(winData?.cs?.SystemFamily) || cleanStr(linuxExtras?.productFamily),
           serialMasked: maskValue(winData?.bios?.SerialNumber || winData?.csp?.IdentifyingNumber || siSys?.serial),
           uuidMasked: maskValue(winData?.csp?.UUID || siSys?.uuid),
           architecture: cleanStr(winData?.os?.OSArchitecture) || os.arch(),
           osName:
             cleanStr(winData?.os?.Caption)?.replace(/^Microsoft\s+/i, '') ||
-            (isDarwin && macSysctl?.osProductVersion ? `macOS ${macSysctl.osProductVersion}` : `${os.type()} ${os.release()}`),
+            (isDarwin && macSysctl?.osProductVersion
+              ? `macOS ${macSysctl.osProductVersion}`
+              : isLinux && linuxExtras?.osPrettyName
+              ? linuxExtras.osPrettyName
+              : `${os.type()} ${os.release()}`),
           osVersion:
             cleanStr(winData?.os?.Version) ||
-            (isDarwin && macSysctl?.osProductVersion ? macSysctl.osProductVersion : os.release()),
-          osBuild: cleanStr(winData?.os?.BuildNumber) || (isDarwin ? cleanStr(macSysctl?.osVersionBuild) : null),
+            (isDarwin && macSysctl?.osProductVersion
+              ? macSysctl.osProductVersion
+              : isLinux && linuxExtras?.osVersionId
+              ? linuxExtras.osVersionId
+              : os.release()),
+          osBuild:
+            cleanStr(winData?.os?.BuildNumber) ||
+            (isDarwin ? cleanStr(macSysctl?.osVersionBuild) : isLinux ? linuxExtras?.osBuildId || os.release() : null),
           bootMode:
             String(winData?.bootMode || '').toUpperCase().includes('UEFI')
               ? 'UEFI'
@@ -1712,15 +2007,15 @@ function createDeepInventoryCollector({ getLhmLibraryInfo, onElevationDetected }
           provenance: 'detected',
         },
         motherboard: {
-          manufacturer: cleanStr(winData?.bb?.Manufacturer) || cleanStr(siBoard?.manufacturer),
+          manufacturer: cleanStr(winData?.bb?.Manufacturer) || cleanStr(siBoard?.manufacturer) || cleanStr(linuxExtras?.boardVendor),
           model: boardModel,
-          version: cleanStr(winData?.bb?.Version) || cleanStr(siBoard?.version),
+          version: cleanStr(winData?.bb?.Version) || cleanStr(siBoard?.version) || cleanStr(linuxExtras?.boardVersion),
           serialMasked: maskValue(winData?.bb?.SerialNumber || siBoard?.serial),
           chipset: guessedPlatform.chipset,
           socket: cleanStr(winData?.cpu?.SocketDesignation) || cleanStr(siCpu?.socket) || guessedPlatform.socket,
-          biosVendor: cleanStr(winData?.bios?.Manufacturer) || cleanStr(siBios?.vendor),
-          biosVersion: cleanStr(winData?.bios?.SMBIOSBIOSVersion) || cleanStr(siBios?.version),
-          biosReleaseDate: parseWindowsFirmwareDate(winData?.bios?.ReleaseDate) || cleanStr(siBios?.releaseDate),
+          biosVendor: cleanStr(winData?.bios?.Manufacturer) || cleanStr(siBios?.vendor) || cleanStr(linuxExtras?.biosVendor),
+          biosVersion: cleanStr(winData?.bios?.SMBIOSBIOSVersion) || cleanStr(siBios?.version) || cleanStr(linuxExtras?.biosVersion),
+          biosReleaseDate: parseWindowsFirmwareDate(winData?.bios?.ReleaseDate) || cleanStr(siBios?.releaseDate) || cleanStr(linuxExtras?.biosDate),
           memorySlotsTotal: memSlotsTotal,
           memorySlotsUsed: populatedModules.length > 0 ? populatedModules.length : null,
           maxRamGB,
@@ -1745,11 +2040,14 @@ function createDeepInventoryCollector({ getLhmLibraryInfo, onElevationDetected }
             toNum(winData?.cpu?.MaxClockSpeed) && Number(winData.cpu.MaxClockSpeed) > 0
               ? normalizeCpuClockGhz(Number(winData.cpu.MaxClockSpeed) / 1000)
               : normalizeCpuClockGhz(siCpu?.speedMax),
-          l2CacheKB: toNum(winData?.cpu?.L2CacheSize),
-          l3CacheKB: toNum(winData?.cpu?.L3CacheSize),
+          l2CacheKB: toNum(winData?.cpu?.L2CacheSize) ?? linuxExtras?.l2CacheKB ?? macSysctl?.l2CacheKB ?? null,
+          l3CacheKB: toNum(winData?.cpu?.L3CacheSize) ?? linuxExtras?.l3CacheKB ?? macSysctl?.l3CacheKB ?? null,
           stepping: cleanStr(winData?.cpu?.Stepping) || cleanStr(siCpu?.stepping),
           virtualizationFirmwareEnabled: typeof winData?.cpu?.VirtualizationFirmwareEnabled === 'boolean' ? winData.cpu.VirtualizationFirmwareEnabled : null,
-          hypervisorPresent: typeof winData?.cs?.HypervisorPresent === 'boolean' ? winData.cs.HypervisorPresent : null,
+          hypervisorPresent:
+            typeof winData?.cs?.HypervisorPresent === 'boolean'
+              ? winData.cs.HypervisorPresent
+              : macSysctl?.hypervisorPresent ?? null,
           instructionSets: cleanStr(siCpu?.flags) ? String(siCpu.flags).split(/\s+/).slice(0, 24) : [],
           throttlingState: 'unknown',
           provenance: 'detected',
@@ -1879,28 +2177,51 @@ function createDeepInventoryCollector({ getLhmLibraryInfo, onElevationDetected }
                 ? siBattery.acConnected
                 : typeof winData?.batStat?.PowerOnline === 'boolean'
                 ? winData.batStat.PowerOnline
-                : null
+                : macBattery?.acConnected ?? null
               : null,
           powerPlan: null,
           battery: hasBattery
             ? {
                 present: true,
-                manufacturer: cleanStr(winData?.batStatic?.ManufactureName) || cleanStr(siBattery?.manufacturer),
-                chemistry: decodeBatteryChemistry(winData?.bat?.Chemistry) || cleanStr(siBattery?.type),
-                chargePercent: toNum(siBattery?.percent) ?? toNum(winData?.bat?.EstimatedChargeRemaining),
+                manufacturer:
+                  cleanStr(winData?.batStatic?.ManufactureName) ||
+                  cleanStr(siBattery?.manufacturer) ||
+                  linuxExtras?.battery?.manufacturer ||
+                  (isDarwin ? 'Apple' : null),
+                chemistry:
+                  decodeBatteryChemistry(winData?.bat?.Chemistry) ||
+                  cleanStr(siBattery?.type) ||
+                  linuxExtras?.battery?.chemistry ||
+                  (isDarwin ? 'Lithium-Ion' : null),
+                chargePercent:
+                  toNum(siBattery?.percent) ??
+                  toNum(winData?.bat?.EstimatedChargeRemaining) ??
+                  linuxExtras?.battery?.chargePercent ??
+                  macBattery?.chargePercent ??
+                  null,
                 isCharging:
                   typeof siBattery?.isCharging === 'boolean'
                     ? siBattery.isCharging
                     : typeof winData?.batStat?.Charging === 'boolean'
                     ? winData.batStat.Charging
-                    : null,
+                    : linuxExtras?.battery?.isCharging ?? macBattery?.isCharging ?? null,
                 designCapacityMwh: batDesign,
                 fullChargeCapacityMwh: batFull,
                 wearPercent: batWear,
                 healthPercent: batHealth,
-                cycleCount: toNum(siBattery?.cycleCount) ?? toNum(winData?.batCycle?.CycleCount),
-                chargeRateWatts: chargeRateMw ? Number((chargeRateMw / 1000).toFixed(1)) : null,
-                voltageMv: toNum(winData?.batStat?.Voltage) ?? toNum(winData?.bat?.DesignVoltage),
+                cycleCount:
+                  toNum(siBattery?.cycleCount) ??
+                  toNum(winData?.batCycle?.CycleCount) ??
+                  linuxExtras?.battery?.cycleCount ??
+                  macBattery?.cycleCount ??
+                  null,
+                chargeRateWatts: batRateWatts,
+                voltageMv:
+                  toNum(winData?.batStat?.Voltage) ??
+                  toNum(winData?.bat?.DesignVoltage) ??
+                  linuxExtras?.battery?.voltageMv ??
+                  macBattery?.voltageMv ??
+                  null,
                 provenance: 'measured',
               }
             : null,

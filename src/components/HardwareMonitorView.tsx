@@ -1085,42 +1085,57 @@ export function HardwareMonitorView({
             {snapshot.metricAvailability &&
               Object.values(snapshot.metricAvailability).some(
                 (entry) => entry && entry.state !== 'available'
-              ) && (
-                <div className="sa-ps5-subpanel rounded-xl bg-slate-50/90 dark:bg-[#141a23] border border-slate-200 dark:border-white/[0.08] px-3.5 py-2.5 flex flex-col gap-1.5 text-[11.5px]">
-                  <div className="font-semibold text-slate-800 dark:text-white">
-                    {t.metricCoverageTitle} ({snapshot.platform})
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {Object.entries(snapshot.metricAvailability)
-                      .filter(([, item]) => item && item.state !== 'available')
-                      .slice(0, 6)
-                      .map(([metricKey, item]) => (
-                        <span
-                          key={metricKey}
-                          title={item.reason}
-                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium ${
-                            item.state === 'permission_required'
-                              ? 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300'
-                              : item.state === 'unsupported'
-                              ? 'bg-slate-200/70 dark:bg-white/[0.05] border-slate-300/70 dark:border-white/[0.1] text-slate-700 dark:text-[#9cb0c9]'
-                              : 'bg-sky-500/10 border-sky-500/25 text-sky-800 dark:text-sky-300'
-                          }`}
-                        >
-                          <span className="font-mono-tabular font-semibold">{metricKey}:</span>
-                          <span>
-                            {item.state === 'permission_required'
-                              ? t.availabilityPermissionRequired
-                              : item.state === 'unsupported'
-                              ? t.availabilityUnsupported
-                              : item.state === 'temporarily_unavailable'
-                              ? t.availabilityTempUnavailable
-                              : t.availabilityDetectionFailed}
+              ) && (() => {
+                const metricLabels: Record<string, string> = {
+                  cpuUsage: `${t.cpuTitle} (${t.usageLabel})`,
+                  cpuTemp: `${t.cpuTitle} (${t.temperatureLabel})`,
+                  cpuPower: `${t.cpuTitle} (${t.powerLabel})`,
+                  gpuTelemetry: t.gpuTitle,
+                  fans: t.fanSpeedLabel,
+                  ram: t.ramTitle,
+                  storage: t.storageTitle,
+                  network: t.networkTitle,
+                  presentMonFps: 'PresentMon FPS',
+                  windowsGraphics: t.displayDirectXLabel,
+                };
+                return (
+                  <div className="sa-ps5-subpanel rounded-xl bg-slate-50/90 dark:bg-[#141a23] border border-slate-200 dark:border-white/[0.08] px-3.5 py-2.5 flex flex-col gap-1.5 text-[11.5px]">
+                    <div className="font-semibold text-slate-800 dark:text-white">
+                      {t.metricCoverageTitle} ({snapshot.platform})
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {Object.entries(snapshot.metricAvailability)
+                        .filter(([, item]) => item && item.state !== 'available')
+                        .map(([metricKey, item]) => (
+                          <span
+                            key={metricKey}
+                            title={item.reason}
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium ${
+                              item.state === 'permission_required'
+                                ? 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300'
+                                : item.state === 'unsupported'
+                                ? 'bg-slate-200/70 dark:bg-white/[0.05] border-slate-300/70 dark:border-white/[0.1] text-slate-700 dark:text-[#9cb0c9]'
+                                : 'bg-sky-500/10 border-sky-500/25 text-sky-800 dark:text-sky-300'
+                            }`}
+                          >
+                            <span className="font-semibold">
+                              {metricLabels[metricKey] || metricKey}:
+                            </span>
+                            <span>
+                              {item.state === 'permission_required'
+                                ? t.availabilityPermissionRequired
+                                : item.state === 'unsupported'
+                                ? t.availabilityUnsupported
+                                : item.state === 'temporarily_unavailable'
+                                ? t.availabilityTempUnavailable
+                                : t.availabilityDetectionFailed}
+                            </span>
                           </span>
-                        </span>
-                      ))}
+                        ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
             {/* SECTION A: System Overview */}
             <section aria-labelledby="hw-overview-heading" className="space-y-3">

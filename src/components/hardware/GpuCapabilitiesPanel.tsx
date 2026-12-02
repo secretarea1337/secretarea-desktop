@@ -219,6 +219,18 @@ export function GpuCapabilitiesPanel({ language, snapshot }: GpuCapabilitiesPane
                 {display?.activeRenderingGpu || naLabel}
               </span>
             </div>
+            {(snapshot.platform === 'linux' || snapshot.platform === 'darwin') && (
+              <div className="py-2 flex items-center justify-between gap-3">
+                <span className="text-slate-600 dark:text-[#9cb0c9]">
+                  {t.displayGraphicsStackLabel}
+                </span>
+                <span dir="ltr" className="font-mono-tabular font-semibold text-slate-900 dark:text-white text-end">
+                  {snapshot.platform === 'darwin'
+                    ? 'Metal 3 / Apple WindowServer'
+                    : 'Vulkan / OpenGL (DRM / Mesa)'}
+                </span>
+              </div>
+            )}
             <div className="py-2 flex items-center justify-between gap-3">
               <span className="text-slate-600 dark:text-[#9cb0c9]">{t.displayDirectXLabel}</span>
               <span dir="ltr" className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
