@@ -88,12 +88,12 @@ test('prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom ar
   assert.equal(uninstBmp.readInt32LE(22), 314);
   assert.equal(uninstBmp.readUInt16LE(28), 24);
 
-  // Verify every ICO has 5 valid multi-resolution entries
+  // Verify every ICO has 6 valid multi-resolution entries (16..96px for HiDPI clarity)
   for (const icoPath of report.icons) {
     const buf = fs.readFileSync(icoPath);
     assert.equal(buf.readUInt16LE(0), 0);
     assert.equal(buf.readUInt16LE(2), 1);
-    assert.equal(buf.readUInt16LE(4), 5);
+    assert.equal(buf.readUInt16LE(4), 6);
   }
 
   // Exercise custom PNG scaling path explicitly (covers environments where gitignored build/installer is absent)
@@ -173,7 +173,8 @@ test('secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand pale
   assert.doesNotMatch(content, /^LangString\s+SA_FEAT_[A-Z]+_D\b/m, 'Feature cards must be title-only with no subtitle/description strings');
   assert.match(content, /SA_SS_NOPREFIX/, 'Card labels must use SS_NOPREFIX so ampersands render literally');
   assert.match(content, /SA_SS_CENTERIMAGE/, 'Card and banner icons must use SS_CENTERIMAGE');
-  assert.match(content, /StrCpy \$saTmpIconSize 24[\s\S]*StrCpy \$saTmpIconSize 32/, 'Feature cards use 24px icons while banners/progress cards use 32px icons');
+  assert.match(content, /StrCpy \$saTmpIconSize 24[\s\S]*StrCpy \$saTmpIconSize 32/, 'Feature cards use 24px minimum DPI-scaled icons while banners/progress cards use 32px minimum DPI-scaled icons');
+  assert.match(content, /GetClientRect\(p \$saCardHwnd, p r2\)[\s\S]*SA_SS_REALSIZECONTROL[\s\S]*LoadImageW\(p 0, w "\$saTmpIconPath", i \$\{SA_IMAGE_ICON\}, i r1, i r1/, 'Card and banner icons must measure client rect at current DPI and pass SS_REALSIZECONTROL');
   assert.match(content, /IntOp \$3 \$2 & 0x1F[\s\S]{0,80}= 0x10[\s\S]{0,80}ShowWindow \$0 \$\{SW_HIDE\}/, 'Chrome layout must hide all SS_ETCHEDHORZ static separator lines with numeric comparison');
   assert.match(content, /Function SecretAreaGuiInit[\s\S]*StrCpy \$saHeaderAccentCtrl 0[\s\S]*StrCpy \$saFinishHaloCtrl 0/, 'Global handles must be initialized to 0 before numeric = 0 checks');
   assert.match(content, /!macro SA_RenderFeatureCard[\s\S]*SA_MapRect \$HWNDPARENT \$\{X\} \$\{Y\} \$\{W\} \$\{H\}[\s\S]*SA_SS_REALSIZECONTROL/, 'Feature cards must map via $HWNDPARENT and enforce SS_REALSIZECONTROL so card bitmaps never overflow into adjacent columns');
@@ -182,7 +183,8 @@ test('secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand pale
   assert.match(content, /!define SA_INSTALLER_ICON "\$\{__FILEDIR__\}\\installer-icon\.ico"/, 'Installer script must define SA_INSTALLER_ICON pointing to packaging/windows/installer-icon.ico');
   assert.doesNotMatch(content, /progress\.ico|sa-progress\.ico/, 'Installation Progress must use packaging/windows/installer-icon.ico instead of progress.ico');
   assert.match(content, /Function SecretAreaInstFilesShow[\s\S]*Push "\$PLUGINSDIR\\sa-installer\.ico"[\s\S]*Call SecretAreaSetHeaderIcon[\s\S]*CreateWindowExW[^\n]*3002[\s\S]*StrCpy \$saTmpIconPath "\$PLUGINSDIR\\sa-installer\.ico"/, 'Installation Progress header and card icon 3002 must both use packaging/windows/installer-icon.ico');
-  assert.match(content, /!define MUI_UNWELCOMEFINISHPAGE_BITMAP "\$\{SA_UNINST_SIDEBAR_BMP_SRC\}"[\s\S]*!macro customUnWelcomePage[\s\S]*!define MUI_PAGE_CUSTOMFUNCTION_SHOW un\.SecretAreaUnInstFilesShow[\s\S]*ShowUninstDetails hide[\s\S]*Function un\.SecretAreaRenderSidebarBitmap[\s\S]*Function un\.SecretAreaApplyChromeLayout[\s\S]*Function un\.SecretAreaEnterFinishChrome[\s\S]*Function un\.SecretAreaUnGuiInit[\s\S]*Function un\.SecretAreaStyleUnInstFiles[\s\S]*Function un\.SecretAreaUnWelcomeShow[\s\S]*Function un\.onGUIEnd[\s\S]*!macro customUnInstall[\s\S]*Call un\.SecretAreaEnterFinishChrome/, 'Uninstaller branch must implement full branded Welcome/Progress/Finish sidebar, bitmap, card, dark details, finish chrome transition, and cleanup hooks');
+  assert.match(content, /!define MUI_UNWELCOMEFINISHPAGE_BITMAP "\$\{SA_UNINST_SIDEBAR_BMP_SRC\}"[\s\S]*!macro customUnWelcomePage[\s\S]*!define MUI_PAGE_CUSTOMFUNCTION_SHOW un\.SecretAreaUnInstFilesShow[\s\S]*ShowUninstDetails hide[\s\S]*Function un\.SecretAreaRenderSidebarBitmap[\s\S]*Function un\.SecretAreaApplyChromeLayout[\s\S]*Function un\.SecretAreaEnterFinishChrome[\s\S]*Function un\.SecretAreaUnGuiInit[\s\S]*Function un\.SecretAreaStyleUnInstFiles[\s\S]*Function un\.SecretAreaUnWelcomeShow[\s\S]*Function un\.onGUIEnd[\s\S]*Section "un\.-SecretAreaStyle"[\s\S]*!macro customUnInstall[\s\S]*Call un\.SecretAreaEnterFinishChrome/, 'Uninstaller branch must implement full branded Welcome/Progress/Finish sidebar, bitmap, card, dark details, pre-uninstall styling section, finish chrome transition, and cleanup hooks');
+  assert.match(content, /Function un\.SecretAreaStyleUnInstFiles[\s\S]*FindWindowExW\(p \$HWNDPARENT, p r2, w "#32770", p 0\)[\s\S]*GetDlgItem \$0 \$2 1004[\s\S]*SA_PBM_SETBARCOLOR\} 0 0x00FF2CB5/, 'Uninstaller progress styling must locate the #32770 dialog owning IDC_PROGRESS (1004) and apply SecretArea violet progress bar color');
   assert.match(content, /GetDlgItem \$R0 \$HWNDPARENT 1039[\s\S]{0,120}ShowWindow \$R0 \$\{SW_HIDE\}/, 'Chrome layout must hide built-in IDD_INST icon 1039 so no duplicate wolf icon overlaps header text');
 
   // Verify every SA_ LangString exists across EN (1033), FR (1036), ES (3082), AR (1025)
