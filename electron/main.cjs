@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, shell, session, Tray, nativeImage, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, session, Tray, nativeImage, nativeTheme, powerMonitor } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -2304,6 +2304,11 @@ app.whenReady().then(async () => {
   });
   downloadManager.init();
   downloadManager.registerIpc(ipcMain, isTrustedSender);
+  if (powerMonitor && typeof powerMonitor.on === 'function') {
+    powerMonitor.on('resume', () => {
+      downloadManager?.notifyNetworkOnline?.();
+    });
+  }
 
   qbitSetupManager = createQbitSetupManager({
     getMainWindow: () => mainWindow,
