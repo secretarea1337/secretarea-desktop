@@ -28,7 +28,7 @@ export interface SecretAreaDownloadsBridge {
   resume: (id: string) => Promise<DownloadManagerSnapshot | null>;
   cancel: (id: string) => Promise<DownloadManagerSnapshot | null>;
   retry: (id: string) => Promise<DownloadManagerSnapshot | null>;
-  remove: (id: string, deleteFiles?: boolean) => Promise<DownloadManagerSnapshot | null>;
+  remove: (id: string, deleteFiles?: boolean, confirmed?: boolean) => Promise<DownloadManagerSnapshot | null>;
   clearCompleted: () => Promise<DownloadManagerSnapshot | null>;
   chooseFolder: () => Promise<DownloadManagerSnapshot | null>;
   openFolder: (id?: string) => Promise<boolean>;
@@ -49,6 +49,7 @@ export interface SecretAreaDownloadsBridge {
     prefs: Partial<QbitLifecyclePreferences>
   ) => Promise<DownloadManagerSnapshot | null>;
   ensureConnected?: () => Promise<DownloadManagerSnapshot | null>;
+  notifyNetworkOnline?: () => Promise<DownloadManagerSnapshot | null>;
   onUpdated: (callback: (snapshot: DownloadManagerSnapshot) => void) => () => void;
 }
 
