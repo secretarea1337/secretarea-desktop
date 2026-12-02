@@ -591,7 +591,7 @@ function encodeIcoFrames(frames) {
 }
 
 function buildMultiResIcon(kind) {
-  const sizes = [16, 24, 32, 48, 64];
+  const sizes = [16, 24, 32, 48, 64, 96];
   const frames = sizes.map((size) => ({ size, rgba: renderCustomIconFrame(kind, size) }));
   return encodeIcoFrames(frames);
 }
