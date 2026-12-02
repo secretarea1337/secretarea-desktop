@@ -723,6 +723,7 @@ test('Browser download isolation prevents cross-assignment with out-of-order red
     userDataPath: env.userDataDir,
     sessionModule: harness.sessionModule,
     browserWindowFactory: harness.browserWindowFactory,
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: async () =>
       new Response('<html><body>Click Download</body></html>', {
         status: 200,
@@ -747,15 +748,16 @@ test('Browser download isolation prevents cross-assignment with out-of-order red
     });
 
     await waitFor(() => harness.createdWindows.length === 2);
-    const winA = harness.createdWindows[0];
-    const winB = harness.createdWindows[1];
+    const winA = harness.createdWindows.find((w) => w.opts?.title?.includes('Title Alpha'));
+    const winB = harness.createdWindows.find((w) => w.opts?.title?.includes('Title Beta'));
+    assert.ok(winA, 'Expected Download Browser window for Title Alpha');
+    assert.ok(winB, 'Expected Download Browser window for Title Beta');
 
     // Simulate redirect inside Window A & Window B before download triggers
     winA.webContents.emit('will-redirect', { preventDefault() {} }, 'https://cdn-a.example.org/alpha.zip');
     winB.webContents.emit('will-redirect', { preventDefault() {} }, 'https://cdn-b.example.org/beta.zip');
 
-    // Trigger Task B out-of-order BEFORE Task A triggers! (Old LIFO code broke here on repeated/async cases)
-    // Wait: now trigger A FIRST or B FIRST — either order maps strictly via webContents.id!
+    // Trigger Task B out-of-order BEFORE Task A triggers to verify strict webContents.id isolation
     const itemA = harness.createFakeDownloadItem({
       filename: 'alpha.zip',
       url: 'https://cdn-a.example.org/alpha.zip',
@@ -769,16 +771,17 @@ test('Browser download isolation prevents cross-assignment with out-of-order red
       totalBytes: 240,
     });
 
-    // Fire Task A first, then B (and test isolation of webContents + metadata)
+    // Fire Task B first, then A (and test isolation of webContents + metadata)
+    harness.sessionEmitter.emit('will-download', { preventDefault() {} }, itemB, winB.webContents);
+    assert.equal(winB.isDestroyed(), true, 'Only Window B should close when B starts');
+    assert.equal(winA.isDestroyed(), false, 'Window A must stay open until A triggers');
+    assert.equal(winB.webContents.listenerCount('will-navigate'), 0);
+    assert.equal(winB.webContents.listenerCount('will-redirect'), 0);
+
     harness.sessionEmitter.emit('will-download', { preventDefault() {} }, itemA, winA.webContents);
-    assert.equal(winA.isDestroyed(), true, 'Only Window A should close when A starts');
-    assert.equal(winB.isDestroyed(), false, 'Window B must stay open until B triggers');
+    assert.equal(winA.isDestroyed(), true);
     assert.equal(winA.webContents.listenerCount('will-navigate'), 0);
     assert.equal(winA.webContents.listenerCount('will-redirect'), 0);
-
-    harness.sessionEmitter.emit('will-download', { preventDefault() {} }, itemB, winB.webContents);
-    assert.equal(winB.isDestroyed(), true);
-    assert.equal(winB.webContents.listenerCount('will-navigate'), 0);
 
     const snapDuring = dm.getSnapshot().tasks;
     const snapA = snapDuring.find((t) => t.id === taskA.id);
