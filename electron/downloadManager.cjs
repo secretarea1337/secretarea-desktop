@@ -1493,6 +1493,10 @@ function createDownloadManager({
     if (netTcp.isIP(host) !== 0) {
       return;
     }
+    // Allow mocked fetchFn unit tests in CI/offline containers without hitting real OS DNS unless custom dnsLookupFn is injected
+    if (hasCustomFetchMock && !hasCustomDnsLookup) {
+      return;
+    }
     try {
       const records = await dnsLookupImpl(host);
       const list = Array.isArray(records) ? records : records ? [records] : [];
@@ -1505,10 +1509,6 @@ function createDownloadManager({
     } catch (err) {
       if (err instanceof Error && err.message.startsWith('Blocked ')) {
         throw err;
-      }
-      // Allow mocked fetchFn unit tests in offline containers unless custom dnsLookupFn explicitly injected
-      if (hasCustomFetchMock && !hasCustomDnsLookup) {
-        return;
       }
       if (err && (err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN')) {
         return;
