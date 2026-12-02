@@ -438,18 +438,25 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     SendMessage $saBoxHwnd ${STM_SETIMAGE} ${IMAGE_BITMAP} ${OUT_BMP}
   ${EndIf}
 
-  !define /math _SA_IX ${X} + 6
-  !define /math _SA_IY ${Y} + 4
-  !define /math _SA_TX ${X} + 27
+  !define /math _SA_IX ${X} + 5
+  !define /math _SA_IY ${Y} + 3
+  !define /math _SA_TX ${X} + 29
   !define /math _SA_TY ${Y} + 7
-  !define /math _SA_TW ${W} - 31
+  !define /math _SA_TW ${W} - 33
 
-  !insertmacro SA_MapRect $HWNDPARENT ${_SA_IX} ${_SA_IY} 16 18
+  !insertmacro SA_MapRect $HWNDPARENT ${_SA_IX} ${_SA_IY} 20 20
+  ${If} $R3 < $R4
+    StrCpy $saTmpIconSize $R3
+  ${Else}
+    StrCpy $saTmpIconSize $R4
+  ${EndIf}
+  ${If} $saTmpIconSize < 24
+    StrCpy $saTmpIconSize 24
+  ${EndIf}
   ${NSD_CreateIcon} 0u 0u 10u 10u ""
   Pop $saCardHwnd
   System::Call 'USER32::SetWindowPos(p $saCardHwnd, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
   StrCpy $saTmpIconPath "${ICON_FILE}"
-  StrCpy $saTmpIconSize 24
   Call SecretAreaLoadCardIcon
   StrCpy ${OUT_ICON} $saTmpIcon
 
@@ -597,6 +604,9 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
 
   Function SecretAreaSetHeaderIcon
     Exch $0
+    Push $1
+    Push $2
+    Push $3
     Push $R0
     GetDlgItem $R0 $HWNDPARENT 1046
     ${If} $R0 = 0
@@ -607,8 +617,28 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
     ${If} $R0 != 0
     ${AndIf} ${FileExists} "$0"
+      System::Call 'USER32::GetWindowLongW(p R0, i -16) i.r1'
+      IntOp $1 $1 & 0xFFFFFFE0
+      IntOp $1 $1 | ${SA_SS_ICON}
+      IntOp $1 $1 | ${SA_SS_CENTERIMAGE}
+      IntOp $1 $1 | ${SA_SS_REALSIZECONTROL}
+      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p R0, i -16, i r1)'
       SetCtlColors $R0 "" "171B2B"
-      System::Call 'USER32::LoadImageW(p 0, w r0, i ${SA_IMAGE_ICON}, i 32, i 32, i ${SA_LR_LOADFROMFILE}) p.r1'
+      StrCpy $3 32
+      System::Call '*(i,i,i,i) p.r2'
+      ${If} $2 != 0
+        System::Call 'USER32::GetClientRect(p R0, p r2)'
+        System::Call '*$2(i, i, i.r1, i.r3)'
+        System::Free $2
+        ${If} $1 < $3
+          StrCpy $3 $1
+        ${EndIf}
+        ${If} $3 < 32
+          StrCpy $3 32
+        ${EndIf}
+      ${EndIf}
+      System::Call 'USER32::LoadImageW(p 0, w r0, i ${SA_IMAGE_ICON}, i r3, i r3, i ${SA_LR_LOADFROMFILE}) p.r1'
       ${If} $1 != 0
         SendMessage $R0 ${SA_STM_SETIMAGE} ${SA_IMAGE_ICON} $1
         ${If} $saHeaderIcon != 0
@@ -620,11 +650,16 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       ${EndIf}
     ${EndIf}
     Pop $R0
+    Pop $3
+    Pop $2
+    Pop $1
     Pop $0
   FunctionEnd
 
   Function SecretAreaLoadCardIcon
     Push $1
+    Push $2
+    Push $3
     StrCpy $saTmpIcon 0
     ${If} $saTmpIconSize <= 0
       StrCpy $saTmpIconSize 24
@@ -632,10 +667,23 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     StrCpy $1 $saTmpIconSize
     ${If} $saCardHwnd != 0
     ${AndIf} ${FileExists} "$saTmpIconPath"
+      System::Call '*(i,i,i,i) p.r2'
+      ${If} $2 != 0
+        System::Call 'USER32::GetClientRect(p $saCardHwnd, p r2)'
+        System::Call '*$2(i, i, i.r0, i.r3)'
+        System::Free $2
+        ${If} $0 < $3
+          StrCpy $3 $0
+        ${EndIf}
+        ${If} $3 > $1
+          StrCpy $1 $3
+        ${EndIf}
+      ${EndIf}
       System::Call 'USER32::GetWindowLongW(p $saCardHwnd, i -16) i.r0'
       IntOp $0 $0 & 0xFFFFFFE0
       IntOp $0 $0 | ${SA_SS_ICON}
       IntOp $0 $0 | ${SA_SS_CENTERIMAGE}
+      IntOp $0 $0 | ${SA_SS_REALSIZECONTROL}
       IntOp $0 $0 | ${SA_WS_CLIPSIBLINGS}
       System::Call 'USER32::SetWindowLongW(p $saCardHwnd, i -16, i r0)'
       SetCtlColors $saCardHwnd "" "171B2B"
@@ -648,6 +696,8 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       ${EndIf}
     ${EndIf}
     StrCpy $saTmpIconSize 0
+    Pop $3
+    Pop $2
     Pop $1
   FunctionEnd
 
@@ -1150,7 +1200,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowPos(p $saHeaderAccentCtrl, p 0, i 0, i 0, i 0, i 0, i 0x0053)'
     ${EndIf}
 
-    !insertmacro SA_MapRightRect $HWNDPARENT 188 9 20 20
+    !insertmacro SA_MapRightRect $HWNDPARENT 186 7 24 24
     GetDlgItem $R0 $HWNDPARENT 1046
     ${If} $R0 = 0
       StrCpy $R0 $mui.Header.Image
@@ -1161,7 +1211,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       ${EndIf}
     ${Else}
       ${If} $saHeaderIconCtrl = 0
-        System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_ICON}|${SA_SS_CENTERIMAGE}, i R1, i R2, i R3, i R4, p $HWNDPARENT, i 2006, p 0, p 0) p.s'
+        System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_ICON}|${SA_SS_CENTERIMAGE}|${SA_SS_REALSIZECONTROL}, i R1, i R2, i R3, i R4, p $HWNDPARENT, i 2006, p 0, p 0) p.s'
         Pop $saHeaderIconCtrl
       ${EndIf}
       StrCpy $R0 $saHeaderIconCtrl
@@ -1172,6 +1222,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       IntOp $0 $0 & 0xFFFFFFE0
       IntOp $0 $0 | ${SA_SS_ICON}
       IntOp $0 $0 | ${SA_SS_CENTERIMAGE}
+      IntOp $0 $0 | ${SA_SS_REALSIZECONTROL}
       IntOp $0 $0 | ${SA_WS_CLIPSIBLINGS}
       System::Call 'USER32::SetWindowLongW(p R0, i -16, i r0)'
       SetCtlColors $R0 "" "171B2B"
@@ -1187,7 +1238,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowPos(p R0, p 0, i 0, i 0, i 0, i 0, i 0x0014)'
     ${EndIf}
 
-    !insertmacro SA_MapRightRect $HWNDPARENT 214 6 234 13
+    !insertmacro SA_MapRightRect $HWNDPARENT 216 6 232 13
     GetDlgItem $R0 $HWNDPARENT 1037
     ${If} $R0 = 0
       StrCpy $R0 $mui.Header.Text
@@ -1201,7 +1252,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowPos(p R0, p 0, i R1, i R2, i R3, i R4, i 0x0050)'
     ${EndIf}
 
-    !insertmacro SA_MapRightRect $HWNDPARENT 214 20 234 12
+    !insertmacro SA_MapRightRect $HWNDPARENT 216 20 232 12
     GetDlgItem $R0 $HWNDPARENT 1038
     ${If} $R0 = 0
       StrCpy $R0 $mui.Header.SubText
@@ -1505,16 +1556,23 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       SendMessage $saBoxHwnd ${STM_SETIMAGE} ${IMAGE_BITMAP} $saTempBmp1
     ${EndIf}
 
-    !insertmacro SA_MapRect $HWNDPARENT 8 9 22 24
+    !insertmacro SA_MapRect $HWNDPARENT 8 6 26 26
+    ${If} $R3 < $R4
+      StrCpy $saTmpIconSize $R3
+    ${Else}
+      StrCpy $saTmpIconSize $R4
+    ${EndIf}
+    ${If} $saTmpIconSize < 32
+      StrCpy $saTmpIconSize 32
+    ${EndIf}
     ${NSD_CreateIcon} 0u 0u 10u 10u ""
     Pop $saCardHwnd
     System::Call 'USER32::SetWindowPos(p $saCardHwnd, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
     StrCpy $saTmpIconPath "$PLUGINSDIR\sa-welcome.ico"
-    StrCpy $saTmpIconSize 32
     Call SecretAreaLoadCardIcon
     StrCpy $saTempIcon0 $saTmpIcon
 
-    !insertmacro SA_MapRect $HWNDPARENT 36 7 216 13
+    !insertmacro SA_MapRect $HWNDPARENT 39 7 213 13
     ${NSD_CreateLabel} 0u 0u 10u 10u "$(SA_WELCOME_TITLE)"
     Pop $0
     System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
@@ -1525,7 +1583,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     SetCtlColors $0 "FFC000" "171B2B"
     System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
 
-    !insertmacro SA_MapRect $HWNDPARENT 36 22 216 13
+    !insertmacro SA_MapRect $HWNDPARENT 39 22 213 13
     ${NSD_CreateLabel} 0u 0u 10u 10u "$(SA_WELCOME_SUB)"
     Pop $0
     System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
@@ -1639,15 +1697,22 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       SendMessage $saBoxHwnd ${STM_SETIMAGE} ${IMAGE_BITMAP} $saTempBmp1
     ${EndIf}
 
-    !insertmacro SA_MapRect $mui.InstFilesPage 10 10 22 22
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_ICON}|${SA_SS_CENTERIMAGE}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, i 3002, p 0, p 0) p.s'
+    !insertmacro SA_MapRect $mui.InstFilesPage 10 8 26 26
+    ${If} $R3 < $R4
+      StrCpy $saTmpIconSize $R3
+    ${Else}
+      StrCpy $saTmpIconSize $R4
+    ${EndIf}
+    ${If} $saTmpIconSize < 32
+      StrCpy $saTmpIconSize 32
+    ${EndIf}
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_ICON}|${SA_SS_CENTERIMAGE}|${SA_SS_REALSIZECONTROL}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, i 3002, p 0, p 0) p.s'
     Pop $saCardHwnd
     StrCpy $saTmpIconPath "$PLUGINSDIR\sa-installer.ico"
-    StrCpy $saTmpIconSize 32
     Call SecretAreaLoadCardIcon
     StrCpy $saTempIcon0 $saTmpIcon
 
-    !insertmacro SA_MapRect $mui.InstFilesPage 38 10 214 13
+    !insertmacro SA_MapRect $mui.InstFilesPage 41 9 211 13
     System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_PROGRESS_CARD_TITLE)", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_NOPREFIX}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, i 3003, p 0, p 0) p.s'
     Pop $0
     ${If} $0 <> 0
@@ -1656,7 +1721,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowPos(p $0, p 0, i 0, i 0, i 0, i 0, i 0x0013)'
     ${EndIf}
 
-    !insertmacro SA_MapRect $mui.InstFilesPage 38 24 214 12
+    !insertmacro SA_MapRect $mui.InstFilesPage 41 23 211 12
     System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_PHASE_PREPARING)", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_NOPREFIX}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, i 3004, p 0, p 0) p.s'
     Pop $saPhaseLabel
     ${If} $saPhaseLabel <> 0
@@ -1666,13 +1731,16 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
 
     !insertmacro SA_MapRect $mui.InstFilesPage 10 46 240 12
+    System::Call 'USER32::GetWindowLongW(p $mui.InstFilesPage.ProgressBar, i -16) i.r0'
+    IntOp $0 $0 | ${SA_WS_CLIPSIBLINGS}
+    System::Call 'USER32::SetWindowLongW(p $mui.InstFilesPage.ProgressBar, i -16, i r0)'
     System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.ProgressBar, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
     System::Call 'UXTHEME::SetWindowTheme(p $mui.InstFilesPage.ProgressBar, w " ", w " ")'
     SendMessage $mui.InstFilesPage.ProgressBar ${SA_PBM_SETBARCOLOR} 0 0x00FF2CB5
     SendMessage $mui.InstFilesPage.ProgressBar ${SA_PBM_SETBKCOLOR} 0 0x00180B09
 
     !insertmacro SA_MapRect $mui.InstFilesPage 10 59 240 2
-    System::Call 'USER32::CreateWindowExW(i 0, w "msctls_progress32", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_PBS_MARQUEE}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, i 3005, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "msctls_progress32", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_PBS_MARQUEE}, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, i 3005, p 0, p 0) p.s'
     Pop $saGlowBar
     ${If} $saGlowBar <> 0
       System::Call 'UXTHEME::SetWindowTheme(p $saGlowBar, w " ", w " ")'
@@ -1684,6 +1752,9 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
 
     !insertmacro SA_MapRect $mui.InstFilesPage 10 67 240 15
+    System::Call 'USER32::GetWindowLongW(p $mui.InstFilesPage.Text, i -16) i.r0'
+    IntOp $0 $0 | ${SA_WS_CLIPSIBLINGS}
+    System::Call 'USER32::SetWindowLongW(p $mui.InstFilesPage.Text, i -16, i r0)'
     System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.Text, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
     SendMessage $mui.InstFilesPage.Text ${WM_SETFONT} $saBoldFont 0
     SetCtlColors $mui.InstFilesPage.Text "F5F3FF" "171B2B"
@@ -1717,6 +1788,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${If} $saPhaseLabel <> 0
       SendMessage $saPhaseLabel ${WM_SETTEXT} 0 "STR:$(SA_PHASE_EXTRACTING)"
     ${EndIf}
+    System::Call 'USER32::RedrawWindow(p $mui.InstFilesPage, p 0, p 0, i 0x0185)'
     Call SecretAreaEnsureParentVisible
   FunctionEnd
 
@@ -1789,16 +1861,23 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       SendMessage $saBoxHwnd ${STM_SETIMAGE} ${IMAGE_BITMAP} $saTempBmp1
     ${EndIf}
 
-    !insertmacro SA_MapRect $HWNDPARENT 8 11 22 24
+    !insertmacro SA_MapRect $HWNDPARENT 8 9 26 26
+    ${If} $R3 < $R4
+      StrCpy $saTmpIconSize $R3
+    ${Else}
+      StrCpy $saTmpIconSize $R4
+    ${EndIf}
+    ${If} $saTmpIconSize < 32
+      StrCpy $saTmpIconSize 32
+    ${EndIf}
     ${NSD_CreateIcon} 0u 0u 10u 10u ""
     Pop $saCardHwnd
     System::Call 'USER32::SetWindowPos(p $saCardHwnd, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
     StrCpy $saTmpIconPath "$PLUGINSDIR\sa-completion.ico"
-    StrCpy $saTmpIconSize 32
     Call SecretAreaLoadCardIcon
     StrCpy $saTempIcon0 $saTmpIcon
 
-    !insertmacro SA_MapRect $HWNDPARENT 36 6 216 10
+    !insertmacro SA_MapRect $HWNDPARENT 39 6 213 10
     ${NSD_CreateLabel} 0u 0u 10u 10u "$(SA_FINISH_BADGE)"
     Pop $0
     System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
@@ -1809,7 +1888,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     SetCtlColors $0 "FFC000" "171B2B"
     System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
 
-    !insertmacro SA_MapRect $HWNDPARENT 36 16 216 14
+    !insertmacro SA_MapRect $HWNDPARENT 39 16 213 14
     ${NSD_CreateLabel} 0u 0u 10u 10u "$(SA_FINISH_TITLE)"
     Pop $0
     System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
@@ -1820,7 +1899,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     SetCtlColors $0 "F5F3FF" "171B2B"
     System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
 
-    !insertmacro SA_MapRect $HWNDPARENT 36 31 216 11
+    !insertmacro SA_MapRect $HWNDPARENT 39 31 213 11
     ${NSD_CreateLabel} 0u 0u 10u 10u "$(SA_FINISH_SUB)"
     Pop $0
     System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
@@ -1935,6 +2014,8 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
   Function un.SecretAreaSetHeaderIcon
     Exch $0
     Push $1
+    Push $2
+    Push $3
     Push $R0
     GetDlgItem $R0 $HWNDPARENT 1046
     ${If} $R0 = 0
@@ -1945,8 +2026,28 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
     ${If} $R0 <> 0
     ${AndIf} ${FileExists} "$0"
+      System::Call 'USER32::GetWindowLongW(p R0, i -16) i.r1'
+      IntOp $1 $1 & 0xFFFFFFE0
+      IntOp $1 $1 | ${SA_SS_ICON}
+      IntOp $1 $1 | ${SA_SS_CENTERIMAGE}
+      IntOp $1 $1 | ${SA_SS_REALSIZECONTROL}
+      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p R0, i -16, i r1)'
       SetCtlColors $R0 "" "171B2B"
-      System::Call 'USER32::LoadImageW(p 0, w r0, i ${SA_IMAGE_ICON}, i 32, i 32, i ${SA_LR_LOADFROMFILE}) p.r1'
+      StrCpy $3 32
+      System::Call '*(i,i,i,i) p.r2'
+      ${If} $2 != 0
+        System::Call 'USER32::GetClientRect(p R0, p r2)'
+        System::Call '*$2(i, i, i.r1, i.r3)'
+        System::Free $2
+        ${If} $1 < $3
+          StrCpy $3 $1
+        ${EndIf}
+        ${If} $3 < 32
+          StrCpy $3 32
+        ${EndIf}
+      ${EndIf}
+      System::Call 'USER32::LoadImageW(p 0, w r0, i ${SA_IMAGE_ICON}, i r3, i r3, i ${SA_LR_LOADFROMFILE}) p.r1'
       ${If} $1 <> 0
         SendMessage $R0 ${SA_STM_SETIMAGE} ${SA_IMAGE_ICON} $1
         ${If} $saUnHeaderIcon <> 0
@@ -1958,6 +2059,8 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       ${EndIf}
     ${EndIf}
     Pop $R0
+    Pop $3
+    Pop $2
     Pop $1
     Pop $0
   FunctionEnd
@@ -2342,7 +2445,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowPos(p $saUnHeaderAccentCtrl, p 0, i 0, i 0, i 0, i 0, i 0x0053)'
     ${EndIf}
 
-    !insertmacro SA_MapRightRect $HWNDPARENT 188 9 20 20
+    !insertmacro SA_MapRightRect $HWNDPARENT 186 7 24 24
     GetDlgItem $R0 $HWNDPARENT 1046
     ${If} $R0 = 0
       StrCpy $R0 $mui.Header.Image
@@ -2353,7 +2456,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       ${EndIf}
     ${Else}
       ${If} $saUnHeaderIconCtrl = 0
-        System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_ICON}|${SA_SS_CENTERIMAGE}, i R1, i R2, i R3, i R4, p $HWNDPARENT, i 2006, p 0, p 0) p.s'
+        System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_ICON}|${SA_SS_CENTERIMAGE}|${SA_SS_REALSIZECONTROL}, i R1, i R2, i R3, i R4, p $HWNDPARENT, i 2006, p 0, p 0) p.s'
         Pop $saUnHeaderIconCtrl
       ${EndIf}
       StrCpy $R0 $saUnHeaderIconCtrl
@@ -2364,6 +2467,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       IntOp $0 $0 & 0xFFFFFFE0
       IntOp $0 $0 | ${SA_SS_ICON}
       IntOp $0 $0 | ${SA_SS_CENTERIMAGE}
+      IntOp $0 $0 | ${SA_SS_REALSIZECONTROL}
       IntOp $0 $0 | ${SA_WS_CLIPSIBLINGS}
       System::Call 'USER32::SetWindowLongW(p R0, i -16, i r0)'
       SetCtlColors $R0 "" "171B2B"
@@ -2379,7 +2483,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowPos(p R0, p 0, i 0, i 0, i 0, i 0, i 0x0014)'
     ${EndIf}
 
-    !insertmacro SA_MapRightRect $HWNDPARENT 214 6 234 13
+    !insertmacro SA_MapRightRect $HWNDPARENT 216 6 232 13
     GetDlgItem $R0 $HWNDPARENT 1037
     ${If} $R0 = 0
       StrCpy $R0 $mui.Header.Text
@@ -2394,7 +2498,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowPos(p R0, p 0, i R1, i R2, i R3, i R4, i 0x0050)'
     ${EndIf}
 
-    !insertmacro SA_MapRightRect $HWNDPARENT 214 20 234 12
+    !insertmacro SA_MapRightRect $HWNDPARENT 216 20 232 12
     GetDlgItem $R0 $HWNDPARENT 1038
     ${If} $R0 = 0
       StrCpy $R0 $mui.Header.SubText
@@ -2888,6 +2992,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
 
     Push $0
     Push $1
+    Push $2
     Push $R0
 
     Call un.SecretAreaEnsureAssets
@@ -2898,23 +3003,38 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     Push "$PLUGINSDIR\sa-installer.ico"
     Call un.SecretAreaSetHeaderIcon
 
-    FindWindow $R0 "#32770" "" $HWNDPARENT
+    ; Find the active IDD_INSTFILES #32770 child owning IDC_PROGRESS (1004), skipping hidden UnWelcome dialog
+    StrCpy $R0 0
+    ${If} $mui.InstFilesPage <> 0
+      GetDlgItem $0 $mui.InstFilesPage 1004
+      ${If} $0 <> 0
+        StrCpy $R0 $mui.InstFilesPage
+      ${EndIf}
+    ${EndIf}
+    ${If} $R0 = 0
+      StrCpy $2 0
+      ${Do}
+        System::Call 'USER32::FindWindowExW(p $HWNDPARENT, p r2, w "#32770", p 0) p.r2'
+        ${If} $2 = 0
+          ${ExitDo}
+        ${EndIf}
+        GetDlgItem $0 $2 1004
+        ${If} $0 <> 0
+          StrCpy $R0 $2
+          ${ExitDo}
+        ${EndIf}
+      ${Loop}
+    ${EndIf}
     ${If} $R0 = 0
       Pop $R0
-      Pop $1
-      Pop $0
-      Return
-    ${EndIf}
-
-    GetDlgItem $0 $R0 1004
-    ${If} $0 = 0
-      Pop $R0
+      Pop $2
       Pop $1
       Pop $0
       Return
     ${EndIf}
 
     StrCpy $saUnInstStyled 1
+    ShowWindow $R0 ${SW_SHOW}
     SetCtlColors $R0 "F5F3FF" "090B18"
 
     !insertmacro SA_MapRect $R0 0 2 260 88
@@ -2930,13 +3050,21 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       SendMessage $saUnBoxHwnd ${STM_SETIMAGE} ${IMAGE_BITMAP} $saUnCardBmp
     ${EndIf}
 
-    !insertmacro SA_MapRect $R0 10 10 22 22
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_ICON}|${SA_SS_CENTERIMAGE}, i R1, i R2, i R3, i R4, p R0, i 3002, p 0, p 0) p.s'
+    !insertmacro SA_MapRect $R0 10 8 26 26
+    ${If} $R3 < $R4
+      StrCpy $1 $R3
+    ${Else}
+      StrCpy $1 $R4
+    ${EndIf}
+    ${If} $1 < 32
+      StrCpy $1 32
+    ${EndIf}
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_ICON}|${SA_SS_CENTERIMAGE}|${SA_SS_REALSIZECONTROL}, i R1, i R2, i R3, i R4, p R0, i 3002, p 0, p 0) p.s'
     Pop $saUnCardHwnd
     ${If} $saUnCardHwnd <> 0
     ${AndIf} ${FileExists} "$PLUGINSDIR\sa-installer.ico"
       SetCtlColors $saUnCardHwnd "" "171B2B"
-      System::Call 'USER32::LoadImageW(p 0, w "$PLUGINSDIR\sa-installer.ico", i ${SA_IMAGE_ICON}, i 32, i 32, i ${SA_LR_LOADFROMFILE}) p.r1'
+      System::Call 'USER32::LoadImageW(p 0, w "$PLUGINSDIR\sa-installer.ico", i ${SA_IMAGE_ICON}, i r1, i r1, i ${SA_LR_LOADFROMFILE}) p.r1'
       ${If} $1 <> 0
         SendMessage $saUnCardHwnd ${SA_STM_SETIMAGE} ${SA_IMAGE_ICON} $1
         StrCpy $saUnCardIcon $1
@@ -2945,7 +3073,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       ${EndIf}
     ${EndIf}
 
-    !insertmacro SA_MapRect $R0 38 10 214 13
+    !insertmacro SA_MapRect $R0 41 9 211 13
     System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_UNINST_CARD_TITLE)", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_NOPREFIX}, i R1, i R2, i R3, i R4, p R0, i 3003, p 0, p 0) p.s'
     Pop $0
     ${If} $0 <> 0
@@ -2954,7 +3082,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowPos(p $0, p 0, i 0, i 0, i 0, i 0, i 0x0013)'
     ${EndIf}
 
-    !insertmacro SA_MapRect $R0 38 24 214 12
+    !insertmacro SA_MapRect $R0 41 23 211 12
     System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_UNINST_PHASE_ACTIVE)", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_NOPREFIX}, i R1, i R2, i R3, i R4, p R0, i 3004, p 0, p 0) p.s'
     Pop $saUnPhaseLabel
     ${If} $saUnPhaseLabel <> 0
@@ -2966,14 +3094,18 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     GetDlgItem $0 $R0 1004
     ${If} $0 <> 0
       !insertmacro SA_MapRect $R0 10 46 240 12
+      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
+      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
       System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
       System::Call 'UXTHEME::SetWindowTheme(p $0, w " ", w " ")'
       SendMessage $0 ${SA_PBM_SETBARCOLOR} 0 0x00FF2CB5
       SendMessage $0 ${SA_PBM_SETBKCOLOR} 0 0x00180B09
+      System::Call 'USER32::RedrawWindow(p $0, p 0, p 0, i 0x0185)'
     ${EndIf}
 
     !insertmacro SA_MapRect $R0 10 59 240 2
-    System::Call 'USER32::CreateWindowExW(i 0, w "msctls_progress32", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_PBS_MARQUEE}, i R1, i R2, i R3, i R4, p R0, i 3005, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "msctls_progress32", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_PBS_MARQUEE}, i R1, i R2, i R3, i R4, p R0, i 3005, p 0, p 0) p.s'
     Pop $saUnGlowBar
     ${If} $saUnGlowBar <> 0
       System::Call 'UXTHEME::SetWindowTheme(p $saUnGlowBar, w " ", w " ")'
@@ -2987,6 +3119,9 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     GetDlgItem $0 $R0 1006
     ${If} $0 <> 0
       !insertmacro SA_MapRect $R0 10 67 240 15
+      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
+      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
       System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
       SendMessage $0 ${WM_SETFONT} $saUnBoldFont 0
       SetCtlColors $0 "F5F3FF" "171B2B"
@@ -2997,7 +3132,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
 
     !insertmacro SA_MapRect $R0 0 94 176 14
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_UNINST_TARGET_PREFIX) $INSTDIR", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_NOPREFIX}|0x00008000, i R1, i R2, i R3, i R4, p R0, i 3006, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_UNINST_TARGET_PREFIX) $INSTDIR", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_NOPREFIX}|0x00008000, i R1, i R2, i R3, i R4, p R0, i 3006, p 0, p 0) p.s'
     Pop $0
     ${If} $0 <> 0
       SendMessage $0 ${WM_SETFONT} $saUnSmallFont 0
@@ -3007,13 +3142,21 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     GetDlgItem $0 $R0 1027
     ${If} $0 <> 0
       !insertmacro SA_MapRect $R0 180 93 80 15
+      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
+      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
       System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
       System::Call 'UXTHEME::SetWindowTheme(p $0, w "DarkMode_Explorer", p 0)'
+      SendMessage $0 ${WM_SETFONT} $saUnBoldFont 0
+      System::Call 'USER32::InvalidateRect(p $0, p 0, i 1)'
     ${EndIf}
 
     GetDlgItem $0 $R0 1016
     ${If} $0 <> 0
       !insertmacro SA_MapRect $R0 0 112 260 52
+      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
+      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
       System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
       System::Call 'UXTHEME::SetWindowTheme(p $0, w "DarkMode_Explorer", p 0)'
       SendMessage $0 ${SA_LVM_SETBKCOLOR} 0 0x002B1B17
@@ -3021,9 +3164,12 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       SendMessage $0 ${SA_LVM_SETTEXTCOLOR} 0 0x00FFF3F5
     ${EndIf}
 
+    System::Call 'USER32::RedrawWindow(p R0, p 0, p 0, i 0x0185)'
+    System::Call 'USER32::RedrawWindow(p $HWNDPARENT, p 0, p 0, i 0x0185)'
     Call un.SecretAreaEnsureParentVisible
 
     Pop $R0
+    Pop $2
     Pop $1
     Pop $0
   FunctionEnd
@@ -3062,7 +3208,15 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       SendMessage $saUnBoxHwnd ${STM_SETIMAGE} ${IMAGE_BITMAP} $saUnTempBmp1
     ${EndIf}
 
-    !insertmacro SA_MapRect $HWNDPARENT 10 12 22 22
+    !insertmacro SA_MapRect $HWNDPARENT 10 9 26 26
+    ${If} $R3 < $R4
+      StrCpy $1 $R3
+    ${Else}
+      StrCpy $1 $R4
+    ${EndIf}
+    ${If} $1 < 32
+      StrCpy $1 32
+    ${EndIf}
     ${NSD_CreateIcon} 0u 0u 10u 10u ""
     Pop $saUnCardHwnd
     ${If} $saUnCardHwnd <> 0
@@ -3071,11 +3225,12 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       IntOp $0 $0 & 0xFFFFFFE0
       IntOp $0 $0 | ${SA_SS_ICON}
       IntOp $0 $0 | ${SA_SS_CENTERIMAGE}
+      IntOp $0 $0 | ${SA_SS_REALSIZECONTROL}
       IntOp $0 $0 | ${SA_WS_CLIPSIBLINGS}
       System::Call 'USER32::SetWindowLongW(p $saUnCardHwnd, i -16, i r0)'
       SetCtlColors $saUnCardHwnd "" "171B2B"
       System::Call 'USER32::SetWindowPos(p $saUnCardHwnd, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
-      System::Call 'USER32::LoadImageW(p 0, w "$PLUGINSDIR\sa-installer.ico", i ${SA_IMAGE_ICON}, i 32, i 32, i ${SA_LR_LOADFROMFILE}) p.r0'
+      System::Call 'USER32::LoadImageW(p 0, w "$PLUGINSDIR\sa-installer.ico", i ${SA_IMAGE_ICON}, i r1, i r1, i ${SA_LR_LOADFROMFILE}) p.r0'
       ${If} $0 <> 0
         SendMessage $saUnCardHwnd ${SA_STM_SETIMAGE} ${SA_IMAGE_ICON} $0
         StrCpy $saUnTempIcon0 $0
@@ -3084,7 +3239,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       ${EndIf}
     ${EndIf}
 
-    !insertmacro SA_MapRect $HWNDPARENT 38 11 214 14
+    !insertmacro SA_MapRect $HWNDPARENT 41 10 211 14
     ${NSD_CreateLabel} 0u 0u 10u 10u "$(SA_UNINST_W_CARD_TITLE)"
     Pop $0
     System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
@@ -3095,7 +3250,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     SetCtlColors $0 "F5F3FF" "171B2B"
     System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
 
-    !insertmacro SA_MapRect $HWNDPARENT 38 27 214 12
+    !insertmacro SA_MapRect $HWNDPARENT 41 26 211 12
     ${NSD_CreateLabel} 0u 0u 10u 10u "$(SA_UNINST_W_SUB)"
     Pop $0
     System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
@@ -3197,6 +3352,12 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       StrCpy $saUnGdipToken 0
     ${EndIf}
   FunctionEnd
+
+  Section "un.-SecretAreaStyle"
+    ${IfNot} ${Silent}
+      Call un.SecretAreaStyleUnInstFiles
+    ${EndIf}
+  SectionEnd
 !macroend
 
 !macro customUnInstall
