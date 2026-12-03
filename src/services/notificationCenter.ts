@@ -87,12 +87,85 @@ function resolvePopularRefToken(refToken: string, catalog: SheetCatalogData): Ga
   return catalog[tab]?.find((x) => x.id === numId) || null;
 }
 
-function buildImportantRowSignature(item: GameItem): string {
+const SIG_V3_PREFIX = 'sig3|';
+
+function hashString64(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+}
+
+function buildImportantCoreSignature(item: GameItem): string {
   return [
-    item.name.trim(),
-    item.version.trim(),
-    item.repackSize.trim(),
+    (item.name || '').trim(),
+    (item.version || '').trim(),
+    (item.repackSize || '').trim(),
   ].join('::');
+}
+
+function buildImportantRowPayload(item: GameItem): string {
+  const sortedRawFields = Object.entries(item.rawFields || {})
+    .map(([k, v]) => [k.trim(), String(v ?? '').trim()] as const)
+    .filter(([k, v]) => k !== '' && v !== '')
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+  return JSON.stringify([
+    (item.name || '').trim(),
+    (item.version || '').trim(),
+    (item.repackSize || '').trim(),
+    (item.originalSize || '').trim(),
+    (item.repackBy || '').trim(),
+    (item.category || '').trim(),
+    (item.genresRaw || '').trim(),
+    (item.languages || '').trim(),
+    (item.coverImage || '').trim(),
+    (item.description || '').trim(),
+    (item.primaryMagnet || '').trim(),
+    (item.trailerUrl || '').trim(),
+    (item.dateAdded || '').trim(),
+    item.isPinned ? 1 : 0,
+    item.isFree ? 1 : 0,
+    item.parsedRequirements?.raw || '',
+    item.parsedSteps || [],
+    (item.parsedTools || []).map((t) => `${t.name}^${t.url}`),
+    (item.mirrors || []).map((m) => `${m.group}|${m.label}|${m.url}`),
+    item.galleryImages || [],
+    item.galleryVideos || [],
+    sortedRawFields,
+  ]);
+}
+
+function buildImportantRowSignature(item: GameItem): string {
+  const hash = hashString64(buildImportantRowPayload(item));
+  return `${SIG_V3_PREFIX}${hash}|${buildImportantCoreSignature(item)}`;
+}
+
+function parseImportantSignature(sig: string): {
+  hash: string;
+  core3: string;
+  isV3: boolean;
+} {
+  if (sig.startsWith(SIG_V3_PREFIX)) {
+    const rest = sig.slice(SIG_V3_PREFIX.length);
+    const sep = rest.indexOf('|');
+    if (sep !== -1) {
+      return {
+        hash: rest.slice(0, sep),
+        core3: rest.slice(sep + 1),
+        isV3: true,
+      };
+    }
+  }
+  return {
+    hash: hashString64(sig),
+    core3: sig,
+    isV3: false,
+  };
 }
 
 function buildUpcomingListEntries(rows: GameItem[]): {
@@ -300,8 +373,26 @@ export function setLastNotificationSyncAt(ts: number): void {
 }
 
 /**
+ * Seeds the notification baseline from a previously verified cached live catalog
+ * if no baseline exists yet, ensuring offline/between-session Google Sheet edits
+ * are detected cleanly on the first live sync. Never call with bundled fallback data.
+ */
+export function seedNotificationBaselineIfEmpty(catalog: SheetCatalogData): void {
+  if (!catalog || IMPORTANT_NOTIFICATION_TABS.every((t) => (catalog[t]?.length || 0) === 0)) {
+    return;
+  }
+  if (readBaseline()) return;
+  const { signatures } = extractCurrentBaselineSignatures(catalog);
+  writeBaseline({
+    signatures,
+    initializedAt: Date.now(),
+  });
+}
+
+/**
  * Compares newly synced Google Sheet catalog data against stored baseline signatures
- * and appends real live additions & updates. Never runs against bundled fallback data.
+ * and appends real live additions & updates across game, hypervisor, steamtools, ps5,
+ * architect, and extra. Never runs against bundled fallback data.
  */
 export function reconcileCatalogNotifications(
   nextCatalog: SheetCatalogData,
@@ -340,6 +431,7 @@ export function reconcileCatalogNotifications(
   for (const [key, item] of importantItemsByKey.entries()) {
     const nextSig = currentSigs[key];
     const prevSig = prevSigs[key];
+    const nextParsed = parseImportantSignature(nextSig);
     if (!prevSig) {
       discovered.push({
         id: `live:add:${key}`,
@@ -353,29 +445,37 @@ export function reconcileCatalogNotifications(
         versionLabel: item.version || undefined,
         sizeLabel: item.repackSize || item.originalSize || undefined,
         coverImage: item.coverImage || undefined,
-        timestamp: item.dateTimestamp > 0 ? item.dateTimestamp : now,
+        timestamp: Math.max(now, item.dateTimestamp || 0),
         dateLabel: item.dateAdded || undefined,
         isLiveDiff: true,
+        targetRef: { tab: item.tab, id: item.id },
         targetItem: item,
       });
-    } else if (prevSig !== nextSig) {
-      discovered.push({
-        id: `live:upd:${key}:${nextSig.length}`,
-        importance: 'important',
-        tab: item.tab as ImportantNotificationTab,
-        kind: 'version_update',
-        title: item.name,
-        subtitle: [item.repackBy || item.category, item.repackSize || item.originalSize]
-          .filter(Boolean)
-          .join(' · '),
-        versionLabel: item.version || undefined,
-        sizeLabel: item.repackSize || item.originalSize || undefined,
-        coverImage: item.coverImage || undefined,
-        timestamp: now,
-        dateLabel: item.dateAdded || undefined,
-        isLiveDiff: true,
-        targetItem: item,
-      });
+    } else {
+      const prevParsed = parseImportantSignature(prevSig);
+      const changed = prevParsed.isV3
+        ? prevSig !== nextSig
+        : prevParsed.core3 !== nextParsed.core3;
+      if (changed) {
+        discovered.push({
+          id: `live:upd:${key}:${nextParsed.hash}`,
+          importance: 'important',
+          tab: item.tab as ImportantNotificationTab,
+          kind: 'version_update',
+          title: item.name,
+          subtitle: [item.repackBy || item.category, item.repackSize || item.originalSize]
+            .filter(Boolean)
+            .join(' · '),
+          versionLabel: item.version || undefined,
+          sizeLabel: item.repackSize || item.originalSize || undefined,
+          coverImage: item.coverImage || undefined,
+          timestamp: Math.max(now, item.dateTimestamp || 0),
+          dateLabel: item.dateAdded || undefined,
+          isLiveDiff: true,
+          targetRef: { tab: item.tab, id: item.id },
+          targetItem: item,
+        });
+      }
     }
   }
 
@@ -450,15 +550,35 @@ export function reconcileCatalogNotifications(
   }
 
   const getSortOrder = (ev: CatalogNotificationItem): number =>
-    ev.kind === 'version_update'
-      ? ev.timestamp
+    ev.isLiveDiff
+      ? Math.max(ev.timestamp || 0, ev.targetItem?.dateTimestamp || 0)
       : ev.targetItem?.dateTimestamp || ev.timestamp;
 
-  // Deduplicate live events while keeping truly newest items first
+  const getEntityKey = (ev: CatalogNotificationItem): string => {
+    const ref =
+      ev.targetRef ||
+      (ev.targetItem?.tab && ev.targetItem?.id
+        ? { tab: ev.targetItem.tab, id: ev.targetItem.id }
+        : undefined);
+    if (ref?.tab && ref?.id) {
+      return `row:${ref.tab}:${ref.id}`;
+    }
+    return `ev:${ev.id}`;
+  };
+
+  // Deduplicate live events while keeping only the latest live diff per row
   const mergedMap = new Map<string, CatalogNotificationItem>();
   for (const ev of [...discovered, ...existingEvents]) {
-    if (!mergedMap.has(ev.id)) {
-      mergedMap.set(ev.id, ev);
+    const entityKey = getEntityKey(ev);
+    const prevEv = mergedMap.get(entityKey);
+    if (!prevEv) {
+      mergedMap.set(entityKey, ev);
+      continue;
+    }
+    const prevOrder = getSortOrder(prevEv);
+    const nextOrder = getSortOrder(ev);
+    if (nextOrder > prevOrder) {
+      mergedMap.set(entityKey, ev);
     }
   }
   const merged = Array.from(mergedMap.values())
@@ -466,6 +586,7 @@ export function reconcileCatalogNotifications(
       (a, b) =>
         getSortOrder(b) - getSortOrder(a) ||
         b.timestamp - a.timestamp ||
+        (b.targetItem?.dateTimestamp || 0) - (a.targetItem?.dateTimestamp || 0) ||
         Number(b.targetItem?.id || 0) - Number(a.targetItem?.id || 0)
     )
     .slice(0, MAX_LIVE_EVENTS);
@@ -527,22 +648,25 @@ export function buildNotificationFeed(
     };
   };
 
+  const getRankTimestamp = (ev: CatalogNotificationItem): number =>
+    ev.isLiveDiff
+      ? Math.max(ev.timestamp || 0, ev.targetItem?.dateTimestamp || 0)
+      : ev.targetItem?.dateTimestamp || ev.timestamp;
+
   const upsertCandidate = (candidate: CatalogNotificationItem) => {
-    const dedupKey = candidate.title.trim().toLowerCase();
-    if (!dedupKey) return;
+    const resolvedTab = candidate.targetItem?.tab || candidate.targetRef?.tab || candidate.tab;
+    const resolvedId = candidate.targetItem?.id || candidate.targetRef?.id;
+    const dedupKey = resolvedId
+      ? `${resolvedTab}:${resolvedId}`
+      : `${candidate.tab}:${candidate.title.trim().toLowerCase()}`;
+    if (!dedupKey || dedupKey.endsWith(':')) return;
     const existing = byTitle.get(dedupKey);
     if (!existing) {
       byTitle.set(dedupKey, candidate);
       return;
     }
-    const existingTs =
-      existing.kind === 'version_update'
-        ? existing.timestamp
-        : existing.targetItem?.dateTimestamp || existing.timestamp;
-    const candidateTs =
-      candidate.kind === 'version_update'
-        ? candidate.timestamp
-        : candidate.targetItem?.dateTimestamp || candidate.timestamp;
+    const existingTs = getRankTimestamp(existing);
+    const candidateTs = getRankTimestamp(candidate);
     if (
       candidateTs > existingTs ||
       (candidateTs === existingTs && candidate.isLiveDiff && !existing.isLiveDiff)
@@ -551,13 +675,17 @@ export function buildNotificationFeed(
     }
   };
 
-  // 1. Collect verified live events matching current catalog
+  // 1. Collect verified live events from game, hypervisor, steamtools, ps5, architect, extra
+  const importantTabSet = new Set<string>(IMPORTANT_NOTIFICATION_TABS);
   for (const rawEv of liveEvents) {
     if (
+      rawEv.importance !== 'important' &&
       rawEv.kind !== 'new_addition' &&
-      rawEv.kind !== 'version_update' &&
-      rawEv.importance !== 'important'
+      rawEv.kind !== 'version_update'
     ) {
+      continue;
+    }
+    if (!importantTabSet.has(rawEv.tab)) {
       continue;
     }
     const { item, matched } = attachTarget(rawEv);
@@ -601,16 +729,13 @@ export function buildNotificationFeed(
     });
   }
 
-  const getRankTimestamp = (ev: CatalogNotificationItem): number =>
-    ev.kind === 'version_update'
-      ? ev.timestamp
-      : ev.targetItem?.dateTimestamp || ev.timestamp;
-
   return Array.from(byTitle.values())
     .sort((a, b) => {
       const rankDiff = getRankTimestamp(b) - getRankTimestamp(a);
       if (rankDiff !== 0) return rankDiff;
       if (a.isLiveDiff !== b.isLiveDiff) return a.isLiveDiff ? -1 : 1;
+      const dateDiff = (b.targetItem?.dateTimestamp || 0) - (a.targetItem?.dateTimestamp || 0);
+      if (dateDiff !== 0) return dateDiff;
       return Number(b.targetItem?.id || 0) - Number(a.targetItem?.id || 0);
     })
     .slice(0, MAX_NOTIFICATION_FEED_ITEMS);
