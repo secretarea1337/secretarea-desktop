@@ -458,8 +458,8 @@ test('Notification Center surfaces the 3 newest additions or any field modificat
       isFree: false,
       isNew: false,
       parsedTools: [],
-      dateAdded: '2026-10-01',
-      dateTimestamp: 1790812800000,
+      dateAdded: '2024-10-01',
+      dateTimestamp: 1727740800000,
       rawFields: { mirror1: 'https://example.com/a' },
       ...overrides,
     });
