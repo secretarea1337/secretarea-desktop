@@ -92,6 +92,7 @@ export interface MirrorLink {
     | 'Resources';
   url: string;
   isMagnet: boolean;
+  note?: string;
 }
 
 export interface GameItem {
@@ -1509,4 +1510,3 @@ export interface InternalPerfMetricsSnapshot {
     gamingSessionActive: boolean;
   };
 }
-
