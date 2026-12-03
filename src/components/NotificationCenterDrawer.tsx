@@ -119,7 +119,9 @@ export function NotificationCenterDrawer({
 
   const getKindLabel = (item: CatalogNotificationItem): string => {
     if (item.isLiveDiff) {
-      return item.kind === 'version_update' ? t.updatedBadge : t.liveBadge;
+      if (item.kind === 'version_update') return t.updatedBadge;
+      if (item.kind === 'new_addition') return t.newBadge;
+      return t.liveBadge;
     }
     if (item.kind === 'new_addition') return t.newBadge;
     if (item.kind === 'version_update') return t.updatedBadge;
