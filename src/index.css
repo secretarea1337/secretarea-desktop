@@ -3162,14 +3162,95 @@ html.sa-motion-reduced *::after {
 }
 
 /* ==========================================================================
-   Custom Desktop Vector Cursor & Click Burst Animations (Compositor-Only)
+   Custom Desktop Vector Hardware Cursors & Click Burst Animations
    ========================================================================== */
 @media (hover: hover) and (pointer: fine) {
   html.sa-custom-cursor,
-  html.sa-custom-cursor *,
-  html.sa-custom-cursor *::before,
-  html.sa-custom-cursor *::after {
-    cursor: none !important;
+  html.sa-custom-cursor body,
+  html.sa-custom-cursor .cursor-default {
+    cursor: var(--sa-cur-default, default);
+  }
+
+  html.sa-custom-cursor button,
+  html.sa-custom-cursor a[href],
+  html.sa-custom-cursor [role="button"],
+  html.sa-custom-cursor [role="tab"],
+  html.sa-custom-cursor [role="menuitem"],
+  html.sa-custom-cursor [role="option"],
+  html.sa-custom-cursor select,
+  html.sa-custom-cursor summary,
+  html.sa-custom-cursor label[for],
+  html.sa-custom-cursor input[type="button"],
+  html.sa-custom-cursor input[type="submit"],
+  html.sa-custom-cursor input[type="reset"],
+  html.sa-custom-cursor input[type="range"],
+  html.sa-custom-cursor input[type="checkbox"],
+  html.sa-custom-cursor input[type="radio"],
+  html.sa-custom-cursor input[type="color"],
+  html.sa-custom-cursor .cursor-pointer {
+    cursor: var(--sa-cur-pointer, pointer) !important;
+  }
+
+  html.sa-custom-cursor input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  html.sa-custom-cursor textarea,
+  html.sa-custom-cursor [contenteditable="true"],
+  html.sa-custom-cursor .cursor-text,
+  html.sa-custom-cursor .cursor-vertical-text {
+    cursor: var(--sa-cur-text, text) !important;
+  }
+
+  html.sa-custom-cursor .cursor-wait {
+    cursor: var(--sa-cur-wait, wait) !important;
+  }
+
+  html.sa-custom-cursor .cursor-progress {
+    cursor: var(--sa-cur-progress, progress) !important;
+  }
+
+  html.sa-custom-cursor .cursor-move,
+  html.sa-custom-cursor .cursor-grab,
+  html.sa-custom-cursor .cursor-grabbing,
+  html.sa-custom-cursor .cursor-all-scroll {
+    cursor: var(--sa-cur-move, move) !important;
+  }
+
+  html.sa-custom-cursor .cursor-ns-resize,
+  html.sa-custom-cursor .cursor-row-resize {
+    cursor: var(--sa-cur-ns-resize, ns-resize) !important;
+  }
+
+  html.sa-custom-cursor .cursor-ew-resize,
+  html.sa-custom-cursor .cursor-col-resize {
+    cursor: var(--sa-cur-ew-resize, ew-resize) !important;
+  }
+
+  html.sa-custom-cursor .cursor-nesw-resize {
+    cursor: var(--sa-cur-nesw-resize, nesw-resize) !important;
+  }
+
+  html.sa-custom-cursor .cursor-nwse-resize {
+    cursor: var(--sa-cur-nwse-resize, nwse-resize) !important;
+  }
+
+  html.sa-custom-cursor .cursor-zoom-in {
+    cursor: var(--sa-cur-zoom-in, zoom-in) !important;
+  }
+
+  html.sa-custom-cursor .cursor-zoom-out {
+    cursor: var(--sa-cur-zoom-out, zoom-out) !important;
+  }
+
+  html.sa-custom-cursor .cursor-help {
+    cursor: var(--sa-cur-help, help) !important;
+  }
+
+  html.sa-custom-cursor [disabled],
+  html.sa-custom-cursor [disabled] *,
+  html.sa-custom-cursor [aria-disabled="true"],
+  html.sa-custom-cursor [aria-disabled="true"] *,
+  html.sa-custom-cursor .cursor-not-allowed,
+  html.sa-custom-cursor .cursor-no-drop {
+    cursor: var(--sa-cur-not-allowed, not-allowed) !important;
   }
 }
 
