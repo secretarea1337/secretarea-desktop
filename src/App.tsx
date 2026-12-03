@@ -2427,6 +2427,22 @@ export default function App() {
     );
   }
 
+  const customCursorAccent = useMemo(
+    () =>
+      launcherSettings.customTheme.enabled
+        ? {
+            enabled: true,
+            accentColor: launcherSettings.customTheme.accentColor,
+            secondaryColor: launcherSettings.customTheme.secondaryColor,
+          }
+        : null,
+    [
+      launcherSettings.customTheme.enabled,
+      launcherSettings.customTheme.accentColor,
+      launcherSettings.customTheme.secondaryColor,
+    ]
+  );
+
   if (onboardingPhase === 'active') {
     return (
       <>
@@ -2457,15 +2473,7 @@ export default function App() {
           enabled={launcherSettings.customCursorEnabled}
           activeTheme={activeTheme}
           activeOsTheme={activeOsTheme}
-          customAccent={
-            launcherSettings.customTheme.enabled
-              ? {
-                  enabled: true,
-                  accentColor: launcherSettings.customTheme.accentColor,
-                  secondaryColor: launcherSettings.customTheme.secondaryColor,
-                }
-              : null
-          }
+          customAccent={customCursorAccent}
         />
       </>
     );
@@ -2964,15 +2972,7 @@ export default function App() {
         enabled={launcherSettings.customCursorEnabled}
         activeTheme={activeTheme}
         activeOsTheme={activeOsTheme}
-        customAccent={
-          launcherSettings.customTheme.enabled
-            ? {
-                enabled: true,
-                accentColor: launcherSettings.customTheme.accentColor,
-                secondaryColor: launcherSettings.customTheme.secondaryColor,
-              }
-            : null
-        }
+        customAccent={customCursorAccent}
       />
     </div>
   );
