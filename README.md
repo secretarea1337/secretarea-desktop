@@ -1,4 +1,7 @@
-# 🌌 SecretArea
+<h1>
+  <img src="./public/img/logo01.png" width="48" align="absmiddle" />
+  SecretArea
+</h1>
 
 <p align="center">
 
@@ -256,7 +259,10 @@ Game information, artwork, trademarks, and other third-party content belong to t
 
 <p align="center">
 
-# 🌌 SecretArea
+<h1>
+  <img src="./public/img/logo01.png" width="48" align="absmiddle" />
+  SecretArea
+</h1>
 
 ### Explore More. Play More. Do More.
 
