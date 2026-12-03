@@ -212,6 +212,7 @@ import {
   loadPersistedLiveNotificationEvents,
   reconcileCatalogNotifications,
   saveReadNotificationIds,
+  seedNotificationBaselineIfEmpty,
   type CatalogNotificationItem,
 } from './services/notificationCenter';
 
@@ -269,7 +270,12 @@ function computeCatalogTabSignature(items: GameItem[]): string {
   let hash = items.length;
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
-    const token = `${item.id}|${item.name}|${item.version}|${item.coverImage}|${item.mirrors?.length ?? 0}|${item.dateAdded}|${item.repackSize}|${item.category}|${item.isPinned ? 1 : 0}|${item.isFree ? 1 : 0}|${item.description?.length ?? 0}`;
+    const mirrorsSig = (item.mirrors || []).map((m) => `${m.label}:${m.url}`).join(',');
+    const rawEntriesSig = Object.entries(item.rawFields || {})
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${k}=${v}`)
+      .join('&');
+    const token = `${item.id}|${item.name}|${item.version}|${item.coverImage}|${mirrorsSig}|${item.dateAdded}|${item.repackSize}|${item.originalSize}|${item.repackBy}|${item.genresRaw}|${item.languages}|${item.category}|${item.isPinned ? 1 : 0}|${item.isFree ? 1 : 0}|${item.description}|${item.trailerUrl}|${item.parsedRequirements?.raw || ''}|${(item.parsedSteps || []).join('|')}|${rawEntriesSig}`;
     for (let j = 0; j < token.length; j += 1) {
       hash = ((hash << 5) - hash + token.charCodeAt(j)) | 0;
     }
@@ -1914,6 +1920,7 @@ export default function App() {
         if (cancelled) return;
         if (cached && cached.game?.length > 0 && !hasCompletedLiveSyncRef.current) {
           setCatalogDataSource((prev) => (prev === 'live' ? prev : 'cached_live'));
+          seedNotificationBaselineIfEmpty(cached);
           applyCatalogDiffSilently(cached, false);
           void precacheCatalogImages(cached, precacheOptionsRef.current);
           return;
