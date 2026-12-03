@@ -50,7 +50,7 @@ Whether you prefer browsing through the Web Version or using the dedicated Deskt
 
 [![Open Web Version](https://img.shields.io/badge/OPEN-WEB_VERSION-7000FF?style=for-the-badge&logo=googlechrome&logoColor=white)](https://secretarea.site)
 
-[![Get Desktop App](https://img.shields.io/badge/GET-DESKTOP_APP-B52CFF?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/secretarea1337/secretarea-desktop/releases/latest)
+[![Get Desktop App](https://img.shields.io/badge/GET-DESKTOP_APP-B52CFF?style=for-the-badge&logo=electron&logoColor=white)](https://github.com/secretarea1337/secretarea-desktop/releases/latest)
 
 </p>
 
