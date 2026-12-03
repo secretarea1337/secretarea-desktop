@@ -41,7 +41,11 @@ import {
   EMPTY_HARDWARE_SNAPSHOT,
   getMetricAvailability,
 } from '../src/services/hardwareMonitor.ts';
-import { resolveCursorPalette } from '../src/components/CustomCursorOverlay.tsx';
+import {
+  buildCursorCssValue,
+  buildCursorSvgMarkup,
+  resolveCursorPalette,
+} from '../src/components/CustomCursorOverlay.tsx';
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
   const map = new Map<string, string>(Object.entries(initial));
@@ -295,6 +299,22 @@ test('resolveCursorPalette returns theme-matched colors for OS, console, and cus
   assert.equal(customOverPs5.secondary, '#f59e0b');
 });
 
+test('buildCursorCssValue produces valid hardware SVG data URI cursors with exact hotspots', () => {
+  const def = buildCursorSvgMarkup('default', '#6cb6ff');
+  assert.equal(def.hotspotX, 4);
+  assert.equal(def.hotspotY, 4);
+  assert.match(def.svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.ok(def.svg.includes('#6cb6ff'));
+
+  const ptr = buildCursorCssValue('pointer', '#60e650');
+  assert.match(ptr, /^url\("data:image\/svg\+xml,/);
+  assert.match(ptr, /\) 7 5, pointer$/);
+
+  const blocked = buildCursorCssValue('not-allowed', 'javascript:alert(1)');
+  assert.ok(!blocked.includes('javascript:'));
+  assert.match(blocked, /\) 14 14, not-allowed$/);
+});
+
 test('UI click sound synthesizer respects mute/zero volume and never throws outside browser AudioContext', () => {
   setUiCursorVolume(0);
   assert.doesNotThrow(() => {
@@ -350,4 +370,3 @@ test('Ambient calm soundscape, PS5, and Xbox audio engines handle start/stop/vol
     stopXboxAmbientSound();
   });
 });
-
