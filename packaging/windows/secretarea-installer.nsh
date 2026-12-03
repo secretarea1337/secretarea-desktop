@@ -330,6 +330,9 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     !undef MUI_UNWELCOMEFINISHPAGE_BITMAP
   !endif
   !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${SA_UNINST_SIDEBAR_BMP_SRC}"
+  !ifndef MUI_FINISHPAGE_NOAUTOCLOSE
+    !define MUI_FINISHPAGE_NOAUTOCLOSE
+  !endif
 
   Var /GLOBAL saUnGdipToken
   Var /GLOBAL saUnAssetsReady
@@ -3154,6 +3157,8 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
 
     StrCpy $saUnInstStyled 1
+    !insertmacro SA_MapRightRect $HWNDPARENT 186 44 262 166
+    System::Call 'USER32::SetWindowPos(p R0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
     ShowWindow $R0 ${SW_SHOW}
     SetCtlColors $R0 "F5F3FF" "090B18"
 
@@ -3221,6 +3226,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       ${If} $saUnReducedMotion != "1"
         SendMessage $saUnGlowBar ${SA_PBM_SETMARQUEE} 1 32
       ${EndIf}
+      System::Call 'USER32::SetWindowPos(p $saUnGlowBar, p 0, i 0, i 0, i 0, i 0, i 0x0013)'
     ${EndIf}
 
     !insertmacro SA_MapRect $R0 0 94 176 14
@@ -3229,6 +3235,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${If} $0 <> 0
       SendMessage $0 ${WM_SETFONT} $saUnSmallFont 0
       SetCtlColors $0 "9D7BFF" "090B18"
+      System::Call 'USER32::SetWindowPos(p $0, p 0, i 0, i 0, i 0, i 0, i 0x0013)'
     ${EndIf}
 
     Call un.SecretAreaStyleInstFilesControls
@@ -3443,23 +3450,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
   Section "un.-SecretAreaStyle"
     ${IfNot} ${Silent}
       ${If} $saUnInstStyled = 0
-        Push $0
-        Push $2
-        Push $R0
-        Call un.SecretAreaFindInstFilesDlg
-        ${If} $R0 <> 0
-          ShowWindow $R0 ${SW_SHOW}
-          SetCtlColors $R0 "F5F3FF" "090B18"
-          Call un.SecretAreaStyleInstFilesControls
-        ${EndIf}
-        Pop $R0
-        Pop $2
-        Pop $0
-        SetDetailsPrint listonly
-        DetailPrint "$(SA_UNINST_CARD_TITLE)"
-        DetailPrint "$(SA_UNINST_TARGET_PREFIX) $INSTDIR"
-        DetailPrint "$(SA_UNINST_PHASE_ACTIVE)"
-        SetDetailsPrint both
+        Call un.SecretAreaStyleUnInstFiles
       ${EndIf}
     ${EndIf}
   SectionEnd
