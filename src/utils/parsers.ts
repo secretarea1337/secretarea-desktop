@@ -270,6 +270,34 @@ export function parseTools(raw?: string): ToolLink[] {
   return result;
 }
 
+function cleanMirrorNote(raw: string): string | undefined {
+  let trimmed = raw.trim();
+  if (!trimmed) return undefined;
+
+  const quotePairs: Array<[string, string]> = [
+    ['"', '"'],
+    ["'", "'"],
+    ['“', '”'],
+    ['‘', '’'],
+  ];
+
+  let stripped = true;
+  while (stripped && trimmed.length >= 2) {
+    stripped = false;
+    for (const [open, close] of quotePairs) {
+      if (trimmed.startsWith(open) && trimmed.endsWith(close)) {
+        trimmed = trimmed.slice(open.length, trimmed.length - close.length).trim();
+        stripped = true;
+        break;
+      }
+    }
+  }
+
+  // Also strip lone stray leading/trailing outer straight quotes if user typed e.g. 'Note without closing
+  trimmed = trimmed.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  return trimmed || undefined;
+}
+
 export function extractMirrors(
   row: RawSheetRow,
   tab: SheetTabKey = 'game'
@@ -284,28 +312,61 @@ export function extractMirrors(
     httpLabelOverride?: string
   ) => {
     if (typeof rawValue !== 'string' || !rawValue.trim()) return;
-    // Some rows contain multiple magnets inside `full` separated by spaces/quotes
-    if (rawValue.includes('magnet:?')) {
-      const magnetMatches = rawValue.match(/magnet:\?[^\s"']+/g) || [];
-      magnetMatches.forEach((mag, idx) => {
+    const trimmedRaw = rawValue.trim();
+
+    // Some rows contain magnets (optionally multiple, and optionally followed/preceded by a quoted/text note)
+    if (trimmedRaw.includes('magnet:?')) {
+      const magnetRegex = /magnet:\?[^\s"'<>]+/g;
+      const matches = Array.from(trimmedRaw.matchAll(magnetRegex));
+      matches.forEach((match, idx) => {
+        const mag = match[0];
+        const start = match.index ?? 0;
+        const end = start + mag.length;
+        const nextStart = idx + 1 < matches.length ? (matches[idx + 1].index ?? trimmedRaw.length) : trimmedRaw.length;
+        const trailingRaw = trimmedRaw.slice(end, nextStart);
+        let note = cleanMirrorNote(trailingRaw);
+        if (!note && idx === 0 && start > 0) {
+          note = cleanMirrorNote(trimmedRaw.slice(0, start));
+        }
+
         if (!primaryMagnet) primaryMagnet = mag;
         mirrors.push({
-          label: magnetMatches.length > 1 ? `${label} #${idx + 1}` : label,
+          label: matches.length > 1 ? `${label} #${idx + 1}` : label,
           group,
           url: mag,
           isMagnet: true,
+          ...(note ? { note } : {}),
         });
       });
       return;
     }
 
-    const url = sanitizeUrl(rawValue);
+    // Handle HTTP/HTTPS URLs that may have a note after (or before) the link
+    let normalizedInput = trimmedRaw;
+    if (/^["']?https:\/\/https\/\//i.test(normalizedInput)) {
+      normalizedInput = normalizedInput.replace(/https:\/\/https\/\//i, 'https://');
+    } else if (/^["']?http:\/\/http\/\//i.test(normalizedInput)) {
+      normalizedInput = normalizedInput.replace(/http:\/\/http\/\//i, 'http://');
+    }
+
+    const urlMatch = normalizedInput.match(/https?:\/\/[^\s"'<>]+/i);
+    if (!urlMatch) return;
+
+    const extractedUrl = urlMatch[0];
+    const url = sanitizeUrl(extractedUrl);
     if (/^https?:\/\//i.test(url)) {
+      const matchStart = urlMatch.index ?? 0;
+      const matchEnd = matchStart + extractedUrl.length;
+      const beforeText = cleanMirrorNote(normalizedInput.slice(0, matchStart));
+      const afterText = cleanMirrorNote(normalizedInput.slice(matchEnd));
+      const note = [beforeText, afterText].filter(Boolean).join(' ') || undefined;
+
       mirrors.push({
         label: httpLabelOverride || label,
         group: group === 'Magnet Link' ? 'Direct Mirrors' : group,
         url,
         isMagnet: false,
+        ...(note ? { note } : {}),
       });
     }
   };
@@ -902,4 +963,3 @@ export function computeSmartSearchScore(item: GameItem, rawQuery: string): numbe
 
   return 0;
 }
-
