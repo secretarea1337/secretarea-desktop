@@ -2419,14 +2419,6 @@ export default function App() {
     });
   }, [notificationFeed]);
 
-  if (onboardingPhase === 'checking') {
-    return (
-      <div className="sa-app-shell h-dvh w-full flex items-center justify-center bg-[var(--sa-bg-canvas)] text-[var(--sa-text-primary)]">
-        <div className="w-9 h-9 rounded-full border-2 border-[var(--sa-accent)] border-t-transparent animate-spin" />
-      </div>
-    );
-  }
-
   const customCursorAccent = useMemo(
     () =>
       launcherSettings.customTheme.enabled
@@ -2442,6 +2434,14 @@ export default function App() {
       launcherSettings.customTheme.secondaryColor,
     ]
   );
+
+  if (onboardingPhase === 'checking') {
+    return (
+      <div className="sa-app-shell h-dvh w-full flex items-center justify-center bg-[var(--sa-bg-canvas)] text-[var(--sa-text-primary)]">
+        <div className="w-9 h-9 rounded-full border-2 border-[var(--sa-accent)] border-t-transparent animate-spin" />
+      </div>
+    );
+  }
 
   if (onboardingPhase === 'active') {
     return (
