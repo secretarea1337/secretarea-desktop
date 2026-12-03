@@ -270,7 +270,9 @@ function computeCatalogTabSignature(items: GameItem[]): string {
   let hash = items.length;
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
-    const mirrorsSig = (item.mirrors || []).map((m) => `${m.label}:${m.url}`).join(',');
+    const mirrorsSig = (item.mirrors || [])
+      .map((m) => `${m.label}:${m.url}:${m.note || ''}`)
+      .join(',');
     const rawEntriesSig = Object.entries(item.rawFields || {})
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([k, v]) => `${k}=${v}`)
