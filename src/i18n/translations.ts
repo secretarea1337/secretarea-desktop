@@ -562,6 +562,8 @@ export interface LauncherTranslations {
     hvWarningTitle: string;
     hvWarningBody: string;
     noChannels: string;
+    seeMore: string;
+    seeLess: string;
     recommendedTag: string;
     recommendedForYou: string;
     canRunItTitle: string;
@@ -2176,6 +2178,8 @@ const EN: LauncherTranslations = {
     hvWarningTitle: 'What is a Hypervisor Bypass?',
     hvWarningBody: 'Please read this article before proceeding with downloading and installation:',
     noChannels: 'No download channels attached to this entry.',
+    seeMore: 'See more',
+    seeLess: 'See less',
     recommendedTag: 'Recommended',
     recommendedForYou: 'Recommended For You',
     canRunItTitle: 'Can Run It?',
@@ -3808,6 +3812,8 @@ const FR: LauncherTranslations = {
     hvWarningTitle: 'Qu’est-ce qu’un contournement Hypervisor ?',
     hvWarningBody: 'Veuillez lire cet article avant de télécharger et d’installer :',
     noChannels: 'Aucun lien de téléchargement disponible.',
+    seeMore: 'Voir plus',
+    seeLess: 'Voir moins',
     recommendedTag: 'Recommandé',
     recommendedForYou: 'Recommandé pour vous',
     canRunItTitle: 'Peut-il tourner ?',
@@ -5440,6 +5446,8 @@ const ES: LauncherTranslations = {
     hvWarningTitle: '¿Qué es un bypass Hypervisor?',
     hvWarningBody: 'Lee este artículo antes de descargar e instalar:',
     noChannels: 'No hay enlaces de descarga disponibles.',
+    seeMore: 'Ver más',
+    seeLess: 'Ver menos',
     recommendedTag: 'Recomendado',
     recommendedForYou: 'Recomendado para ti',
     canRunItTitle: '¿Puede correrlo?',
@@ -7072,6 +7080,8 @@ const AR: LauncherTranslations = {
     hvWarningTitle: 'ما هو Hypervisor Bypass؟',
     hvWarningBody: 'يرجى قراءة هذا الدليل قبل التحميل والتثبيت:',
     noChannels: 'لا توجد روابط تحميل مرفقة بهذا العنصر.',
+    seeMore: 'عرض المزيد',
+    seeLess: 'عرض أقل',
     recommendedTag: 'موصى به',
     recommendedForYou: 'موصى به لك',
     canRunItTitle: 'هل يعمل على جهازك؟',
