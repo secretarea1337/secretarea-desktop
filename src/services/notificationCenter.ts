@@ -413,7 +413,16 @@ export function reconcileCatalogNotifications(
   } = extractCurrentBaselineSignatures(nextCatalog);
 
   const existingBaseline = readBaseline();
-  const now = Date.now();
+  const wallNow = Date.now();
+  const prevSyncAt = getLastNotificationSyncAt() || 0;
+  const maxRecentLiveTs = existingEvents.reduce(
+    (max, ev) =>
+      ev.isLiveDiff && Number.isFinite(ev.timestamp) && ev.timestamp <= wallNow + 60_000
+        ? Math.max(max, ev.timestamp)
+        : max,
+    0
+  );
+  const now = Math.max(wallNow, prevSyncAt + 1, maxRecentLiveTs + 1);
 
   if (!existingBaseline) {
     writeBaseline({
