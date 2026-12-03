@@ -87,6 +87,7 @@ ManifestDPIAware true
 !define SA_PBS_MARQUEE 0x08
 !define SA_PBM_SETMARQUEE 0x040A
 !define SA_LVM_SETBKCOLOR 0x1001
+!define SA_LVM_SETCOLUMNWIDTH 0x101E
 !define SA_LVM_SETTEXTCOLOR 0x1024
 !define SA_LVM_SETTEXTBKCOLOR 0x1026
 !define SA_SND_ASYNC_NODEFAULT 0x00020003
@@ -546,6 +547,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       SendMessage $saPhaseLabel ${WM_SETTEXT} 0 "STR:$(SA_PHASE_FINALIZING)"
     ${EndIf}
     DetailPrint "$(SA_PHASE_FINALIZING)"
+    DetailPrint "$(SA_PHASE_COMPLETE)"
   ${EndIf}
 !macroend
 
@@ -1763,7 +1765,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     ${EndIf}
 
     !insertmacro SA_MapRect $mui.InstFilesPage 0 94 176 14
-    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_INSTALL_TARGET_PREFIX) $INSTDIR", i ${WS_CHILD}|${WS_VISIBLE}|${SA_SS_NOPREFIX}|0x00008000, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, i 3006, p 0, p 0) p.s'
+    System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_INSTALL_TARGET_PREFIX) $INSTDIR", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_NOPREFIX}|0x00008000, i R1, i R2, i R3, i R4, p $mui.InstFilesPage, i 3006, p 0, p 0) p.s'
     Pop $0
     ${If} $0 <> 0
       SendMessage $0 ${WM_SETFONT} $saSmallFont 0
@@ -1772,18 +1774,39 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
 
     ${If} $mui.InstFilesPage.ShowLogButton <> 0
       !insertmacro SA_MapRect $mui.InstFilesPage 180 93 80 15
+      System::Call 'USER32::GetWindowLongW(p $mui.InstFilesPage.ShowLogButton, i -16) i.r0'
+      IntOp $0 $0 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p $mui.InstFilesPage.ShowLogButton, i -16, i r0)'
       System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.ShowLogButton, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
       System::Call 'UXTHEME::SetWindowTheme(p $mui.InstFilesPage.ShowLogButton, w "DarkMode_Explorer", p 0)'
+      SendMessage $mui.InstFilesPage.ShowLogButton ${WM_SETFONT} $saBoldFont 0
+      System::Call 'USER32::InvalidateRect(p $mui.InstFilesPage.ShowLogButton, p 0, i 1)'
     ${EndIf}
 
     ${If} $mui.InstFilesPage.Log <> 0
       !insertmacro SA_MapRect $mui.InstFilesPage 0 112 260 52
+      System::Call 'USER32::GetWindowLongW(p $mui.InstFilesPage.Log, i -16) i.r0'
+      IntOp $0 $0 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p $mui.InstFilesPage.Log, i -16, i r0)'
       System::Call 'USER32::SetWindowPos(p $mui.InstFilesPage.Log, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
-      System::Call 'UXTHEME::SetWindowTheme(p $mui.InstFilesPage.Log, w "DarkMode_Explorer", p 0)'
+      System::Call 'UXTHEME::SetWindowTheme(p $mui.InstFilesPage.Log, w " ", w " ")'
       SendMessage $mui.InstFilesPage.Log ${SA_LVM_SETBKCOLOR} 0 0x002B1B17
       SendMessage $mui.InstFilesPage.Log ${SA_LVM_SETTEXTBKCOLOR} 0 0x002B1B17
       SendMessage $mui.InstFilesPage.Log ${SA_LVM_SETTEXTCOLOR} 0 0x00FFF3F5
+      IntOp $0 $R3 - 24
+      ${If} $0 < 120
+        StrCpy $0 $R3
+      ${EndIf}
+      SendMessage $mui.InstFilesPage.Log ${SA_LVM_SETCOLUMNWIDTH} 0 $0
+      System::Call 'USER32::InvalidateRect(p $mui.InstFilesPage.Log, p 0, i 1)'
     ${EndIf}
+
+    SetDetailsPrint listonly
+    DetailPrint "$(SA_PROGRESS_CARD_TITLE)"
+    DetailPrint "$(SA_INSTALL_TARGET_PREFIX) $INSTDIR"
+    DetailPrint "$(SA_PHASE_PREPARING)"
+    DetailPrint "$(SA_PHASE_EXTRACTING)"
+    SetDetailsPrint both
 
     ${If} $saPhaseLabel <> 0
       SendMessage $saPhaseLabel ${WM_SETTEXT} 0 "STR:$(SA_PHASE_EXTRACTING)"
@@ -2985,25 +3008,7 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
     Call un.SecretAreaSetHeaderIcon
   FunctionEnd
 
-  Function un.SecretAreaStyleUnInstFiles
-    ${If} $saUnInstStyled <> 0
-      Return
-    ${EndIf}
-
-    Push $0
-    Push $1
-    Push $2
-    Push $R0
-
-    Call un.SecretAreaEnsureAssets
-    Call un.SecretAreaCleanupPageGdi
-    Call un.SecretAreaApplyChromeLayout
-
-    !insertmacro MUI_HEADER_TEXT "$(SA_UNINST_H_TITLE)" "$(SA_UNINST_H_SUB)"
-    Push "$PLUGINSDIR\sa-installer.ico"
-    Call un.SecretAreaSetHeaderIcon
-
-    ; Find the active IDD_INSTFILES #32770 child owning IDC_PROGRESS (1004), skipping hidden UnWelcome dialog
+  Function un.SecretAreaFindInstFilesDlg
     StrCpy $R0 0
     ${If} $mui.InstFilesPage <> 0
       GetDlgItem $0 $mui.InstFilesPage 1004
@@ -3025,7 +3030,122 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
         ${EndIf}
       ${Loop}
     ${EndIf}
+  FunctionEnd
+
+  Function un.SecretAreaStyleInstFilesControls
     ${If} $R0 = 0
+      Return
+    ${EndIf}
+
+    Push $0
+    Push $1
+    Push $R1
+    Push $R2
+    Push $R3
+    Push $R4
+    Push $R9
+
+    GetDlgItem $0 $R0 1004
+    ${If} $0 <> 0
+      !insertmacro SA_MapRect $R0 10 46 240 12
+      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
+      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
+      System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
+      System::Call 'UXTHEME::SetWindowTheme(p $0, w " ", w " ")'
+      SendMessage $0 ${SA_PBM_SETBARCOLOR} 0 0x00FF2CB5
+      SendMessage $0 ${SA_PBM_SETBKCOLOR} 0 0x00180B09
+      System::Call 'USER32::RedrawWindow(p $0, p 0, p 0, i 0x0185)'
+    ${EndIf}
+
+    GetDlgItem $0 $R0 1006
+    ${If} $0 <> 0
+      !insertmacro SA_MapRect $R0 10 67 240 15
+      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
+      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
+      System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
+      SendMessage $0 ${WM_SETFONT} $saUnBoldFont 0
+      SetCtlColors $0 "F5F3FF" "171B2B"
+    ${EndIf}
+
+    GetDlgItem $0 $R0 1027
+    ${If} $0 <> 0
+      !insertmacro SA_MapRect $R0 180 93 80 15
+      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
+      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
+      System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
+      System::Call 'UXTHEME::SetWindowTheme(p $0, w "DarkMode_Explorer", p 0)'
+      SendMessage $0 ${WM_SETFONT} $saUnBoldFont 0
+      System::Call 'USER32::InvalidateRect(p $0, p 0, i 1)'
+    ${EndIf}
+
+    GetDlgItem $0 $R0 1016
+    ${If} $0 <> 0
+      !insertmacro SA_MapRect $R0 0 112 260 52
+      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
+      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
+      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
+      System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
+      System::Call 'UXTHEME::SetWindowTheme(p $0, w " ", w " ")'
+      SendMessage $0 ${SA_LVM_SETBKCOLOR} 0 0x002B1B17
+      SendMessage $0 ${SA_LVM_SETTEXTBKCOLOR} 0 0x002B1B17
+      SendMessage $0 ${SA_LVM_SETTEXTCOLOR} 0 0x00FFF3F5
+      IntOp $1 $R3 - 24
+      ${If} $1 < 120
+        StrCpy $1 $R3
+      ${EndIf}
+      SendMessage $0 ${SA_LVM_SETCOLUMNWIDTH} 0 $1
+      System::Call 'USER32::InvalidateRect(p $0, p 0, i 1)'
+    ${EndIf}
+
+    Pop $R9
+    Pop $R4
+    Pop $R3
+    Pop $R2
+    Pop $R1
+    Pop $1
+    Pop $0
+  FunctionEnd
+
+  Function un.SecretAreaStyleUnInstFiles
+    ${If} $saUnInstStyled <> 0
+      Return
+    ${EndIf}
+
+    Push $0
+    Push $1
+    Push $2
+    Push $R0
+    Push $R1
+    Push $R2
+    Push $R3
+    Push $R4
+    Push $R5
+    Push $R6
+    Push $R7
+    Push $R9
+
+    Call un.SecretAreaEnsureAssets
+    Call un.SecretAreaCleanupPageGdi
+    Call un.SecretAreaApplyChromeLayout
+
+    !insertmacro MUI_HEADER_TEXT "$(SA_UNINST_H_TITLE)" "$(SA_UNINST_H_SUB)"
+    Push "$PLUGINSDIR\sa-installer.ico"
+    Call un.SecretAreaSetHeaderIcon
+
+    ; Find the active IDD_INSTFILES #32770 child owning IDC_PROGRESS (1004), skipping hidden UnWelcome dialog
+    Call un.SecretAreaFindInstFilesDlg
+    ${If} $R0 = 0
+      Pop $R9
+      Pop $R7
+      Pop $R6
+      Pop $R5
+      Pop $R4
+      Pop $R3
+      Pop $R2
+      Pop $R1
       Pop $R0
       Pop $2
       Pop $1
@@ -3091,19 +3211,6 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       System::Call 'USER32::SetWindowPos(p $saUnPhaseLabel, p 0, i 0, i 0, i 0, i 0, i 0x0013)'
     ${EndIf}
 
-    GetDlgItem $0 $R0 1004
-    ${If} $0 <> 0
-      !insertmacro SA_MapRect $R0 10 46 240 12
-      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
-      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
-      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
-      System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
-      System::Call 'UXTHEME::SetWindowTheme(p $0, w " ", w " ")'
-      SendMessage $0 ${SA_PBM_SETBARCOLOR} 0 0x00FF2CB5
-      SendMessage $0 ${SA_PBM_SETBKCOLOR} 0 0x00180B09
-      System::Call 'USER32::RedrawWindow(p $0, p 0, p 0, i 0x0185)'
-    ${EndIf}
-
     !insertmacro SA_MapRect $R0 10 59 240 2
     System::Call 'USER32::CreateWindowExW(i 0, w "msctls_progress32", w "", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_PBS_MARQUEE}, i R1, i R2, i R3, i R4, p R0, i 3005, p 0, p 0) p.s'
     Pop $saUnGlowBar
@@ -3116,21 +3223,6 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       ${EndIf}
     ${EndIf}
 
-    GetDlgItem $0 $R0 1006
-    ${If} $0 <> 0
-      !insertmacro SA_MapRect $R0 10 67 240 15
-      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
-      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
-      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
-      System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
-      SendMessage $0 ${WM_SETFONT} $saUnBoldFont 0
-      SetCtlColors $0 "F5F3FF" "171B2B"
-    ${EndIf}
-
-    ${If} $saUnBoxHwnd <> 0
-      System::Call 'USER32::SetWindowPos(p $saUnBoxHwnd, p 1, i 0, i 0, i 0, i 0, i 0x0013)'
-    ${EndIf}
-
     !insertmacro SA_MapRect $R0 0 94 176 14
     System::Call 'USER32::CreateWindowExW(i 0, w "STATIC", w "$(SA_UNINST_TARGET_PREFIX) $INSTDIR", i ${WS_CHILD}|${WS_VISIBLE}|${SA_WS_CLIPSIBLINGS}|${SA_SS_NOPREFIX}|0x00008000, i R1, i R2, i R3, i R4, p R0, i 3006, p 0, p 0) p.s'
     Pop $0
@@ -3139,35 +3231,30 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
       SetCtlColors $0 "9D7BFF" "090B18"
     ${EndIf}
 
-    GetDlgItem $0 $R0 1027
-    ${If} $0 <> 0
-      !insertmacro SA_MapRect $R0 180 93 80 15
-      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
-      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
-      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
-      System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
-      System::Call 'UXTHEME::SetWindowTheme(p $0, w "DarkMode_Explorer", p 0)'
-      SendMessage $0 ${WM_SETFONT} $saUnBoldFont 0
-      System::Call 'USER32::InvalidateRect(p $0, p 0, i 1)'
+    Call un.SecretAreaStyleInstFilesControls
+
+    ${If} $saUnBoxHwnd <> 0
+      System::Call 'USER32::SetWindowPos(p $saUnBoxHwnd, p 1, i 0, i 0, i 0, i 0, i 0x0013)'
     ${EndIf}
 
-    GetDlgItem $0 $R0 1016
-    ${If} $0 <> 0
-      !insertmacro SA_MapRect $R0 0 112 260 52
-      System::Call 'USER32::GetWindowLongW(p $0, i -16) i.r1'
-      IntOp $1 $1 | ${SA_WS_CLIPSIBLINGS}
-      System::Call 'USER32::SetWindowLongW(p $0, i -16, i r1)'
-      System::Call 'USER32::SetWindowPos(p $0, p 0, i R1, i R2, i R3, i R4, i 0x0010)'
-      System::Call 'UXTHEME::SetWindowTheme(p $0, w "DarkMode_Explorer", p 0)'
-      SendMessage $0 ${SA_LVM_SETBKCOLOR} 0 0x002B1B17
-      SendMessage $0 ${SA_LVM_SETTEXTBKCOLOR} 0 0x002B1B17
-      SendMessage $0 ${SA_LVM_SETTEXTCOLOR} 0 0x00FFF3F5
-    ${EndIf}
+    SetDetailsPrint listonly
+    DetailPrint "$(SA_UNINST_CARD_TITLE)"
+    DetailPrint "$(SA_UNINST_TARGET_PREFIX) $INSTDIR"
+    DetailPrint "$(SA_UNINST_PHASE_ACTIVE)"
+    SetDetailsPrint both
 
     System::Call 'USER32::RedrawWindow(p R0, p 0, p 0, i 0x0185)'
     System::Call 'USER32::RedrawWindow(p $HWNDPARENT, p 0, p 0, i 0x0185)'
     Call un.SecretAreaEnsureParentVisible
 
+    Pop $R9
+    Pop $R7
+    Pop $R6
+    Pop $R5
+    Pop $R4
+    Pop $R3
+    Pop $R2
+    Pop $R1
     Pop $R0
     Pop $2
     Pop $1
@@ -3355,23 +3442,38 @@ LangString SA_UNINST_TARGET_PREFIX 1025 "المجلد المستهدف:"
 
   Section "un.-SecretAreaStyle"
     ${IfNot} ${Silent}
-      Call un.SecretAreaStyleUnInstFiles
+      ${If} $saUnInstStyled = 0
+        Push $0
+        Push $2
+        Push $R0
+        Call un.SecretAreaFindInstFilesDlg
+        ${If} $R0 <> 0
+          ShowWindow $R0 ${SW_SHOW}
+          SetCtlColors $R0 "F5F3FF" "090B18"
+          Call un.SecretAreaStyleInstFilesControls
+        ${EndIf}
+        Pop $R0
+        Pop $2
+        Pop $0
+        SetDetailsPrint listonly
+        DetailPrint "$(SA_UNINST_CARD_TITLE)"
+        DetailPrint "$(SA_UNINST_TARGET_PREFIX) $INSTDIR"
+        DetailPrint "$(SA_UNINST_PHASE_ACTIVE)"
+        SetDetailsPrint both
+      ${EndIf}
     ${EndIf}
   SectionEnd
 !macroend
 
 !macro customUnInstall
   ${IfNot} ${Silent}
-    Call un.SecretAreaStyleUnInstFiles
     ${If} $saUnGlowBar <> 0
       SendMessage $saUnGlowBar ${SA_PBM_SETMARQUEE} 0 0
     ${EndIf}
     ${If} $saUnPhaseLabel <> 0
       SendMessage $saUnPhaseLabel ${WM_SETTEXT} 0 "STR:$(SA_UNINST_PHASE_COMPLETE)"
     ${EndIf}
-    ${IfNot} ${Abort}
-      Call un.SecretAreaEnterFinishChrome
-    ${EndIf}
+    DetailPrint "$(SA_UNINST_PHASE_COMPLETE)"
   ${EndIf}
 !macroend
 
