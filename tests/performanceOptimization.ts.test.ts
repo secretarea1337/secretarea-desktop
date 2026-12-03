@@ -12,13 +12,14 @@ import {
   buildNotificationFeed,
   MAX_NOTIFICATION_FEED_ITEMS,
   reconcileCatalogNotifications,
+  seedNotificationBaselineIfEmpty,
 } from '../src/services/notificationCenter.ts';
 import {
   buildMergedReleaseHistory,
   classifyReleaseStatus,
 } from '../src/data/releaseChangelog.ts';
 import { ALL_SHEET_TABS, EMPTY_SHEET_CATALOG, resolveSheetRefItem } from '../src/utils/parsers.ts';
-import type { GameItem } from '../src/types.ts';
+import type { GameItem, SheetCatalogData } from '../src/types.ts';
 
 const require = createRequire(import.meta.url);
 const {
@@ -402,6 +403,138 @@ test('reconcileCatalogNotifications ignores static fallback syncs and only recor
     const finalFeed = buildNotificationFeed(liveCatalog2, secondLive.allEvents);
     assert.equal(finalFeed[0].title, 'Tokyo Xtreme Racer');
     assert.equal(finalFeed[1].title, 'Phantom Blade Zero');
+  } finally {
+    if (prevStorage) {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    } else {
+      delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  }
+});
+
+test('Notification Center surfaces the 3 newest additions or any field modifications across game, hypervisor, steamtools, ps5, architect, and extra', () => {
+  const store = new Map<string, string>();
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+  };
+
+  try {
+    const makeItem = (
+      tab: GameItem['tab'],
+      id: string,
+      name: string,
+      overrides: Partial<GameItem> = {}
+    ): GameItem => ({
+      id,
+      tab,
+      category: tab,
+      name,
+      version: 'v1.0',
+      repackSize: '5 GB',
+      repackSizeMB: 5120,
+      originalSize: '10 GB',
+      genreList: [],
+      genresRaw: '',
+      languages: 'English',
+      repackBy: 'SecretArea',
+      coverImage: '',
+      galleryImages: [],
+      galleryVideos: [],
+      description: 'Base description',
+      parsedRequirements: { raw: '' },
+      parsedSteps: [],
+      mirrors: [{ label: 'Mirror 1', group: 'Direct Mirrors', url: 'https://example.com/a', isMagnet: false }],
+      primaryMagnet: '',
+      trailerUrl: '',
+      embedTrailerUrl: '',
+      isPinned: false,
+      isFree: false,
+      isNew: false,
+      parsedTools: [],
+      dateAdded: '2026-10-01',
+      dateTimestamp: 1790812800000,
+      rawFields: { mirror1: 'https://example.com/a' },
+      ...overrides,
+    });
+
+    const initialCached: SheetCatalogData = {
+      ...EMPTY_SHEET_CATALOG,
+      game: [makeItem('game', '1', 'Shared Title')],
+      hypervisor: [makeItem('hypervisor', '1', 'Shared Title')],
+      steamtools: [makeItem('steamtools', '1', 'Steam Tool Helper')],
+      ps5: [makeItem('ps5', '1', 'PS5 Exclusive')],
+      architect: [makeItem('architect', '1', 'Optimizer Pack')],
+      extra: [makeItem('extra', '1', '100% Save File', { dateTimestamp: 0, dateAdded: '' })],
+    };
+
+    // Seeding from cached_live enables diff detection immediately on first live sync
+    seedNotificationBaselineIfEmpty(initialCached);
+    assert.equal(store.has('secretarea_notif_baseline_v2'), true);
+
+    // 1. Mirror-link edit in hypervisor (same title/version/size!), same-length version edit in steamtools, new addition in extra (no date)
+    const liveSync1: SheetCatalogData = {
+      ...initialCached,
+      hypervisor: [
+        makeItem('hypervisor', '1', 'Shared Title', {
+          mirrors: [{ label: 'Mirror 1', group: 'Direct Mirrors', url: 'https://example.com/b', isMagnet: false }],
+          rawFields: { mirror1: 'https://example.com/b' },
+        }),
+      ],
+      steamtools: [
+        makeItem('steamtools', '1', 'Steam Tool Helper', { version: 'v1.1' }),
+      ],
+      extra: [
+        ...initialCached.extra,
+        makeItem('extra', '2', 'New Boss Savegame', { dateTimestamp: 0, dateAdded: '' }),
+      ],
+    };
+
+    const res1 = reconcileCatalogNotifications(liveSync1, { isLiveSync: true });
+    assert.equal(res1.newEvents.length, 3);
+    assert.deepEqual(
+      res1.newEvents.map((e) => `${e.tab}:${e.kind}`).sort(),
+      ['extra:new_addition', 'hypervisor:version_update', 'steamtools:version_update']
+    );
+
+    const feed1 = buildNotificationFeed(liveSync1, res1.allEvents);
+    assert.equal(feed1.length, 3);
+    assert.deepEqual(
+      feed1.map((e) => e.tab).sort(),
+      ['extra', 'hypervisor', 'steamtools']
+    );
+
+    // 2. Follow-up same-length version edit on steamtools + ps5/architect edits replace older items in top 3
+    const liveSync2: SheetCatalogData = {
+      ...liveSync1,
+      steamtools: [
+        makeItem('steamtools', '1', 'Steam Tool Helper', { version: 'v1.2' }),
+      ],
+      ps5: [
+        makeItem('ps5', '1', 'PS5 Exclusive', { description: 'Updated PKG fix' }),
+      ],
+      architect: [
+        ...liveSync1.architect,
+        makeItem('architect', '2', 'Shader Cleaner', { dateTimestamp: 1700000000000 }),
+      ],
+    };
+
+    const res2 = reconcileCatalogNotifications(liveSync2, { isLiveSync: true });
+    assert.equal(res2.newEvents.length, 3);
+    const feed2 = buildNotificationFeed(liveSync2, res2.allEvents);
+    assert.equal(feed2.length, 3);
+    assert.deepEqual(
+      feed2.map((e) => e.tab).sort(),
+      ['architect', 'ps5', 'steamtools']
+    );
+    const steamtoolsItem = feed2.find((e) => e.tab === 'steamtools');
+    assert.equal(steamtoolsItem?.versionLabel, 'v1.2');
   } finally {
     if (prevStorage) {
       (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
