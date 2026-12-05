@@ -347,6 +347,8 @@ export interface LauncherTranslations {
     torrentRetryingBtn: string;
     torrentStartBackgroundBtn: string;
     torrentStartingBackgroundBtn: string;
+    torrentEnableAndStartBtn: string;
+    torrentEnableAndRestartBtn: string;
     torrentQuitQbitBtn: string;
     torrentSwitchPortBtn: string;
     torrentFixAuthBtn: string;
@@ -1963,6 +1965,8 @@ const EN: LauncherTranslations = {
     torrentRetryingBtn: 'Connecting...',
     torrentStartBackgroundBtn: 'Start in Background',
     torrentStartingBackgroundBtn: 'Starting...',
+    torrentEnableAndStartBtn: 'Enable WebUI & Start',
+    torrentEnableAndRestartBtn: 'Enable WebUI & Restart',
     torrentQuitQbitBtn: 'Quit qBittorrent',
     torrentSwitchPortBtn: 'Switch to Port',
     torrentFixAuthBtn: 'Update Credentials',
@@ -3597,6 +3601,8 @@ const FR: LauncherTranslations = {
     torrentRetryingBtn: 'Connexion...',
     torrentStartBackgroundBtn: 'Démarrer en arrière-plan',
     torrentStartingBackgroundBtn: 'Démarrage...',
+    torrentEnableAndStartBtn: 'Activer WebUI et démarrer',
+    torrentEnableAndRestartBtn: 'Activer WebUI et redémarrer',
     torrentQuitQbitBtn: 'Quitter qBittorrent',
     torrentSwitchPortBtn: 'Passer au port',
     torrentFixAuthBtn: 'Mettre à jour les identifiants',
@@ -5231,6 +5237,8 @@ const ES: LauncherTranslations = {
     torrentRetryingBtn: 'Conectando...',
     torrentStartBackgroundBtn: 'Iniciar en segundo plano',
     torrentStartingBackgroundBtn: 'Iniciando...',
+    torrentEnableAndStartBtn: 'Activar WebUI e iniciar',
+    torrentEnableAndRestartBtn: 'Activar WebUI y reiniciar',
     torrentQuitQbitBtn: 'Cerrar qBittorrent',
     torrentSwitchPortBtn: 'Cambiar al puerto',
     torrentFixAuthBtn: 'Actualizar credenciales',
@@ -6865,6 +6873,8 @@ const AR: LauncherTranslations = {
     torrentRetryingBtn: 'جارٍ الاتصال...',
     torrentStartBackgroundBtn: 'تشغيل في الخلفية',
     torrentStartingBackgroundBtn: 'جارٍ التشغيل...',
+    torrentEnableAndStartBtn: 'تفعيل WebUI والتشغيل',
+    torrentEnableAndRestartBtn: 'تفعيل WebUI وإعادة التشغيل',
     torrentQuitQbitBtn: 'إنهاء qBittorrent',
     torrentSwitchPortBtn: 'التبديل إلى المنفذ',
     torrentFixAuthBtn: 'تحديث بيانات الدخول',
