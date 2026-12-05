@@ -1314,3 +1314,181 @@ test('15. HTTP .torrent URL fetches bencode metadata + uploads multipart file to
   }
 });
 
+test('16. startQbitInBackground when WebUI disabled & stopped -> enables WebUI in qBittorrent.ini, launches, and connects via localhost-bypass', async () => {
+  const srv = await startMockQbitWebUiServer({ localhostBypass: true });
+  const envFixture = createMockEnvAndFs({
+    platform: 'win32',
+    fakeBinaryPath: null,
+    iniContent: `[LegalNote]\r\nAccepted=true\r\n\r\n[Preferences]\r\nDownloads\\SavePath=C:\\\\Downloads\r\nWebUI\\Enabled=false\r\nWebUI\\Port=${srv.port}\r\n`,
+  });
+  const winExePath = 'C:\\Program Files\\qBittorrent\\qbittorrent.exe';
+  const winEnv = {
+    ...envFixture.env,
+    APPDATA: path.join(envFixture.tempDir, 'AppData'),
+    ProgramFiles: 'C:\\Program Files',
+    'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+  };
+  const winTempPrefix = envFixture.tempDir.replace(/\//g, '\\');
+  const mapWinTempPath = (p) => {
+    const raw = String(p || '');
+    return raw.startsWith(winTempPrefix) ? raw.replace(/\\/g, '/') : raw;
+  };
+  const winMockFs = new Proxy(fs, {
+    get(target, prop) {
+      if (prop === 'existsSync') {
+        return (p) => String(p) === winExePath || target.existsSync(mapWinTempPath(p));
+      }
+      if (prop === 'readFileSync') {
+        return (p, ...rest) => target.readFileSync(mapWinTempPath(p), ...rest);
+      }
+      if (prop === 'writeFileSync') {
+        return (p, ...rest) => target.writeFileSync(mapWinTempPath(p), ...rest);
+      }
+      if (prop === 'mkdirSync') {
+        return (p, ...rest) => target.mkdirSync(mapWinTempPath(p), ...rest);
+      }
+      if (prop === 'lstatSync') {
+        return (p, ...rest) => target.lstatSync(mapWinTempPath(p), ...rest);
+      }
+      const val = target[prop];
+      return typeof val === 'function' ? val.bind(target) : val;
+    },
+  });
+
+  let serverReady = false;
+  let processRunning = false;
+  let launchCount = 0;
+
+  try {
+    const dm = createDownloadManager({
+      userDataPath: envFixture.userDataDir,
+      platformOverride: 'win32',
+      fsModule: winMockFs,
+      osModule: envFixture.fakeOs,
+      envOverride: winEnv,
+      readSettings: () => ({ downloadFolder: envFixture.tempDir }),
+      backoffDelaysMs: [25, 45, 70],
+      maxStartupWaitMs: 3000,
+      netTcpConnectFn: async (_host, port) => serverReady && port === srv.port,
+      execFileFn: (file, args, _opts, cb) => {
+        if (file === 'tasklist.exe') {
+          if (processRunning) {
+            return cb(null, '"qbittorrent.exe","7788","Console","1","25,000 K"\r\n', '');
+          }
+          return cb(null, 'INFO: No tasks are running which match the specified criteria.\r\n', '');
+        }
+        if (file === 'powershell.exe' && String(args.join(' ')).includes('Start-Process')) {
+          launchCount += 1;
+          processRunning = true;
+          serverReady = true;
+          return cb(null, '7788\r\n', '');
+        }
+        return cb(new Error('nope'), '', '');
+      },
+    });
+
+    // Passive saveTorrentConfig should still report webui_disabled without mutating INI
+    await dm.saveTorrentConfig({
+      enabled: true,
+      host: '127.0.0.1',
+      port: srv.port,
+      username: 'admin',
+      password: '',
+    });
+    assert.equal(dm.getSnapshot().torrentConnectionState, 'webui_disabled');
+    assert.equal(launchCount, 0);
+
+    // Clicking "Enable WebUI & Start" (startQbitInBackground) writes INI, launches, and connects via localhost-bypass
+    const snap = await dm.startQbitInBackground();
+    assert.equal(launchCount, 1, 'Should launch qBittorrent in background after enabling WebUI');
+    assert.equal(snap.torrentConnected, true);
+    assert.equal(snap.torrentConnectionState, 'connected');
+    assert.equal(srv.calls.loginAttempts, 0, 'Localhost bypass with empty password must not hit /auth/login');
+
+    const iniAfter = fs.readFileSync(path.join(envFixture.tempDir, 'AppData', 'qBittorrent', 'qBittorrent.ini'), 'utf8');
+    assert.ok(iniAfter.includes('WebUI\\Enabled=true'));
+    assert.ok(iniAfter.includes('WebUI\\Address=127.0.0.1'));
+    assert.ok(iniAfter.includes('WebUI\\LocalHostAuth=false'));
+    assert.ok(iniAfter.includes('Downloads\\SavePath=C:\\\\Downloads'), 'Must preserve unrelated INI keys');
+
+    await dm.shutdown();
+  } finally {
+    await srv.close();
+    envFixture.cleanup();
+  }
+});
+
+test('17. startQbitInBackground when qBittorrent is running with WebUI disabled -> restarts cleanly, enables WebUI, and connects', async () => {
+  const srv = await startMockQbitWebUiServer({ localhostBypass: true });
+  const envFixture = createMockEnvAndFs({
+    platform: 'linux',
+    fakeBinaryPath: '/usr/bin/qbittorrent',
+    iniContent: `[Preferences]\nWebUI\\Enabled=false\nWebUI\\Port=${srv.port}\nWebUI\\Password_PBKDF2="@ByteArray(existing)"\n`,
+  });
+
+  let processRunning = true;
+  let serverReady = false;
+  let killedPid = false;
+  let spawnCount = 0;
+
+  try {
+    const dm = createDownloadManager({
+      userDataPath: envFixture.userDataDir,
+      platformOverride: 'linux',
+      fsModule: envFixture.fakeFs,
+      osModule: envFixture.fakeOs,
+      envOverride: envFixture.env,
+      readSettings: () => ({ downloadFolder: envFixture.tempDir }),
+      backoffDelaysMs: [25, 45, 70],
+      maxStartupWaitMs: 3000,
+      netTcpConnectFn: async (_host, port) => serverReady && port === srv.port,
+      execFileFn: (file, _args, _opts, cb) => {
+        if (file === 'pgrep') {
+          return cb(processRunning ? null : new Error('none'), processRunning ? '3344\n' : '', '');
+        }
+        if (file === 'pkill') {
+          killedPid = true;
+          processRunning = false;
+          return cb(null, '', '');
+        }
+        return cb(new Error('nope'), '', '');
+      },
+      spawnFn: () => {
+        spawnCount += 1;
+        processRunning = true;
+        serverReady = true;
+        return { unref() {} };
+      },
+    });
+
+    await dm.saveTorrentConfig({
+      enabled: true,
+      host: '127.0.0.1',
+      port: srv.port,
+      username: 'admin',
+      password: '',
+    });
+    assert.equal(dm.getSnapshot().torrentConnectionState, 'webui_disabled');
+
+    const snap = await dm.startQbitInBackground();
+    assert.equal(killedPid, true, 'Should gracefully terminate running qBittorrent before rewriting config');
+    assert.equal(spawnCount, 1, 'Should relaunch qBittorrent after updating config');
+    assert.equal(snap.torrentConnected, true);
+    assert.equal(snap.torrentConnectionState, 'connected');
+
+    const iniAfter = fs.readFileSync(
+      path.join(envFixture.tempDir, 'home', '.config', 'qBittorrent', 'qBittorrent.conf'),
+      'utf8'
+    );
+    assert.ok(iniAfter.includes('WebUI\\Enabled=true'));
+    assert.ok(
+      !iniAfter.includes('LocalHostAuth=false'),
+      'Must NOT disable LocalHostAuth when INI already has a user-configured password hash'
+    );
+
+    await dm.shutdown();
+  } finally {
+    await srv.close();
+    envFixture.cleanup();
+  }
+});
