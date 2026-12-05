@@ -972,7 +972,7 @@ export function ToolsHubSection({
                 effectiveQbitState !== 'checking' &&
                 effectiveQbitState !== 'starting' &&
                 effectiveQbitState !== 'connecting' &&
-                !torrentConnectionDetail?.processRunning &&
+                (!torrentConnectionDetail?.processRunning || effectiveQbitState === 'webui_disabled') &&
                 onStartQbitBackground && (
                   <button
                     type="button"
@@ -980,7 +980,13 @@ export function ToolsHubSection({
                     className="sa-btn-secondary min-h-[36px] px-3 py-1.5 text-[12px]"
                   >
                     <Play weight="fill" className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ade80]" />
-                    <span>{td.torrentStartBackgroundBtn}</span>
+                    <span>
+                      {effectiveQbitState === 'webui_disabled'
+                        ? torrentConnectionDetail?.processRunning
+                          ? td.torrentEnableAndRestartBtn
+                          : td.torrentEnableAndStartBtn
+                        : td.torrentStartBackgroundBtn}
+                    </span>
                   </button>
                 )}
 
