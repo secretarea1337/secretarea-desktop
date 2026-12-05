@@ -1492,3 +1492,250 @@ test('17. startQbitInBackground when qBittorrent is running with WebUI disabled 
     envFixture.cleanup();
   }
 });
+
+test('18. Zero-human cold boot: qBittorrent installed on Windows with WebUI=false & LegalNotice unaccepted -> init() auto-enables INI, accepts LegalNotice, launches minimized, and connects', async () => {
+  const srv = await startMockQbitWebUiServer({ localhostBypass: true });
+  const envFixture = createMockEnvAndFs({
+    platform: 'win32',
+    fakeBinaryPath: null,
+    iniContent: `[LegalNotice]\r\nAccepted=false\r\n\r\n[Preferences]\r\nWebUI\\Enabled=false\r\nWebUI\\Port=${srv.port}\r\n`,
+  });
+  const winExePath = 'C:\\Program Files\\qBittorrent\\qbittorrent.exe';
+  const winEnv = {
+    ...envFixture.env,
+    APPDATA: path.join(envFixture.tempDir, 'AppData'),
+    ProgramFiles: 'C:\\Program Files',
+    'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+  };
+  const winTempPrefix = envFixture.tempDir.replace(/\//g, '\\');
+  const mapWinTempPath = (p) => {
+    const raw = String(p || '');
+    return raw.startsWith(winTempPrefix) ? raw.replace(/\\/g, '/') : raw;
+  };
+  const winMockFs = new Proxy(fs, {
+    get(target, prop) {
+      if (prop === 'existsSync') {
+        return (p) => String(p) === winExePath || target.existsSync(mapWinTempPath(p));
+      }
+      if (prop === 'readFileSync') {
+        return (p, ...rest) => target.readFileSync(mapWinTempPath(p), ...rest);
+      }
+      if (prop === 'writeFileSync') {
+        return (p, ...rest) => target.writeFileSync(mapWinTempPath(p), ...rest);
+      }
+      if (prop === 'mkdirSync') {
+        return (p, ...rest) => target.mkdirSync(mapWinTempPath(p), ...rest);
+      }
+      if (prop === 'lstatSync') {
+        return (p, ...rest) => target.lstatSync(mapWinTempPath(p), ...rest);
+      }
+      const val = target[prop];
+      return typeof val === 'function' ? val.bind(target) : val;
+    },
+  });
+
+  let processRunning = false;
+  let serverReady = false;
+  let launchCount = 0;
+
+  try {
+    const dm = createDownloadManager({
+      userDataPath: envFixture.userDataDir,
+      platformOverride: 'win32',
+      fsModule: winMockFs,
+      osModule: envFixture.fakeOs,
+      envOverride: winEnv,
+      readSettings: () => ({ downloadFolder: envFixture.tempDir }),
+      backoffDelaysMs: [20, 40],
+      maxStartupWaitMs: 3000,
+      netTcpConnectFn: async (_host, port) => serverReady && port === srv.port,
+      execFileFn: (file, args, _opts, cb) => {
+        if (file === 'tasklist.exe') {
+          if (processRunning) {
+            return cb(null, '"qbittorrent.exe","4102","Console","1","28,000 K"\r\n', '');
+          }
+          return cb(null, 'INFO: No tasks are running which match the specified criteria.\r\n', '');
+        }
+        if (file === 'powershell.exe' && String(args.join(' ')).includes('Start-Process')) {
+          launchCount += 1;
+          processRunning = true;
+          serverReady = true;
+          return cb(null, '4102\r\n', '');
+        }
+        return cb(new Error('nope'), '', '');
+      },
+    });
+
+    // Cold boot without any torrent-webui.json or human clicks
+    dm.init();
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && !dm.getSnapshot().torrentConnected) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    const snap = dm.getSnapshot();
+    assert.equal(launchCount, 1, 'init() must auto-launch qBittorrent automatically on cold boot');
+    assert.equal(snap.torrentConfig.enabled, true);
+    assert.equal(snap.torrentConnected, true);
+    assert.equal(snap.torrentConnectionState, 'connected');
+
+    const iniAfter = fs.readFileSync(path.join(envFixture.tempDir, 'AppData', 'qBittorrent', 'qBittorrent.ini'), 'utf8');
+    assert.ok(iniAfter.includes('Accepted=true'), 'Must automatically accept [LegalNotice] in qBittorrent.ini');
+    assert.ok(iniAfter.includes('WebUI\\Enabled=true'));
+    assert.ok(iniAfter.includes('WebUI\\LocalHostAuth=false'));
+
+    await dm.shutdown();
+  } finally {
+    await srv.close();
+    envFixture.cleanup();
+  }
+});
+
+test('19. Zero-human self-heal: qBittorrent running stuck on missing LegalNotice while foreign HTTP server holds configured port -> stops stuck process, picks free port, updates INI, relaunches & connects', async () => {
+  const srv = await startMockQbitWebUiServer({ localhostBypass: true });
+  // Foreign HTTP server returning HTML on /api/v2/app/version (must NOT be mistaken for qBittorrent)
+  const foreignServer = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<!doctype html><html><body>Foreign App</body></html>');
+  });
+  await new Promise((resolve) => foreignServer.listen(0, '127.0.0.1', resolve));
+  const occupiedPort = foreignServer.address().port;
+
+  const envFixture = createMockEnvAndFs({
+    platform: 'win32',
+    fakeBinaryPath: null,
+    // No [LegalNotice] at all, and WebUI\Port points to the occupied foreign port
+    iniContent: `[Preferences]\r\nWebUI\\Enabled=true\r\nWebUI\\Port=${occupiedPort}\r\n`,
+  });
+  const winExePath = 'C:\\Program Files\\qBittorrent\\qbittorrent.exe';
+  const winEnv = {
+    ...envFixture.env,
+    APPDATA: path.join(envFixture.tempDir, 'AppData'),
+    ProgramFiles: 'C:\\Program Files',
+    'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+  };
+  const winTempPrefix = envFixture.tempDir.replace(/\//g, '\\');
+  const mapWinTempPath = (p) => {
+    const raw = String(p || '');
+    return raw.startsWith(winTempPrefix) ? raw.replace(/\\/g, '/') : raw;
+  };
+  const winMockFs = new Proxy(fs, {
+    get(target, prop) {
+      if (prop === 'existsSync') {
+        return (p) => String(p) === winExePath || target.existsSync(mapWinTempPath(p));
+      }
+      if (prop === 'readFileSync') {
+        return (p, ...rest) => target.readFileSync(mapWinTempPath(p), ...rest);
+      }
+      if (prop === 'writeFileSync') {
+        return (p, ...rest) => target.writeFileSync(mapWinTempPath(p), ...rest);
+      }
+      if (prop === 'mkdirSync') {
+        return (p, ...rest) => target.mkdirSync(mapWinTempPath(p), ...rest);
+      }
+      if (prop === 'lstatSync') {
+        return (p, ...rest) => target.lstatSync(mapWinTempPath(p), ...rest);
+      }
+      const val = target[prop];
+      return typeof val === 'function' ? val.bind(target) : val;
+    },
+  });
+
+  // Pre-seed SecretArea's persisted config on occupiedPort with autoStartQbit=true
+  fs.writeFileSync(
+    path.join(envFixture.userDataDir, 'torrent-webui.json'),
+    JSON.stringify({
+      enabled: true,
+      host: '127.0.0.1',
+      port: occupiedPort,
+      username: 'admin',
+      lifecyclePrefs: {
+        autoStartQbit: true,
+        keepQbitRunningOnClose: true,
+        launchQbitMinimized: true,
+        autoReconnect: true,
+      },
+    })
+  );
+
+  // qBittorrent starts running stuck (e.g., modal Legal Notice dialog blocks graceful WM_CLOSE!)
+  let processRunning = true;
+  let forceKilled = false;
+  let relaunchedPort = null;
+  let webReady = false;
+
+  try {
+    const dm = createDownloadManager({
+      userDataPath: envFixture.userDataDir,
+      platformOverride: 'win32',
+      fsModule: winMockFs,
+      osModule: envFixture.fakeOs,
+      envOverride: winEnv,
+      readSettings: () => ({ downloadFolder: envFixture.tempDir }),
+      backoffDelaysMs: [25, 45],
+      maxStartupWaitMs: 3000,
+      netTcpConnectFn: async (_host, port) => {
+        if (port === occupiedPort) return true; // foreign server is always open
+        if (webReady && port === relaunchedPort) return true;
+        return false;
+      },
+      fetchFn: async (url, opts) => {
+        const u = new URL(String(url));
+        if (Number(u.port) === occupiedPort) {
+          return globalThis.fetch(url, opts);
+        }
+        if (relaunchedPort && Number(u.port) === Number(relaunchedPort)) {
+          u.port = String(srv.port);
+          return globalThis.fetch(u.toString(), opts);
+        }
+        return globalThis.fetch(url, opts);
+      },
+      execFileFn: (file, args, _opts, cb) => {
+        if (file === 'tasklist.exe') {
+          if (processRunning) {
+            return cb(null, '"qbittorrent.exe","9988","Console","1","28,000 K"\r\n', '');
+          }
+          return cb(null, 'INFO: No tasks are running which match the specified criteria.\r\n', '');
+        }
+        if (file === 'taskkill.exe') {
+          if (args.includes('/F')) {
+            forceKilled = true;
+            processRunning = false;
+          }
+          // Non-forced taskkill simulates modal dialog ignoring WM_CLOSE
+          return cb(null, '', '');
+        }
+        if (file === 'powershell.exe' && String(args.join(' ')).includes('Start-Process')) {
+          const iniContent = fs.readFileSync(
+            path.join(envFixture.tempDir, 'AppData', 'qBittorrent', 'qBittorrent.ini'),
+            'utf8'
+          );
+          const parsedIni = qbitLifecycle.parseQbitIniWebUi(iniContent);
+          relaunchedPort = parsedIni.port;
+          processRunning = true;
+          webReady = true;
+          return cb(null, '5501\r\n', '');
+        }
+        return cb(new Error('nope'), '', '');
+      },
+    });
+
+    const snap = await dm.ensureTorrentConnectedIfNeeded();
+    assert.equal(forceKilled, true, 'Must escalate to forced taskkill when stuck modal dialog ignores graceful close');
+    assert.ok(relaunchedPort && relaunchedPort !== occupiedPort, 'Must automatically switch away from occupied foreign port');
+    assert.equal(snap.torrentConnected, true, 'Must connect automatically on the newly assigned free port');
+    assert.equal(snap.torrentConnectionState, 'connected');
+    assert.equal(snap.torrentConfig.port, relaunchedPort);
+
+    const iniAfter = fs.readFileSync(path.join(envFixture.tempDir, 'AppData', 'qBittorrent', 'qBittorrent.ini'), 'utf8');
+    assert.ok(iniAfter.includes('[LegalNotice]'));
+    assert.ok(iniAfter.includes('Accepted=true'));
+    assert.ok(iniAfter.includes(`WebUI\\Port=${relaunchedPort}`));
+
+    await dm.shutdown();
+  } finally {
+    await new Promise((r) => foreignServer.close(r));
+    await srv.close();
+    envFixture.cleanup();
+  }
+});
