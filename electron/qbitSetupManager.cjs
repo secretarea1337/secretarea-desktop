@@ -1302,6 +1302,25 @@ function createQbitSetupManager({
         ? prefs.launchQbitMinimized
         : true;
 
+    if (
+      !info.isRunning &&
+      (!info.webUiConfig?.configFound ||
+        info.webUiConfig?.webUiEnabled === false ||
+        info.webUiConfig?.httpsEnabled)
+    ) {
+      const snap = getDownloadSnapshot ? getDownloadSnapshot() : null;
+      qbitLifecycle.enableQbitWebUiInConfig(
+        {
+          port:
+            (info.webUiConfig?.configFound && info.webUiConfig?.port) ||
+            snap?.torrentConfig?.port ||
+            8080,
+          hasSavedPassword: Boolean(snap?.torrentConfig?.hasSavedPassword),
+        },
+        { platform: process.platform, fsModule: fs, osModule: os, env: process.env }
+      );
+    }
+
     const targetExe = qbitLifecycle.selectPreferredLaunchTarget(
       {
         executablePath: info.executablePath,
