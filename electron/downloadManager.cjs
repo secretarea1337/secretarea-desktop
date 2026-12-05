@@ -2254,7 +2254,7 @@ function createDownloadManager({
       !userRequestedQuit &&
       qbitLifecyclePrefs.autoReconnect !== false &&
       torrentConnectionState !== 'auth_required' &&
-      torrentConnectionState !== 'webui_disabled' &&
+      (torrentConnectionState !== 'webui_disabled' || qbitLifecyclePrefs.autoStartQbit) &&
       torrentConnectionState !== 'not_installed' &&
       !activeConnectPromise
     ) {
@@ -2262,6 +2262,7 @@ function createDownloadManager({
       void ensureQbitConnected({
         trigger: 'network_online',
         allowAutoStart: qbitLifecyclePrefs.autoStartQbit,
+        autoEnableWebUi: qbitLifecyclePrefs.autoStartQbit,
       });
     }
     return getSnapshot();
@@ -3969,6 +3970,109 @@ function createDownloadManager({
     });
   }
 
+  async function isQbitVersionResponse(res) {
+    if (!res) return false;
+    if (res.status === 401 || res.status === 403) {
+      const ct = String(res.headers?.get?.('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) return false;
+      return true;
+    }
+    if (res.status === 200) {
+      try {
+        const txt = String((await res.text()) || '').trim();
+        return txt.length > 0 && txt.length <= 64 && !txt.includes('<') && /^v?\d+\.\d+/i.test(txt);
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  async function isQbitWebUiListening(host, port, timeoutMs = 450) {
+    if (!(await isLocalPortOpen(host, port, timeoutMs))) {
+      return false;
+    }
+    try {
+      const res = await fetchQbitWithHostFallback(
+        { host: isLoopbackHost(host) ? host : '127.0.0.1', port },
+        '/api/v2/app/version',
+        (baseUrl) => ({
+          headers: { Referer: baseUrl },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(1500),
+        })
+      );
+      return await isQbitVersionResponse(res);
+    } catch {
+      return false;
+    }
+  }
+
+  async function findFreeLocalPort(
+    preferredPorts = [8080, 8081, 8085, 8090, 9090, 18080, 28080, 38080],
+    excludePorts = []
+  ) {
+    const excluded = new Set(
+      (Array.isArray(excludePorts) ? excludePorts : [excludePorts])
+        .map((p) => Number(p))
+        .filter((p) => Number.isFinite(p) && p > 0 && p <= 65535)
+    );
+    const candidates = Array.from(
+      new Set(
+        preferredPorts
+          .map((p) => Number(p))
+          .filter((p) => Number.isFinite(p) && p > 0 && p <= 65535 && !excluded.has(p))
+      )
+    );
+
+    const canBindLocalPort = (portToTest) =>
+      new Promise((resolve) => {
+        try {
+          const srv = netTcp.createServer();
+          srv.unref();
+          srv.once('error', () => resolve(false));
+          srv.listen(portToTest, '127.0.0.1', () => {
+            srv.close(() => resolve(true));
+          });
+        } catch {
+          resolve(false);
+        }
+      });
+
+    for (const p of candidates) {
+      const open = await isLocalPortOpen('127.0.0.1', p, 250);
+      if (open) continue;
+      if (typeof netTcpConnectFn === 'function') {
+        return p;
+      }
+      if (await canBindLocalPort(p)) {
+        return p;
+      }
+    }
+
+    if (typeof netTcpConnectFn !== 'function') {
+      const ephemeral = await new Promise((resolve) => {
+        try {
+          const srv = netTcp.createServer();
+          srv.unref();
+          srv.once('error', () => resolve(null));
+          srv.listen(0, '127.0.0.1', () => {
+            const addr = srv.address();
+            const picked = addr && typeof addr === 'object' ? addr.port : null;
+            srv.close(() => resolve(picked));
+          });
+        } catch {
+          resolve(null);
+        }
+      });
+      if (ephemeral && !excluded.has(ephemeral)) {
+        return ephemeral;
+      }
+    }
+
+    return excluded.has(18080) ? 18081 : 18080;
+  }
+
   async function probeOpenQbitWebUiPorts(candidatePorts = [8080, 8081, 8085, 9090]) {
     const uniquePorts = Array.from(
       new Set(candidatePorts.filter((p) => Number.isFinite(p) && p > 0 && p <= 65535))
@@ -3985,7 +4089,7 @@ function createDownloadManager({
           redirect: 'manual',
           signal: AbortSignal.timeout(2000),
         });
-        if (res.status === 200 || res.status === 401 || res.status === 403) {
+        if (await isQbitVersionResponse(res)) {
           verifiedPort = p;
           break;
         }
@@ -4485,19 +4589,165 @@ function createDownloadManager({
 
         let iniInfo = inspectLocalQbitIni();
         const portAlreadyOpen = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 400);
+        let qbitWebUiReady = portAlreadyOpen
+          ? await isQbitWebUiListening(torrentConfig.host, torrentConfig.port, 450)
+          : false;
         let procBefore = await detectQbitProcess();
-
         let installInfo = null;
-        if (!portAlreadyOpen) {
-          if (!procBefore.running) {
-            installInfo = await qbitLifecycle.detectInstalledQbitPaths({
+        let hasAttemptedSelfHeal = false;
+        let foreignPortConflictPort = portAlreadyOpen && !qbitWebUiReady ? torrentConfig.port : null;
+
+        async function resolveInstallInfo() {
+          if (installInfo) return installInfo;
+          installInfo = await qbitLifecycle.detectInstalledQbitPaths({
+            platform: runtimePlatform,
+            fsModule: fsImpl,
+            osModule: osImpl,
+            env: envImpl,
+            execFilePromise: execFilePromiseLocal,
+            includeVersion: false,
+          });
+          return installInfo;
+        }
+
+        function syncTorrentPortIfChanged(nextPort) {
+          if (nextPort && Number(nextPort) > 0 && Number(nextPort) !== Number(torrentConfig.port)) {
+            torrentConfig = {
+              ...torrentConfig,
+              host: '127.0.0.1',
+              port: Number(nextPort),
+            };
+            writePersistedTorrentConfig(torrentConfig, qbitLifecyclePrefs);
+          }
+        }
+
+        async function selfHealConfigureAndLaunch({
+          stopIfRunning = true,
+          avoidPort = null,
+          overridePort = false,
+          desiredPort = null,
+        } = {}) {
+          const detected = await resolveInstallInfo();
+          if (!detected.installed) {
+            return { ok: false, reason: 'not_installed' };
+          }
+
+          if (stopIfRunning) {
+            const currentProc = await detectQbitProcess();
+            if (currentProc.running) {
+              setQbitConnectionState('starting', null, {
+                reasonCode: 'enabling_webui',
+                hint: 'Configuring qBittorrent WebUI and restarting in the background...',
+                processRunning: true,
+                processName: currentProc.processName,
+              });
+              const stopRes = await qbitLifecycle.stopQbitProcessGracefully({
+                platform: runtimePlatform,
+                execFilePromise: execFilePromiseLocal,
+                timeoutMs: 5000,
+                forceOnTimeout: true,
+              });
+              if (!stopRes.stopped) {
+                return { ok: false, reason: 'stop_failed' };
+              }
+              procBefore = await detectQbitProcess();
+            }
+          }
+
+          let targetPort =
+            Number(desiredPort) > 0
+              ? Number(desiredPort)
+              : iniInfo.configFound && iniInfo.port
+              ? iniInfo.port
+              : torrentConfig.port || 8080;
+          let shouldOverridePort = Boolean(overridePort);
+
+          const portOccupiedAfterStop =
+            (avoidPort && Number(targetPort) === Number(avoidPort)) ||
+            (await isLocalPortOpen('127.0.0.1', targetPort, 300));
+          if (portOccupiedAfterStop) {
+            const exclude = [targetPort];
+            if (avoidPort) exclude.push(avoidPort);
+            targetPort = await findFreeLocalPort(undefined, exclude);
+            shouldOverridePort = true;
+          }
+
+          const enableRes = qbitLifecycle.enableQbitWebUiInConfig(
+            {
+              port: targetPort,
+              overridePort: shouldOverridePort,
+              hasSavedPassword: Boolean(torrentConfig.password || torrentConfig.apiKey),
+            },
+            {
               platform: runtimePlatform,
               fsModule: fsImpl,
               osModule: osImpl,
               env: envImpl,
-              execFilePromise: execFilePromiseLocal,
-              includeVersion: false,
+            }
+          );
+
+          if (!enableRes.ok) {
+            return { ok: false, reason: 'config_failed', error: enableRes.error };
+          }
+
+          iniInfo = inspectLocalQbitIni();
+          syncTorrentPortIfChanged(enableRes.port || targetPort);
+
+          setQbitConnectionState('starting', null, {
+            reasonCode: 'starting_background',
+            hint: null,
+            processRunning: false,
+            webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : true,
+            detectedConfigPort: iniInfo.configFound ? iniInfo.port : torrentConfig.port,
+          });
+
+          const launchRes = await launchQbitBackgroundInternal(detected);
+          if (!launchRes.ok) {
+            return { ok: false, reason: 'launch_failed', launchRes };
+          }
+          procBefore = await detectQbitProcess();
+          return { ok: true, launchRes };
+        }
+
+        if (portAlreadyOpen && !qbitWebUiReady && autoEnableWebUi && allowAutoStart) {
+          const probe = await probeOpenQbitWebUiPorts([
+            iniInfo.configFound ? iniInfo.port : 8080,
+            8080,
+            8081,
+            8085,
+            8090,
+            9090,
+          ]);
+          if (probe.verifiedPort && probe.verifiedPort !== torrentConfig.port) {
+            syncTorrentPortIfChanged(probe.verifiedPort);
+            qbitWebUiReady = true;
+            foreignPortConflictPort = null;
+          } else {
+            hasAttemptedSelfHeal = true;
+            const healRes = await selfHealConfigureAndLaunch({
+              stopIfRunning: true,
+              avoidPort: torrentConfig.port,
+              overridePort: true,
             });
+            if (!healRes.ok && healRes.reason === 'launch_failed') {
+              lastAutoRecoveryFailedAt = Date.now();
+              setQbitConnectionState(
+                'failed',
+                healRes.launchRes?.error || 'Could not start qBittorrent in the background.',
+                {
+                  reasonCode: 'launch_failed',
+                  hint: 'Verify your qBittorrent installation or open Auto Install / Update qBittorrent.',
+                  processRunning: false,
+                }
+              );
+              return { ok: false, state: 'failed', reasonCode: 'launch_failed' };
+            }
+          }
+        }
+
+        if (!qbitWebUiReady && !hasAttemptedSelfHeal) {
+          if (!procBefore.running) {
+            await resolveInstallInfo();
 
             if (!installInfo.installed) {
               const probe = await probeOpenQbitWebUiPorts([
@@ -4508,179 +4758,168 @@ function createDownloadManager({
                 9090,
               ]);
               if (probe.verifiedPort && probe.verifiedPort !== torrentConfig.port) {
-                setQbitConnectionState(
-                  'failed',
-                  `qBittorrent WebUI responded on port ${probe.verifiedPort} instead of configured port ${torrentConfig.port}.`,
-                  {
-                    reasonCode: 'port_mismatch',
-                    hint: `Switch SecretArea WebUI port to ${probe.verifiedPort} or update qBittorrent WebUI port to ${torrentConfig.port}.`,
-                    processRunning: true,
-                    detectedConfigPort: probe.verifiedPort,
-                    detectedOpenPorts: probe.openPorts,
-                  }
-                );
-                return { ok: false, state: 'failed', reasonCode: 'port_mismatch', detectedPort: probe.verifiedPort };
-              }
-
-              lastAutoRecoveryFailedAt = Date.now();
-              setQbitConnectionState('not_installed', 'qBittorrent is not installed on this system.', {
-                reasonCode: 'not_installed',
-                hint: 'Install qBittorrent or use Auto Install / Update qBittorrent.',
-                processRunning: false,
-                processName: null,
-                webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : null,
-                detectedConfigPort: iniInfo.configFound ? iniInfo.port : null,
-                detectedOpenPorts: probe.openPorts,
-              });
-              return { ok: false, state: 'not_installed', reasonCode: 'not_installed' };
-            }
-
-            if (
-              autoEnableWebUi &&
-              (!iniInfo.configFound || iniInfo.webUiEnabled === false || iniInfo.httpsEnabled)
-            ) {
-              const enableRes = qbitLifecycle.enableQbitWebUiInConfig(
-                {
-                  port: iniInfo.configFound && iniInfo.port ? iniInfo.port : torrentConfig.port || 8080,
-                  hasSavedPassword: Boolean(torrentConfig.password || torrentConfig.apiKey),
-                },
-                {
-                  platform: runtimePlatform,
-                  fsModule: fsImpl,
-                  osModule: osImpl,
-                  env: envImpl,
-                }
-              );
-              if (enableRes.ok) {
-                iniInfo = inspectLocalQbitIni();
-                if (enableRes.port && enableRes.port !== torrentConfig.port) {
-                  torrentConfig = {
-                    ...torrentConfig,
-                    host: '127.0.0.1',
-                    port: enableRes.port,
-                  };
-                  writePersistedTorrentConfig(torrentConfig, qbitLifecyclePrefs);
+                if (autoEnableWebUi) {
+                  syncTorrentPortIfChanged(probe.verifiedPort);
+                  qbitWebUiReady = true;
+                } else {
+                  setQbitConnectionState(
+                    'failed',
+                    `qBittorrent WebUI responded on port ${probe.verifiedPort} instead of configured port ${torrentConfig.port}.`,
+                    {
+                      reasonCode: 'port_mismatch',
+                      hint: `Switch SecretArea WebUI port to ${probe.verifiedPort} or update qBittorrent WebUI port to ${torrentConfig.port}.`,
+                      processRunning: true,
+                      detectedConfigPort: probe.verifiedPort,
+                      detectedOpenPorts: probe.openPorts,
+                    }
+                  );
+                  return { ok: false, state: 'failed', reasonCode: 'port_mismatch', detectedPort: probe.verifiedPort };
                 }
               }
-            }
 
-            if (iniInfo.configFound && iniInfo.webUiEnabled === false) {
-              lastAutoRecoveryFailedAt = Date.now();
-              setQbitConnectionState(
-                'webui_disabled',
-                'qBittorrent WebUI is disabled in qBittorrent configuration.',
-                {
-                  reasonCode: 'webui_disabled',
-                  hint: 'Click "Enable WebUI & Start" to enable WebUI automatically and launch qBittorrent in the background.',
-                  processRunning: false,
-                  processName: null,
-                  webUiEnabledInConfig: false,
-                  detectedConfigPort: iniInfo.port,
-                  httpsEnabledInConfig: iniInfo.httpsEnabled,
-                }
-              );
-              return { ok: false, state: 'webui_disabled', reasonCode: 'webui_disabled' };
-            }
-
-            if (!allowAutoStart) {
-              setQbitConnectionState(
-                'failed',
-                'qBittorrent is installed but not currently running.',
-                {
-                  reasonCode: 'not_running',
-                  hint: 'Click Start in Background or enable "Start qBittorrent automatically when SecretArea starts".',
+              if (!qbitWebUiReady) {
+                lastAutoRecoveryFailedAt = Date.now();
+                setQbitConnectionState('not_installed', 'qBittorrent is not installed on this system.', {
+                  reasonCode: 'not_installed',
+                  hint: 'Install qBittorrent or use Auto Install / Update qBittorrent.',
                   processRunning: false,
                   processName: null,
                   webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : null,
                   detectedConfigPort: iniInfo.configFound ? iniInfo.port : null,
-                }
-              );
-              return { ok: false, state: 'failed', reasonCode: 'not_running' };
+                  detectedOpenPorts: probe.openPorts,
+                });
+                return { ok: false, state: 'not_installed', reasonCode: 'not_installed' };
+              }
             }
 
-            setQbitConnectionState('starting', null, {
-              reasonCode: 'starting_background',
-              hint: null,
-              processRunning: false,
-              webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : null,
-              detectedConfigPort: iniInfo.configFound ? iniInfo.port : null,
-            });
-
-            const launchRes = await launchQbitBackgroundInternal(installInfo);
-            if (!launchRes.ok) {
-              lastAutoRecoveryFailedAt = Date.now();
-              setQbitConnectionState(
-                'failed',
-                launchRes.error || 'Could not start qBittorrent in the background.',
-                {
-                  reasonCode: 'launch_failed',
-                  hint: 'Verify your qBittorrent installation or open Auto Install / Update qBittorrent.',
-                  processRunning: false,
+            if (!qbitWebUiReady) {
+              if (autoEnableWebUi) {
+                let desiredPort = iniInfo.configFound && iniInfo.port ? iniInfo.port : torrentConfig.port || 8080;
+                let shouldOverridePort = false;
+                const portOccupied = await isLocalPortOpen('127.0.0.1', desiredPort, 250);
+                if (portOccupied && !(await isQbitWebUiListening('127.0.0.1', desiredPort, 300))) {
+                  desiredPort = await findFreeLocalPort(undefined, [desiredPort]);
+                  shouldOverridePort = true;
                 }
-              );
-              return { ok: false, state: 'failed', reasonCode: 'launch_failed' };
-            }
-          } else {
-            // Process is already running cleanly — do NOT spawn duplicate unless user explicitly requests restart to enable WebUI
-            if (iniInfo.configFound && iniInfo.webUiEnabled === false) {
-              const probe = await probeOpenQbitWebUiPorts([torrentConfig.port, 8080, 8081, 8085, 9090]);
-              if (!probe.verifiedPort) {
-                let restartedWithWebUi = false;
-                if (autoEnableWebUi) {
-                  installInfo = await qbitLifecycle.detectInstalledQbitPaths({
-                    platform: runtimePlatform,
-                    fsModule: fsImpl,
-                    osModule: osImpl,
-                    env: envImpl,
-                    execFilePromise: execFilePromiseLocal,
-                    includeVersion: false,
-                  });
-                  if (installInfo.installed) {
-                    setQbitConnectionState('starting', null, {
-                      reasonCode: 'enabling_webui',
-                      hint: 'Enabling WebUI and restarting qBittorrent in the background...',
-                      processRunning: true,
-                      processName: procBefore.processName,
-                    });
-                    const stopRes = await qbitLifecycle.stopQbitProcessGracefully({
+                if (
+                  shouldOverridePort ||
+                  !iniInfo.configFound ||
+                  iniInfo.webUiEnabled === false ||
+                  iniInfo.httpsEnabled ||
+                  !iniInfo.hasLegalNoticeAccepted
+                ) {
+                  const enableRes = qbitLifecycle.enableQbitWebUiInConfig(
+                    {
+                      port: desiredPort,
+                      overridePort: shouldOverridePort,
+                      hasSavedPassword: Boolean(torrentConfig.password || torrentConfig.apiKey),
+                    },
+                    {
                       platform: runtimePlatform,
-                      execFilePromise: execFilePromiseLocal,
-                      timeoutMs: 5000,
-                    });
-                    if (stopRes.stopped) {
-                      const enableRes = qbitLifecycle.enableQbitWebUiInConfig(
-                        {
-                          port: iniInfo.port || torrentConfig.port || 8080,
-                          hasSavedPassword: Boolean(torrentConfig.password || torrentConfig.apiKey),
-                        },
-                        {
-                          platform: runtimePlatform,
-                          fsModule: fsImpl,
-                          osModule: osImpl,
-                          env: envImpl,
-                        }
-                      );
-                      if (enableRes.ok) {
-                        iniInfo = inspectLocalQbitIni();
-                        if (enableRes.port && enableRes.port !== torrentConfig.port) {
-                          torrentConfig = {
-                            ...torrentConfig,
-                            host: '127.0.0.1',
-                            port: enableRes.port,
-                          };
-                          writePersistedTorrentConfig(torrentConfig, qbitLifecyclePrefs);
-                        }
-                        const launchRes = await launchQbitBackgroundInternal(installInfo);
-                        if (launchRes.ok) {
-                          restartedWithWebUi = true;
-                          procBefore = await detectQbitProcess();
-                        }
-                      }
+                      fsModule: fsImpl,
+                      osModule: osImpl,
+                      env: envImpl,
                     }
+                  );
+                  if (enableRes.ok) {
+                    iniInfo = inspectLocalQbitIni();
+                    syncTorrentPortIfChanged(enableRes.port || desiredPort);
                   }
                 }
+              }
 
-                if (!restartedWithWebUi) {
+              if (iniInfo.configFound && iniInfo.webUiEnabled === false) {
+                lastAutoRecoveryFailedAt = Date.now();
+                setQbitConnectionState(
+                  'webui_disabled',
+                  'qBittorrent WebUI is disabled in qBittorrent configuration.',
+                  {
+                    reasonCode: 'webui_disabled',
+                    hint: 'Click "Enable WebUI & Start" to enable WebUI automatically and launch qBittorrent in the background.',
+                    processRunning: false,
+                    processName: null,
+                    webUiEnabledInConfig: false,
+                    detectedConfigPort: iniInfo.port,
+                    httpsEnabledInConfig: iniInfo.httpsEnabled,
+                  }
+                );
+                return { ok: false, state: 'webui_disabled', reasonCode: 'webui_disabled' };
+              }
+
+              if (!allowAutoStart) {
+                setQbitConnectionState(
+                  'failed',
+                  'qBittorrent is installed but not currently running.',
+                  {
+                    reasonCode: 'not_running',
+                    hint: 'Click Start in Background or enable "Start qBittorrent automatically when SecretArea starts".',
+                    processRunning: false,
+                    processName: null,
+                    webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : null,
+                    detectedConfigPort: iniInfo.configFound ? iniInfo.port : null,
+                  }
+                );
+                return { ok: false, state: 'failed', reasonCode: 'not_running' };
+              }
+
+              setQbitConnectionState('starting', null, {
+                reasonCode: 'starting_background',
+                hint: null,
+                processRunning: false,
+                webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : null,
+                detectedConfigPort: iniInfo.configFound ? iniInfo.port : null,
+              });
+
+              const launchRes = await launchQbitBackgroundInternal(installInfo);
+              if (!launchRes.ok) {
+                lastAutoRecoveryFailedAt = Date.now();
+                setQbitConnectionState(
+                  'failed',
+                  launchRes.error || 'Could not start qBittorrent in the background.',
+                  {
+                    reasonCode: 'launch_failed',
+                    hint: 'Verify your qBittorrent installation or open Auto Install / Update qBittorrent.',
+                    processRunning: false,
+                  }
+                );
+                return { ok: false, state: 'failed', reasonCode: 'launch_failed' };
+              }
+            }
+          } else if (autoEnableWebUi || (iniInfo.configFound && iniInfo.webUiEnabled === false)) {
+            // Process is already running cleanly — check whether it is listening on another port or needs INI fix + restart
+            const probe = await probeOpenQbitWebUiPorts([
+              torrentConfig.port,
+              iniInfo.configFound ? iniInfo.port : 8080,
+              8080,
+              8081,
+              8085,
+              8090,
+              9090,
+            ]);
+            if (probe.verifiedPort) {
+              if (autoEnableWebUi) {
+                syncTorrentPortIfChanged(probe.verifiedPort);
+                qbitWebUiReady = true;
+              }
+            } else {
+              const iniPortMismatch =
+                iniInfo.configFound &&
+                iniInfo.webUiEnabled &&
+                iniInfo.port !== torrentConfig.port;
+              const needsConfigHeal =
+                !iniInfo.configFound ||
+                iniInfo.webUiEnabled === false ||
+                iniInfo.httpsEnabled ||
+                !iniInfo.hasLegalNoticeAccepted ||
+                iniPortMismatch;
+
+              if (autoEnableWebUi && allowAutoStart && needsConfigHeal) {
+                hasAttemptedSelfHeal = true;
+                const healRes = await selfHealConfigureAndLaunch({
+                  stopIfRunning: true,
+                  avoidPort: foreignPortConflictPort,
+                });
+                if (!healRes.ok && iniInfo.configFound && iniInfo.webUiEnabled === false) {
                   lastAutoRecoveryFailedAt = Date.now();
                   setQbitConnectionState(
                     'webui_disabled',
@@ -4696,12 +4935,27 @@ function createDownloadManager({
                   );
                   return { ok: false, state: 'webui_disabled', reasonCode: 'webui_disabled' };
                 }
+              } else if (iniInfo.configFound && iniInfo.webUiEnabled === false) {
+                lastAutoRecoveryFailedAt = Date.now();
+                setQbitConnectionState(
+                  'webui_disabled',
+                  'qBittorrent is running, but WebUI is disabled in qBittorrent settings.',
+                  {
+                    reasonCode: 'webui_disabled',
+                    hint: 'Click "Enable WebUI & Restart" to enable WebUI automatically and restart qBittorrent in the background.',
+                    processRunning: true,
+                    processName: procBefore.processName,
+                    webUiEnabledInConfig: false,
+                    detectedConfigPort: iniInfo.port,
+                  }
+                );
+                return { ok: false, state: 'webui_disabled', reasonCode: 'webui_disabled' };
               }
             }
           }
         }
 
-        if (iniInfo.configFound && iniInfo.webUiEnabled && iniInfo.httpsEnabled && !portAlreadyOpen) {
+        if (iniInfo.configFound && iniInfo.webUiEnabled && iniInfo.httpsEnabled && !qbitWebUiReady) {
           lastAutoRecoveryFailedAt = Date.now();
           setQbitConnectionState(
             'failed',
@@ -4718,87 +4972,129 @@ function createDownloadManager({
         }
 
         // Phase 3: Wait for WebUI readiness + verify authenticated API v2 request with bounded backoff
-        const startedAt = Date.now();
         let lastErr = null;
-        const attemptQuitGen = typeof userQuitGeneration === 'number' ? userQuitGeneration : 0;
-        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-          if (
-            isShuttingDown ||
-            userQuitGeneration !== attemptQuitGen ||
-            (userRequestedQuit && !ignoreUserQuit)
-          ) {
-            return { ok: false, state: torrentConnectionState, reasonCode: 'aborted' };
-          }
+        async function runPhase3ConnectLoop() {
+          const startedAt = Date.now();
+          const attemptQuitGen = typeof userQuitGeneration === 'number' ? userQuitGeneration : 0;
+          for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+            if (
+              isShuttingDown ||
+              userQuitGeneration !== attemptQuitGen ||
+              (userRequestedQuit && !ignoreUserQuit)
+            ) {
+              return { done: true, result: { ok: false, state: torrentConnectionState, reasonCode: 'aborted' } };
+            }
 
-          setQbitConnectionState('connecting', null, {
-            reasonCode: 'connecting_webui',
-            hint: null,
-            processRunning: true,
-            processName: procBefore.processName || torrentConnectionDetail.processName,
-            managedByApp: managedQbitByApp,
-            webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : null,
-            detectedConfigPort: iniInfo.configFound ? iniInfo.port : null,
-            attempt: attempt + 1,
-            maxAttempts,
-          });
+            setQbitConnectionState('connecting', null, {
+              reasonCode: 'connecting_webui',
+              hint: null,
+              processRunning: true,
+              processName: procBefore.processName || torrentConnectionDetail.processName,
+              managedByApp: managedQbitByApp,
+              webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : null,
+              detectedConfigPort: iniInfo.configFound ? iniInfo.port : null,
+              attempt: attempt + 1,
+              maxAttempts,
+            });
 
-          const portReady = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 450);
-          if (portReady) {
-            try {
-              const verified = await verifyAuthenticatedWebUi(torrentConfig);
-              torrentVersion = verified.version || torrentVersion;
-              torrentWebApiVersion = verified.webApiVersion || torrentWebApiVersion;
-              qbitConfigSyncAfterConnect(verified.list);
-              setQbitConnectionState('connected', null, {
-                reasonCode: 'ok',
-                hint: null,
-                processRunning: true,
-                managedByApp: managedQbitByApp,
-                webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : true,
-                detectedConfigPort: iniInfo.configFound ? iniInfo.port : torrentConfig.port,
-                detectedOpenPorts: [torrentConfig.port],
-                attempt: attempt + 1,
-                maxAttempts,
-                lastConnectedAt: Date.now(),
-              });
-              resubmitPendingQbitTasks(mapRemoteTorrentList(verified.list));
-              rescheduleTorrentPollerIfNeeded();
-              return {
-                ok: true,
-                state: 'connected',
-                version: torrentVersion,
-                webApiVersion: torrentWebApiVersion,
-              };
-            } catch (err) {
-              lastErr = err;
-              if (isAuthRelatedError(err)) {
-                lastAutoRecoveryFailedAt = Date.now();
-                const diagnosed = diagnoseQbitError(err, torrentConfig);
-                setQbitConnectionState('auth_required', diagnosed.message, {
-                  reasonCode: diagnosed.reasonCode,
-                  hint: diagnosed.hint,
+            const portReady = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 450);
+            if (portReady) {
+              try {
+                const verified = await verifyAuthenticatedWebUi(torrentConfig);
+                torrentVersion = verified.version || torrentVersion;
+                torrentWebApiVersion = verified.webApiVersion || torrentWebApiVersion;
+                qbitConfigSyncAfterConnect(verified.list);
+                setQbitConnectionState('connected', null, {
+                  reasonCode: 'ok',
+                  hint: null,
                   processRunning: true,
+                  managedByApp: managedQbitByApp,
+                  webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : true,
+                  detectedConfigPort: iniInfo.configFound ? iniInfo.port : torrentConfig.port,
+                  detectedOpenPorts: [torrentConfig.port],
                   attempt: attempt + 1,
                   maxAttempts,
+                  lastConnectedAt: Date.now(),
                 });
-                // CRITICAL: stop immediately so we do not trigger qBittorrent's 403 localhost IP ban!
-                return { ok: false, state: 'auth_required', reasonCode: diagnosed.reasonCode };
+                resubmitPendingQbitTasks(mapRemoteTorrentList(verified.list));
+                rescheduleTorrentPollerIfNeeded();
+                return {
+                  done: true,
+                  result: {
+                    ok: true,
+                    state: 'connected',
+                    version: torrentVersion,
+                    webApiVersion: torrentWebApiVersion,
+                  },
+                };
+              } catch (err) {
+                lastErr = err;
+                if (isAuthRelatedError(err)) {
+                  lastAutoRecoveryFailedAt = Date.now();
+                  const diagnosed = diagnoseQbitError(err, torrentConfig);
+                  setQbitConnectionState('auth_required', diagnosed.message, {
+                    reasonCode: diagnosed.reasonCode,
+                    hint: diagnosed.hint,
+                    processRunning: true,
+                    attempt: attempt + 1,
+                    maxAttempts,
+                  });
+                  // CRITICAL: stop immediately so we do not trigger qBittorrent's 403 localhost IP ban!
+                  return { done: true, result: { ok: false, state: 'auth_required', reasonCode: diagnosed.reasonCode } };
+                }
+                if (!isConnectionRefusedError(err)) {
+                  break;
+                }
               }
-              if (!isConnectionRefusedError(err)) {
+            }
+
+            if (attempt < retryBackoffSchedule.length) {
+              const elapsed = Date.now() - startedAt;
+              if (elapsed >= startupMaxWait) {
                 break;
               }
+              const baseWait = retryBackoffSchedule[attempt];
+              const jitter = Math.min(120, Math.round(baseWait * 0.1));
+              const waitMs = Math.min(baseWait + jitter, Math.max(20, startupMaxWait - elapsed));
+              await sleepMs(waitMs);
             }
           }
+          return { done: false };
+        }
 
-          if (attempt < retryBackoffSchedule.length) {
-            const elapsed = Date.now() - startedAt;
-            if (elapsed >= startupMaxWait) {
-              break;
+        const firstPhase3 = await runPhase3ConnectLoop();
+        if (firstPhase3.done) {
+          return firstPhase3.result;
+        }
+
+        // Self-heal once automatically when WebUI still didn't respond (e.g. stuck modal, stale INI, or port conflict)
+        if (autoEnableWebUi && allowAutoStart && !hasAttemptedSelfHeal && !isShuttingDown && !userRequestedQuit) {
+          const probeAlt = await probeOpenQbitWebUiPorts([
+            iniInfo.configFound ? iniInfo.port : 8080,
+            8080,
+            8081,
+            8085,
+            8090,
+            9090,
+          ]);
+          if (probeAlt.verifiedPort) {
+            syncTorrentPortIfChanged(probeAlt.verifiedPort);
+            const adoptedPhase3 = await runPhase3ConnectLoop();
+            if (adoptedPhase3.done) {
+              return adoptedPhase3.result;
             }
-            const baseWait = retryBackoffSchedule[attempt];
-            const jitter = Math.min(120, Math.round(baseWait * 0.1));
-            const waitMs = Math.min(baseWait + jitter, Math.max(20, startupMaxWait - elapsed));
-            await sleepMs(waitMs);
+          } else {
+            hasAttemptedSelfHeal = true;
+            const healRes = await selfHealConfigureAndLaunch({
+              stopIfRunning: true,
+              avoidPort: foreignPortConflictPort,
+            });
+            if (healRes.ok) {
+              const healedPhase3 = await runPhase3ConnectLoop();
+              if (healedPhase3.done) {
+                return healedPhase3.result;
+              }
+            }
           }
         }
 
@@ -4949,6 +5245,7 @@ function createDownloadManager({
         const recovered = await ensureQbitConnected({
           trigger: 'test',
           allowAutoStart: true,
+          autoEnableWebUi: true,
           ignoreUserQuit: true,
         });
         if (!recovered.ok) {
@@ -5200,8 +5497,11 @@ function createDownloadManager({
         return;
       }
 
-      // If WebUI was disabled or not installed, only run a light check without spamming restarts
-      if (torrentConnectionState === 'webui_disabled' || torrentConnectionState === 'not_installed') {
+      // If not installed, run only a light port check without spamming process detection
+      if (
+        torrentConnectionState === 'not_installed' ||
+        (torrentConnectionState === 'webui_disabled' && !qbitLifecyclePrefs.autoStartQbit)
+      ) {
         const portOpen = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 350);
         if (!portOpen) {
           lastAutoRecoveryFailedAt = Date.now();
@@ -5212,6 +5512,7 @@ function createDownloadManager({
       await ensureQbitConnected({
         trigger: 'poll',
         allowAutoStart: qbitLifecyclePrefs.autoStartQbit,
+        autoEnableWebUi: qbitLifecyclePrefs.autoStartQbit,
       });
       return;
     }
@@ -5261,6 +5562,7 @@ function createDownloadManager({
           await ensureQbitConnected({
             trigger: 'poll',
             allowAutoStart: qbitLifecyclePrefs.autoStartQbit,
+            autoEnableWebUi: qbitLifecyclePrefs.autoStartQbit,
           });
         }
       }
@@ -5472,7 +5774,7 @@ function createDownloadManager({
       !userRequestedQuit &&
       qbitLifecyclePrefs.autoReconnect &&
       torrentConnectionState !== 'auth_required' &&
-      torrentConnectionState !== 'webui_disabled' &&
+      (torrentConnectionState !== 'webui_disabled' || qbitLifecyclePrefs.autoStartQbit) &&
       torrentConnectionState !== 'not_installed' &&
       !activeConnectPromise
     ) {
@@ -5481,6 +5783,7 @@ function createDownloadManager({
         void ensureQbitConnected({
           trigger: 'window_shown',
           allowAutoStart: qbitLifecyclePrefs.autoStartQbit,
+          autoEnableWebUi: qbitLifecyclePrefs.autoStartQbit,
         });
       }
     }
@@ -5503,6 +5806,26 @@ function createDownloadManager({
           username: iniInfo.username || 'admin',
         };
         syncTorrentPoller(false);
+      } else if (qbitLifecyclePrefs.autoStartQbit !== false) {
+        const installInfo = await qbitLifecycle.detectInstalledQbitPaths({
+          platform: runtimePlatform,
+          fsModule: fsImpl,
+          osModule: osImpl,
+          env: envImpl,
+          execFilePromise: execFilePromiseLocal,
+          includeVersion: false,
+        });
+        if (!isShuttingDown && !hasExplicitSavedTorrentConfig && !torrentConfig.enabled && installInfo.installed) {
+          torrentConfig = {
+            ...torrentConfig,
+            enabled: true,
+            host: '127.0.0.1',
+            port: iniInfo.configFound && iniInfo.port ? iniInfo.port : torrentConfig.port || 8080,
+            username: iniInfo.configFound && iniInfo.username ? iniInfo.username : torrentConfig.username || 'admin',
+          };
+          writePersistedTorrentConfig(torrentConfig, qbitLifecyclePrefs);
+          syncTorrentPoller(false);
+        }
       }
     }
     if (
@@ -5516,6 +5839,7 @@ function createDownloadManager({
       await ensureQbitConnected({
         trigger: 'downloads_view',
         allowAutoStart: qbitLifecyclePrefs.autoStartQbit,
+        autoEnableWebUi: qbitLifecyclePrefs.autoStartQbit,
       });
     }
     return getSnapshot();
@@ -5619,6 +5943,26 @@ function createDownloadManager({
             username: iniInfo.username || 'admin',
           };
           syncTorrentPoller(false);
+        } else if (qbitLifecyclePrefs.autoStartQbit !== false) {
+          const installInfo = await qbitLifecycle.detectInstalledQbitPaths({
+            platform: runtimePlatform,
+            fsModule: fsImpl,
+            osModule: osImpl,
+            env: envImpl,
+            execFilePromise: execFilePromiseLocal,
+            includeVersion: false,
+          });
+          if (installInfo.installed && !hasExplicitSavedTorrentConfig && !isShuttingDown) {
+            torrentConfig = {
+              ...torrentConfig,
+              enabled: true,
+              host: '127.0.0.1',
+              port: iniInfo.configFound && iniInfo.port ? iniInfo.port : torrentConfig.port || 8080,
+              username: iniInfo.configFound && iniInfo.username ? iniInfo.username : torrentConfig.username || 'admin',
+            };
+            writePersistedTorrentConfig(torrentConfig, qbitLifecyclePrefs);
+            syncTorrentPoller(false);
+          }
         }
       }
 
@@ -5637,6 +5981,7 @@ function createDownloadManager({
           await ensureQbitConnected({
             trigger: 'download',
             allowAutoStart: true,
+            autoEnableWebUi: true,
             ignoreUserQuit: true,
           });
         }
@@ -5778,7 +6123,7 @@ function createDownloadManager({
 
       if (task.url) {
         const safeExternal = validateDownloadUrl(task.url);
-        if (safeExternal) {
+        if (safeExternal && shellImpl && typeof shellImpl.openExternal === 'function') {
           await shellImpl.openExternal(safeExternal);
         }
       }
@@ -6943,6 +7288,7 @@ function createDownloadManager({
     await ensureQbitConnected({
       trigger: 'manual',
       allowAutoStart: true,
+      autoEnableWebUi: true,
       ignoreUserQuit: true,
     });
     return getSnapshot();
@@ -7169,17 +7515,67 @@ function createDownloadManager({
     }
   }
 
+  async function autoEnableInstalledQbitOnColdBoot(iniSnapshot) {
+    try {
+      if (
+        isShuttingDown ||
+        userRequestedQuit ||
+        hasExplicitSavedTorrentConfig ||
+        torrentConfig.enabled ||
+        qbitLifecyclePrefs.autoStartQbit === false
+      ) {
+        return;
+      }
+      const installInfo = await qbitLifecycle.detectInstalledQbitPaths({
+        platform: runtimePlatform,
+        fsModule: fsImpl,
+        osModule: osImpl,
+        env: envImpl,
+        execFilePromise: execFilePromiseLocal,
+        includeVersion: false,
+      });
+      if (
+        isShuttingDown ||
+        userRequestedQuit ||
+        hasExplicitSavedTorrentConfig ||
+        torrentConfig.enabled ||
+        qbitLifecyclePrefs.autoStartQbit === false ||
+        !installInfo.installed
+      ) {
+        return;
+      }
+      const iniInfo = iniSnapshot || inspectLocalQbitIni();
+      torrentConfig = {
+        ...torrentConfig,
+        enabled: true,
+        host: '127.0.0.1',
+        port: iniInfo.configFound && iniInfo.port ? iniInfo.port : torrentConfig.port || 8080,
+        username: iniInfo.configFound && iniInfo.username ? iniInfo.username : torrentConfig.username || 'admin',
+      };
+      writePersistedTorrentConfig(torrentConfig, qbitLifecyclePrefs);
+      syncTorrentPoller(false);
+      await ensureQbitConnected({
+        trigger: 'startup',
+        allowAutoStart: true,
+        autoEnableWebUi: true,
+      });
+    } catch {
+      // ignore cold-boot auto-detection failures cleanly
+    }
+  }
+
   function init() {
     readPersistedTorrentConfig();
+    let coldBootIni = null;
     if (!hasExplicitSavedTorrentConfig && !torrentConfig.enabled) {
-      const iniInfo = inspectLocalQbitIni();
-      if (iniInfo.configFound && iniInfo.webUiEnabled && !iniInfo.httpsEnabled) {
+      coldBootIni = inspectLocalQbitIni();
+      if (coldBootIni.configFound && coldBootIni.webUiEnabled && !coldBootIni.httpsEnabled) {
         torrentConfig = {
           ...torrentConfig,
           enabled: true,
           host: '127.0.0.1',
-          port: iniInfo.port || 8080,
-          username: iniInfo.username || 'admin',
+          port: coldBootIni.port || 8080,
+          username: coldBootIni.username || 'admin',
         };
       }
     }
@@ -7192,9 +7588,13 @@ function createDownloadManager({
       void ensureQbitConnected({
         trigger: 'startup',
         allowAutoStart: qbitLifecyclePrefs.autoStartQbit,
+        autoEnableWebUi: qbitLifecyclePrefs.autoStartQbit,
       });
     } else {
       setQbitConnectionState('idle', null, { reasonCode: 'disabled', hint: null }, false);
+      if (!hasExplicitSavedTorrentConfig && qbitLifecyclePrefs.autoStartQbit !== false) {
+        void autoEnableInstalledQbitOnColdBoot(coldBootIni);
+      }
     }
     scheduleStartupAutoResume();
   }
