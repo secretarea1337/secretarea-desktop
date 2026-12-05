@@ -4387,12 +4387,16 @@ function createDownloadManager({
 
   async function verifyAuthenticatedWebUi(cfg) {
     let authMethod = cfg.apiKey ? 'api-key' : 'localhost-bypass';
-    if (!cfg.apiKey && (cfg.username || cfg.password)) {
+    if (!cfg.apiKey && cfg.password) {
       authMethod = await ensureQbitSession(cfg);
     }
 
-    const [versionRaw, webApiRaw, list, defaultSaveRaw] = await Promise.all([
-      callQbitApi(cfg, '/api/v2/app/version'),
+    const versionRaw = await callQbitApi(cfg, '/api/v2/app/version');
+    if (!cfg.apiKey && !cfg.password && qbitCookie) {
+      authMethod = 'cookie';
+    }
+
+    const [webApiRaw, list, defaultSaveRaw] = await Promise.all([
       callQbitApi(cfg, '/api/v2/app/webapiVersion'),
       callQbitApi(cfg, '/api/v2/torrents/info'),
       callQbitApi(cfg, '/api/v2/app/defaultSavePath').catch(() => ''),
@@ -4431,6 +4435,7 @@ function createDownloadManager({
       typeof options.allowAutoStart === 'boolean'
         ? options.allowAutoStart
         : qbitLifecyclePrefs.autoStartQbit;
+    const autoEnableWebUi = Boolean(options.autoEnableWebUi);
     const ignoreUserQuit = Boolean(options.ignoreUserQuit);
     const maxAttempts = retryBackoffSchedule.length + 1;
 
@@ -4478,9 +4483,9 @@ function createDownloadManager({
           maxAttempts,
         });
 
-        const iniInfo = inspectLocalQbitIni();
+        let iniInfo = inspectLocalQbitIni();
         const portAlreadyOpen = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 400);
-        const procBefore = await detectQbitProcess();
+        let procBefore = await detectQbitProcess();
 
         let installInfo = null;
         if (!portAlreadyOpen) {
@@ -4530,6 +4535,35 @@ function createDownloadManager({
               return { ok: false, state: 'not_installed', reasonCode: 'not_installed' };
             }
 
+            if (
+              autoEnableWebUi &&
+              (!iniInfo.configFound || iniInfo.webUiEnabled === false || iniInfo.httpsEnabled)
+            ) {
+              const enableRes = qbitLifecycle.enableQbitWebUiInConfig(
+                {
+                  port: iniInfo.configFound && iniInfo.port ? iniInfo.port : torrentConfig.port || 8080,
+                  hasSavedPassword: Boolean(torrentConfig.password || torrentConfig.apiKey),
+                },
+                {
+                  platform: runtimePlatform,
+                  fsModule: fsImpl,
+                  osModule: osImpl,
+                  env: envImpl,
+                }
+              );
+              if (enableRes.ok) {
+                iniInfo = inspectLocalQbitIni();
+                if (enableRes.port && enableRes.port !== torrentConfig.port) {
+                  torrentConfig = {
+                    ...torrentConfig,
+                    host: '127.0.0.1',
+                    port: enableRes.port,
+                  };
+                  writePersistedTorrentConfig(torrentConfig, qbitLifecyclePrefs);
+                }
+              }
+            }
+
             if (iniInfo.configFound && iniInfo.webUiEnabled === false) {
               lastAutoRecoveryFailedAt = Date.now();
               setQbitConnectionState(
@@ -4537,7 +4571,7 @@ function createDownloadManager({
                 'qBittorrent WebUI is disabled in qBittorrent configuration.',
                 {
                   reasonCode: 'webui_disabled',
-                  hint: 'Open qBittorrent → Tools → Options → Web UI and enable "Web User Interface (Remote control)".',
+                  hint: 'Click "Enable WebUI & Start" to enable WebUI automatically and launch qBittorrent in the background.',
                   processRunning: false,
                   processName: null,
                   webUiEnabledInConfig: false,
@@ -4587,24 +4621,81 @@ function createDownloadManager({
               return { ok: false, state: 'failed', reasonCode: 'launch_failed' };
             }
           } else {
-            // Process is already running cleanly — do NOT spawn duplicate
+            // Process is already running cleanly — do NOT spawn duplicate unless user explicitly requests restart to enable WebUI
             if (iniInfo.configFound && iniInfo.webUiEnabled === false) {
               const probe = await probeOpenQbitWebUiPorts([torrentConfig.port, 8080, 8081, 8085, 9090]);
               if (!probe.verifiedPort) {
-                lastAutoRecoveryFailedAt = Date.now();
-                setQbitConnectionState(
-                  'webui_disabled',
-                  'qBittorrent is running, but WebUI is disabled in qBittorrent settings.',
-                  {
-                    reasonCode: 'webui_disabled',
-                    hint: 'In qBittorrent, enable Tools → Options → Web UI → Web User Interface (Remote control).',
-                    processRunning: true,
-                    processName: procBefore.processName,
-                    webUiEnabledInConfig: false,
-                    detectedConfigPort: iniInfo.port,
+                let restartedWithWebUi = false;
+                if (autoEnableWebUi) {
+                  installInfo = await qbitLifecycle.detectInstalledQbitPaths({
+                    platform: runtimePlatform,
+                    fsModule: fsImpl,
+                    osModule: osImpl,
+                    env: envImpl,
+                    execFilePromise: execFilePromiseLocal,
+                    includeVersion: false,
+                  });
+                  if (installInfo.installed) {
+                    setQbitConnectionState('starting', null, {
+                      reasonCode: 'enabling_webui',
+                      hint: 'Enabling WebUI and restarting qBittorrent in the background...',
+                      processRunning: true,
+                      processName: procBefore.processName,
+                    });
+                    const stopRes = await qbitLifecycle.stopQbitProcessGracefully({
+                      platform: runtimePlatform,
+                      execFilePromise: execFilePromiseLocal,
+                      timeoutMs: 5000,
+                    });
+                    if (stopRes.stopped) {
+                      const enableRes = qbitLifecycle.enableQbitWebUiInConfig(
+                        {
+                          port: iniInfo.port || torrentConfig.port || 8080,
+                          hasSavedPassword: Boolean(torrentConfig.password || torrentConfig.apiKey),
+                        },
+                        {
+                          platform: runtimePlatform,
+                          fsModule: fsImpl,
+                          osModule: osImpl,
+                          env: envImpl,
+                        }
+                      );
+                      if (enableRes.ok) {
+                        iniInfo = inspectLocalQbitIni();
+                        if (enableRes.port && enableRes.port !== torrentConfig.port) {
+                          torrentConfig = {
+                            ...torrentConfig,
+                            host: '127.0.0.1',
+                            port: enableRes.port,
+                          };
+                          writePersistedTorrentConfig(torrentConfig, qbitLifecyclePrefs);
+                        }
+                        const launchRes = await launchQbitBackgroundInternal(installInfo);
+                        if (launchRes.ok) {
+                          restartedWithWebUi = true;
+                          procBefore = await detectQbitProcess();
+                        }
+                      }
+                    }
                   }
-                );
-                return { ok: false, state: 'webui_disabled', reasonCode: 'webui_disabled' };
+                }
+
+                if (!restartedWithWebUi) {
+                  lastAutoRecoveryFailedAt = Date.now();
+                  setQbitConnectionState(
+                    'webui_disabled',
+                    'qBittorrent is running, but WebUI is disabled in qBittorrent settings.',
+                    {
+                      reasonCode: 'webui_disabled',
+                      hint: 'Click "Enable WebUI & Restart" to enable WebUI automatically and restart qBittorrent in the background.',
+                      processRunning: true,
+                      processName: procBefore.processName,
+                      webUiEnabledInConfig: false,
+                      detectedConfigPort: iniInfo.port,
+                    }
+                  );
+                  return { ok: false, state: 'webui_disabled', reasonCode: 'webui_disabled' };
+                }
               }
             }
           }
@@ -4617,7 +4708,7 @@ function createDownloadManager({
             'qBittorrent WebUI has HTTPS enabled, which blocks local HTTP loopback sync.',
             {
               reasonCode: 'https_enabled',
-              hint: 'In qBittorrent Options → Web UI, uncheck "Use HTTPS instead of HTTP" for localhost.',
+              hint: 'In qBittorrent Options → Web UI, uncheck "Use HTTPS instead of HTTP" for local loopback.',
               processRunning: true,
               httpsEnabledInConfig: true,
               detectedConfigPort: iniInfo.port,
@@ -6867,6 +6958,7 @@ function createDownloadManager({
     await ensureQbitConnected({
       trigger: 'manual',
       allowAutoStart: true,
+      autoEnableWebUi: true,
       ignoreUserQuit: true,
     });
     return getSnapshot();
