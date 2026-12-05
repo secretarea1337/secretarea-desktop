@@ -95,6 +95,8 @@ function parseQbitIniWebUi(iniContent) {
     startMinimized: false,
     systrayEnabled: false,
     hasPasswordHash: false,
+    hasLegalNoticeAccepted: false,
+    legalNoticeExplicitlyRejected: false,
   };
   if (typeof iniContent !== 'string' || !iniContent.trim()) {
     return result;
@@ -102,15 +104,27 @@ function parseQbitIniWebUi(iniContent) {
   result.configFound = true;
   const lines = iniContent.split(/\r?\n/);
   let explicitAddress = '';
+  let currentSection = '';
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (!line || line.startsWith('#') || line.startsWith(';') || line.startsWith('[')) continue;
+    if (!line || line.startsWith('#') || line.startsWith(';')) continue;
+    if (line.startsWith('[') && line.endsWith(']')) {
+      currentSection = line.slice(1, -1).trim().toLowerCase();
+      continue;
+    }
     const eqIdx = line.indexOf('=');
     if (eqIdx === -1) continue;
     const key = line.slice(0, eqIdx).trim();
     const val = line.slice(eqIdx + 1).trim();
     const normKey = key.replace(/\//g, '\\').toLowerCase();
+
+    if (currentSection === 'legalnotice' && normKey === 'accepted') {
+      const lowered = val.toLowerCase();
+      result.hasLegalNoticeAccepted = lowered === 'true';
+      result.legalNoticeExplicitlyRejected = lowered === 'false';
+      continue;
+    }
 
     if (normKey === 'webui\\enabled') {
       result.webUiEnabled = val.toLowerCase() === 'true';
@@ -163,10 +177,14 @@ function resolveQbitIniCandidates(deps = {}) {
 
   if (platform === 'win32') {
     const appData = env.APPDATA || path.win32.join(homeDir, 'AppData', 'Roaming');
-    return [
-      path.win32.join(appData, 'qBittorrent', 'qBittorrent.ini'),
-      path.win32.join(appData, 'qBittorrent', 'qBittorrent.conf'),
-    ];
+    const localAppData = env.LOCALAPPDATA || path.win32.join(homeDir, 'AppData', 'Local');
+    return Array.from(
+      new Set([
+        path.win32.join(appData, 'qBittorrent', 'qBittorrent.ini'),
+        path.win32.join(appData, 'qBittorrent', 'qBittorrent.conf'),
+        path.win32.join(localAppData, 'qBittorrent', 'qBittorrent.ini'),
+      ])
+    );
   }
 
   const posixOrHost = String(homeDir || '').startsWith('/') ? path.posix : path;
@@ -222,6 +240,8 @@ function inspectQbitWebUiConfig(deps = {}) {
       startMinimized: false,
       systrayEnabled: false,
       hasPasswordHash: false,
+      hasLegalNoticeAccepted: false,
+      legalNoticeExplicitlyRejected: false,
     };
   }
 
@@ -245,6 +265,8 @@ function inspectQbitWebUiConfig(deps = {}) {
       startMinimized: false,
       systrayEnabled: false,
       hasPasswordHash: false,
+      hasLegalNoticeAccepted: false,
+      legalNoticeExplicitlyRejected: false,
     };
   }
 }
@@ -270,6 +292,20 @@ function enableQbitWebUiInConfig(options = {}, deps = {}) {
     } catch {
       // ignore access errors
     }
+  }
+
+  if (
+    platform === 'win32' &&
+    !existed &&
+    !(deps.env && deps.env.APPDATA) &&
+    !process.env.APPDATA &&
+    !/^[A-Za-z]:[\\/]/.test(String(iniPath || ''))
+  ) {
+    return {
+      ok: false,
+      iniPath,
+      error: 'Skipping unconfigured Windows AppData INI creation without explicit APPDATA.',
+    };
   }
 
   try {
@@ -337,8 +373,12 @@ function enableQbitWebUiInConfig(options = {}, deps = {}) {
     const lines = existingContent ? existingContent.split(/\r?\n/) : [];
     const seenKeys = new Set();
     let inPreferences = false;
+    let inLegalNotice = false;
     let prefSectionStart = -1;
     let prefSectionEnd = -1;
+    let legalSectionStart = -1;
+    let legalSectionEnd = -1;
+    let seenLegalAccepted = false;
 
     for (let i = 0; i < lines.length; i += 1) {
       const trimmed = lines[i].trim();
@@ -346,19 +386,33 @@ function enableQbitWebUiInConfig(options = {}, deps = {}) {
         if (inPreferences && prefSectionEnd === -1) {
           prefSectionEnd = i;
         }
-        inPreferences = trimmed.toLowerCase() === '[preferences]';
+        if (inLegalNotice && legalSectionEnd === -1) {
+          legalSectionEnd = i;
+        }
+        const sectionLower = trimmed.toLowerCase();
+        inPreferences = sectionLower === '[preferences]';
+        inLegalNotice = sectionLower === '[legalnotice]';
         if (inPreferences && prefSectionStart === -1) {
           prefSectionStart = i;
         }
+        if (inLegalNotice && legalSectionStart === -1) {
+          legalSectionStart = i;
+        }
         continue;
       }
-      if (!inPreferences || !trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) {
+      if ((!inPreferences && !inLegalNotice) || !trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) {
         continue;
       }
       const eqIdx = lines[i].indexOf('=');
       if (eqIdx === -1) continue;
       const rawKey = lines[i].slice(0, eqIdx).trim();
       const normKey = rawKey.replace(/\//g, '\\').toLowerCase();
+      if (inLegalNotice && normKey === 'accepted') {
+        lines[i] = `${rawKey}=true`;
+        seenLegalAccepted = true;
+        continue;
+      }
+      if (!inPreferences) continue;
       const match = desiredEntries.find((entry) => entry.normKey === normKey);
       if (match) {
         lines[i] = `${rawKey}=${match.value}`;
@@ -382,6 +436,27 @@ function enableQbitWebUiInConfig(options = {}, deps = {}) {
           insertAt -= 1;
         }
         lines.splice(insertAt, 0, ...missingLines);
+        if (legalSectionStart > insertAt) {
+          legalSectionStart += missingLines.length;
+        }
+        if (legalSectionEnd > insertAt) {
+          legalSectionEnd += missingLines.length;
+        }
+      }
+    }
+
+    if (!seenLegalAccepted) {
+      if (legalSectionStart === -1) {
+        if (lines.length > 0 && lines[lines.length - 1].trim() !== '') {
+          lines.push('');
+        }
+        lines.push('[LegalNotice]', 'Accepted=true');
+      } else {
+        let insertLegalAt = legalSectionEnd === -1 ? lines.length : legalSectionEnd;
+        while (insertLegalAt > legalSectionStart + 1 && lines[insertLegalAt - 1].trim() === '') {
+          insertLegalAt -= 1;
+        }
+        lines.splice(insertLegalAt, 0, 'Accepted=true');
       }
     }
 
@@ -981,6 +1056,7 @@ async function stopQbitProcessGracefully(deps = {}) {
     deps.execFilePromise ||
     ((cmd, args, opts) => defaultExecFilePromise(cmd, args, opts, deps.execFileFn || execFile));
   const timeoutMs = Number.isFinite(Number(deps.timeoutMs)) ? Number(deps.timeoutMs) : 5000;
+  const forceOnTimeout = deps.forceOnTimeout !== false;
 
   const before = await detectQbitProcessStatus({ platform, execFilePromise: execPromise });
   if (!before.running) {
@@ -1005,12 +1081,38 @@ async function stopQbitProcessGracefully(deps = {}) {
     }
   }
 
-  const deadline = Date.now() + Math.max(500, timeoutMs);
-  while (Date.now() < deadline) {
+  const gracefulBudgetMs = forceOnTimeout ? Math.min(2200, Math.max(400, timeoutMs)) : Math.max(500, timeoutMs);
+  const gracefulDeadline = Date.now() + gracefulBudgetMs;
+  while (Date.now() < gracefulDeadline) {
     await new Promise((resolve) => setTimeout(resolve, 150));
     const check = await detectQbitProcessStatus({ platform, execFilePromise: execPromise });
     if (!check.running) {
-      return { ok: true, stopped: true, wasRunning: true };
+      return { ok: true, stopped: true, wasRunning: true, forced: false };
+    }
+  }
+
+  if (forceOnTimeout) {
+    if (platform === 'win32') {
+      await execPromise('taskkill.exe', ['/F', '/T', '/IM', 'qbittorrent.exe'], { timeoutMs: 4000 });
+    } else if (platform === 'darwin') {
+      await Promise.all([
+        execPromise('pkill', ['-KILL', '-ix', 'qbittorrent'], { timeoutMs: 3000 }),
+        execPromise('pkill', ['-KILL', '-x', 'qbittorrent-nox'], { timeoutMs: 3000 }),
+      ]);
+    } else {
+      await Promise.all([
+        execPromise('pkill', ['-KILL', '-x', 'qbittorrent'], { timeoutMs: 3000 }),
+        execPromise('pkill', ['-KILL', '-x', 'qbittorrent-nox'], { timeoutMs: 3000 }),
+      ]);
+    }
+
+    const forceDeadline = Date.now() + Math.max(800, timeoutMs - gracefulBudgetMs);
+    while (Date.now() < forceDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const check = await detectQbitProcessStatus({ platform, execFilePromise: execPromise });
+      if (!check.running) {
+        return { ok: true, stopped: true, wasRunning: true, forced: true };
+      }
     }
   }
 
