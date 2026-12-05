@@ -94,6 +94,7 @@ function parseQbitIniWebUi(iniContent) {
     httpsEnabled: false,
     startMinimized: false,
     systrayEnabled: false,
+    hasPasswordHash: false,
   };
   if (typeof iniContent !== 'string' || !iniContent.trim()) {
     return result;
@@ -131,6 +132,13 @@ function parseQbitIniWebUi(iniContent) {
       result.startMinimized = val.toLowerCase() === 'true';
     } else if (normKey === 'preferences\\general\\systray') {
       result.systrayEnabled = val.toLowerCase() === 'true';
+    } else if (
+      (normKey === 'webui\\password_pbkdf2' ||
+        normKey === 'webui\\password_ha1' ||
+        normKey === 'webui\\password') &&
+      val.replace(/^"|"$/g, '').trim().length > 0
+    ) {
+      result.hasPasswordHash = true;
     }
   }
 
@@ -213,6 +221,7 @@ function inspectQbitWebUiConfig(deps = {}) {
       httpsEnabled: false,
       startMinimized: false,
       systrayEnabled: false,
+      hasPasswordHash: false,
     };
   }
 
@@ -235,6 +244,171 @@ function inspectQbitWebUiConfig(deps = {}) {
       httpsEnabled: false,
       startMinimized: false,
       systrayEnabled: false,
+      hasPasswordHash: false,
+    };
+  }
+}
+
+function enableQbitWebUiInConfig(options = {}, deps = {}) {
+  const platform = deps.platform || process.platform;
+  const fsModule = deps.fsModule || fs;
+  const pathImpl = platform === 'win32' ? path.win32 : path.posix;
+  const candidates = resolveQbitIniCandidates(deps);
+  if (!candidates || candidates.length === 0) {
+    return { ok: false, error: 'Could not resolve qBittorrent configuration path.' };
+  }
+
+  let iniPath = candidates[0];
+  let existed = false;
+  for (const cand of candidates) {
+    try {
+      if (cand && fsModule.existsSync(cand)) {
+        iniPath = cand;
+        existed = true;
+        break;
+      }
+    } catch {
+      // ignore access errors
+    }
+  }
+
+  try {
+    if (existed && typeof fsModule.lstatSync === 'function') {
+      const st = fsModule.lstatSync(iniPath);
+      if (st && typeof st.isSymbolicLink === 'function' && st.isSymbolicLink()) {
+        return {
+          ok: false,
+          error: 'Security policy: Refusing to modify a symbolic link qBittorrent config file.',
+        };
+      }
+    }
+
+    let existingContent = '';
+    if (existed) {
+      existingContent = fsModule.readFileSync(iniPath, 'utf8');
+    }
+
+    const parsed = parseQbitIniWebUi(existingContent);
+    const requestedPort = Number(options.port);
+    const targetPort =
+      options.overridePort && Number.isFinite(requestedPort) && requestedPort > 0 && requestedPort <= 65535
+        ? Math.round(requestedPort)
+        : parsed.configFound && parsed.port > 0 && parsed.port <= 65535
+        ? parsed.port
+        : Number.isFinite(requestedPort) && requestedPort > 0 && requestedPort <= 65535
+        ? Math.round(requestedPort)
+        : 8080;
+
+    const requestedAddress = typeof options.address === 'string' ? options.address.trim() : '';
+    const targetAddress =
+      requestedAddress && isLoopbackHost(requestedAddress)
+        ? requestedAddress
+        : parsed.configFound && parsed.isLoopbackOnly && isLoopbackHost(parsed.address)
+        ? parsed.address
+        : '127.0.0.1';
+
+    const shouldDisableLocalhostAuth =
+      !parsed.hasPasswordHash && !Boolean(options.hasSavedPassword);
+
+    const eol = existingContent.includes('\r\n')
+      ? '\r\n'
+      : platform === 'win32'
+      ? '\r\n'
+      : '\n';
+    const sep =
+      existingContent.includes('WebUI/') && !existingContent.includes('WebUI\\')
+        ? '/'
+        : '\\';
+
+    const desiredEntries = [
+      { normKey: 'webui\\enabled', key: `WebUI${sep}Enabled`, value: 'true' },
+      { normKey: 'webui\\address', key: `WebUI${sep}Address`, value: targetAddress },
+      { normKey: 'webui\\port', key: `WebUI${sep}Port`, value: String(targetPort) },
+      { normKey: 'webui\\https\\enabled', key: `WebUI${sep}HTTPS${sep}Enabled`, value: 'false' },
+    ];
+    if (shouldDisableLocalhostAuth) {
+      desiredEntries.push({
+        normKey: 'webui\\localhostauth',
+        key: `WebUI${sep}LocalHostAuth`,
+        value: 'false',
+      });
+    }
+
+    const lines = existingContent ? existingContent.split(/\r?\n/) : [];
+    const seenKeys = new Set();
+    let inPreferences = false;
+    let prefSectionStart = -1;
+    let prefSectionEnd = -1;
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const trimmed = lines[i].trim();
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        if (inPreferences && prefSectionEnd === -1) {
+          prefSectionEnd = i;
+        }
+        inPreferences = trimmed.toLowerCase() === '[preferences]';
+        if (inPreferences && prefSectionStart === -1) {
+          prefSectionStart = i;
+        }
+        continue;
+      }
+      if (!inPreferences || !trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) {
+        continue;
+      }
+      const eqIdx = lines[i].indexOf('=');
+      if (eqIdx === -1) continue;
+      const rawKey = lines[i].slice(0, eqIdx).trim();
+      const normKey = rawKey.replace(/\//g, '\\').toLowerCase();
+      const match = desiredEntries.find((entry) => entry.normKey === normKey);
+      if (match) {
+        lines[i] = `${rawKey}=${match.value}`;
+        seenKeys.add(match.normKey);
+      }
+    }
+
+    const missingLines = desiredEntries
+      .filter((entry) => !seenKeys.has(entry.normKey))
+      .map((entry) => `${entry.key}=${entry.value}`);
+
+    if (missingLines.length > 0) {
+      if (prefSectionStart === -1) {
+        if (lines.length > 0 && lines[lines.length - 1].trim() !== '') {
+          lines.push('');
+        }
+        lines.push('[Preferences]', ...missingLines);
+      } else {
+        let insertAt = prefSectionEnd === -1 ? lines.length : prefSectionEnd;
+        while (insertAt > prefSectionStart + 1 && lines[insertAt - 1].trim() === '') {
+          insertAt -= 1;
+        }
+        lines.splice(insertAt, 0, ...missingLines);
+      }
+    }
+
+    let nextContent = lines.join(eol);
+    if (!nextContent.endsWith(eol)) {
+      nextContent += eol;
+    }
+
+    const parentDir = pathImpl.dirname(iniPath);
+    if (parentDir && typeof fsModule.mkdirSync === 'function') {
+      fsModule.mkdirSync(parentDir, { recursive: true });
+    }
+    fsModule.writeFileSync(iniPath, nextContent, 'utf8');
+
+    return {
+      ok: true,
+      iniPath,
+      port: targetPort,
+      address: targetAddress,
+      localhostAuthDisabled: shouldDisableLocalhostAuth || parsed.localhostAuthDisabled,
+      createdNew: !existed,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      iniPath,
+      error: err instanceof Error ? err.message : String(err),
     };
   }
 }
@@ -801,6 +975,48 @@ async function launchQbitProcess(options = {}, deps = {}) {
   }
 }
 
+async function stopQbitProcessGracefully(deps = {}) {
+  const platform = deps.platform || process.platform;
+  const execPromise =
+    deps.execFilePromise ||
+    ((cmd, args, opts) => defaultExecFilePromise(cmd, args, opts, deps.execFileFn || execFile));
+  const timeoutMs = Number.isFinite(Number(deps.timeoutMs)) ? Number(deps.timeoutMs) : 5000;
+
+  const before = await detectQbitProcessStatus({ platform, execFilePromise: execPromise });
+  if (!before.running) {
+    return { ok: true, stopped: true, wasRunning: false };
+  }
+
+  if (platform === 'win32') {
+    await execPromise('taskkill.exe', ['/IM', 'qbittorrent.exe'], { timeoutMs: 4000 });
+  } else if (platform === 'darwin') {
+    await Promise.all([
+      execPromise('pkill', ['-TERM', '-ix', 'qbittorrent'], { timeoutMs: 3000 }),
+      execPromise('pkill', ['-TERM', '-x', 'qbittorrent-nox'], { timeoutMs: 3000 }),
+    ]);
+  } else {
+    if (before.viaSystemdUser) {
+      await execPromise('systemctl', ['--user', 'stop', 'qbittorrent-nox'], { timeoutMs: 4000 });
+    } else {
+      await Promise.all([
+        execPromise('pkill', ['-TERM', '-x', 'qbittorrent'], { timeoutMs: 3000 }),
+        execPromise('pkill', ['-TERM', '-x', 'qbittorrent-nox'], { timeoutMs: 3000 }),
+      ]);
+    }
+  }
+
+  const deadline = Date.now() + Math.max(500, timeoutMs);
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const check = await detectQbitProcessStatus({ platform, execFilePromise: execPromise });
+    if (!check.running) {
+      return { ok: true, stopped: true, wasRunning: true };
+    }
+  }
+
+  return { ok: false, stopped: false, wasRunning: true };
+}
+
 module.exports = {
   isLoopbackHost,
   normalizeVersionString,
@@ -808,8 +1024,10 @@ module.exports = {
   parseQbitIniWebUi,
   resolveQbitIniCandidates,
   inspectQbitWebUiConfig,
+  enableQbitWebUiInConfig,
   detectQbitProcessStatus,
   detectInstalledQbitPaths,
   selectPreferredLaunchTarget,
   launchQbitProcess,
+  stopQbitProcessGracefully,
 };
