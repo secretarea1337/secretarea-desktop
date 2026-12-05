@@ -943,7 +943,7 @@ export function DownloadsView({
             qbitState !== 'connected' &&
             qbitState !== 'not_installed' &&
             !isConnectingPhase &&
-            !detail?.processRunning &&
+            (!detail?.processRunning || qbitState === 'webui_disabled') &&
             Boolean(onStartQbitBackground);
 
           const showReconnectBtn =
@@ -952,7 +952,8 @@ export function DownloadsView({
             qbitState !== 'not_installed' &&
             !isConnectingPhase &&
             Boolean(onReconnectTorrent) &&
-            !showStartBackgroundBtn;
+            (!showStartBackgroundBtn ||
+              (qbitState === 'webui_disabled' && Boolean(detail?.processRunning)));
 
           const showQuitQbitBtn =
             isDesktopApp &&
@@ -1032,7 +1033,13 @@ export function DownloadsView({
                     className="sa-btn-primary min-h-[36px] px-3 py-1.5 text-[12px]"
                   >
                     <Play weight="fill" className="w-3.5 h-3.5" />
-                    <span>{t.torrentStartBackgroundBtn}</span>
+                    <span>
+                      {qbitState === 'webui_disabled'
+                        ? detail?.processRunning
+                          ? t.torrentEnableAndRestartBtn
+                          : t.torrentEnableAndStartBtn
+                        : t.torrentStartBackgroundBtn}
+                    </span>
                   </button>
                 )}
 
@@ -1043,11 +1050,7 @@ export function DownloadsView({
                     className="sa-btn-secondary min-h-[36px] px-3 py-1.5 text-[12px]"
                   >
                     <ArrowClockwise className="w-3.5 h-3.5" />
-                    <span>
-                      {qbitState === 'auth_required'
-                        ? t.torrentReconnectBtn
-                        : t.torrentReconnectBtn}
-                    </span>
+                    <span>{t.torrentReconnectBtn}</span>
                   </button>
                 )}
 
