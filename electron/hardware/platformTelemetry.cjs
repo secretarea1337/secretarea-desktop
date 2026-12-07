@@ -577,12 +577,12 @@ function buildMetricAvailability({
         : { state: 'temporarily_unavailable', reason: 'Collecting initial baseline delta' },
     cpuTemp:
       toFiniteNum(cpuTempC) !== null && cpuTempC > 0
-        ? { state: 'available', reason: isLinux ? 'Linux hwmon / thermal zone' : isMac ? 'macOS thermal sensor' : 'Windows sensor backend' }
+        ? { state: 'available', reason: isLinux ? 'Linux hwmon / thermal zone' : isMac ? 'macOS thermal sensor' : 'Windows ACPI / WMI thermal zone' }
         : isMac
         ? { state: 'permission_required', reason: 'Apple SMC temperature sensors require privileged entitlements or a helper; safely omitted' }
         : isLinux
         ? { state: 'temporarily_unavailable', reason: 'No readable coretemp/k10temp hwmon thermal zone exposed' }
-        : { state: 'temporarily_unavailable', reason: 'Install/enable LibreHardwareMonitor or check WMI thermal zone' },
+        : { state: 'temporarily_unavailable', reason: 'No standard ACPI/WMI or GPU thermal sensor exposed without elevated drivers' },
     cpuPower:
       toFiniteNum(cpuPowerWatts) !== null
         ? { state: 'available', reason: isLinux ? 'Linux Intel/AMD RAPL energy counter' : 'Sensor power meter' }
@@ -592,7 +592,7 @@ function buildMetricAvailability({
           : { state: 'unsupported', reason: 'RAPL energy counter not exposed by CPU or virtualized environment' }
         : isMac
         ? { state: 'permission_required', reason: 'macOS package power metrics require privileged powermetrics access' }
-        : { state: 'temporarily_unavailable', reason: 'Package wattage requires LibreHardwareMonitor / RAPL sensor access' },
+        : { state: 'temporarily_unavailable', reason: 'Package wattage is not exposed by standard Windows power meters' },
     gpuTelemetry:
       hasGpuUtil || hasGpuTemp
         ? { state: 'available', reason: 'Hardware GPU telemetry active' }
@@ -611,7 +611,7 @@ function buildMetricAvailability({
         ? { state: 'permission_required', reason: 'Fan RPM telemetry on macOS requires privileged SMC access' }
         : {
             state: 'temporarily_unavailable',
-            reason: isLinux ? 'No hwmon fan*_input headers exposed' : 'Motherboard fan headers require LibreHardwareMonitor',
+            reason: isLinux ? 'No hwmon fan*_input headers exposed' : 'Motherboard fan RPM sensors are not exposed via unprivileged Windows APIs',
           },
     ram:
       toFiniteNum(ramUsagePercent) !== null
@@ -625,10 +625,6 @@ function buildMetricAvailability({
       network?.activeInterface
         ? { state: 'available', reason: 'Network interface statistics active' }
         : { state: 'temporarily_unavailable', reason: 'No active network interface detected' },
-    presentMonFps:
-      isWin
-        ? { state: 'available', reason: 'Windows ETW PresentMon supported' }
-        : { state: 'unsupported', reason: `PresentMon ETW capture is Windows-only and not supported on ${isMac ? 'macOS' : 'Linux'}` },
     windowsGraphics:
       isWin
         ? { state: capabilities?.display?.directXVersion ? 'available' : 'temporarily_unavailable', reason: 'Windows DirectX / WDDM metrics' }

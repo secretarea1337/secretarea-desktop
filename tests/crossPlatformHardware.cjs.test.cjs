@@ -123,7 +123,7 @@ test('buildMetricAvailability reports honest explicit states across win32, linux
   assert.equal(linuxAvail.cpuUsage.state, 'available');
   assert.equal(linuxAvail.cpuTemp.state, 'available');
   assert.equal(linuxAvail.cpuPower.state, 'permission_required');
-  assert.equal(linuxAvail.presentMonFps.state, 'unsupported');
+  assert.equal(linuxAvail.ram.state, 'available');
   assert.equal(linuxAvail.windowsGraphics.state, 'unsupported');
 
   const macAvail = buildMetricAvailability({
@@ -144,7 +144,7 @@ test('buildMetricAvailability reports honest explicit states across win32, linux
   assert.equal(macAvail.fans.state, 'permission_required');
   assert.equal(macAvail.gpuTelemetry.state, 'unsupported');
   assert.equal(macAvail.ram.state, 'available');
-  assert.equal(macAvail.presentMonFps.state, 'unsupported');
+  assert.equal(macAvail.windowsGraphics.state, 'unsupported');
 
   for (const map of [linuxAvail, macAvail]) {
     for (const val of Object.values(map)) {

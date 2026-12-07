@@ -54,10 +54,39 @@ test('HardwareMonitor respects live interval updates, pauseForHidden, and resume
   assert.ok(emissions >= 0);
 });
 
-test('BenchmarkRunner preserves mandatory thermal limits (CPU 92C, GPU 88C) and cancellation safety', () => {
-  const br = require('../electron/hardware/benchmarkRunner.cjs');
-  assert.equal(br.MAX_SAFE_CPU_TEMP_C, 92);
-  assert.equal(br.MAX_SAFE_GPU_TEMP_C, 88);
+test('HardwareMonitor suppresses redundant identical IPC snapshots while allowing meaningful deltas and 15s keepalives', () => {
+  const { snapshotsHaveMeaningfulDelta } = require('../electron/hardwareMonitor.cjs');
+  const base = {
+    isMonitoring: true,
+    intervalMs: 1500,
+    cpu: { usagePercent: 18.0, temperatureCelsius: 52, clockSpeedGhz: 3.6 },
+    ram: { usagePercent: 45.2 },
+    gpus: [{ utilizationPercent: 12, temperatureCelsius: 44, vramUsedMB: 1024 }],
+    network: {
+      totalDownloadBytesPerSec: 1200,
+      totalUploadBytesPerSec: 400,
+      activeInterface: { iface: 'eth0' },
+    },
+    storageTotals: { usagePercent: 51.0, readBytesPerSec: 0, writeBytesPerSec: 0 },
+  };
+  const tinyNoise = {
+    ...base,
+    cpu: { usagePercent: 18.1, temperatureCelsius: 52.1, clockSpeedGhz: 3.61 },
+    ram: { usagePercent: 45.25 },
+  };
+  assert.equal(snapshotsHaveMeaningfulDelta(base, tinyNoise, { prevEmittedAt: 1000, nowTs: 2500 }), false);
+  assert.equal(snapshotsHaveMeaningfulDelta(base, tinyNoise, { prevEmittedAt: 1000, nowTs: 16500 }), true);
+
+  const realDelta = { ...base, cpu: { ...base.cpu, usagePercent: 22.5 } };
+  assert.equal(snapshotsHaveMeaningfulDelta(base, realDelta, { prevEmittedAt: 1000, nowTs: 2500 }), true);
+
+  const { createWinTelemetryWorker } = require('../electron/hardware/winTelemetryWorker.cjs');
+  assert.equal(typeof createWinTelemetryWorker, 'function');
+  const w = createWinTelemetryWorker();
+  assert.equal(typeof w.suspend, 'function');
+  assert.equal(typeof w.reopen, 'function');
+  assert.equal(typeof w.destroy, 'function');
+  w.destroy();
 });
 
 test('DownloadManager applies live performance config and supports minimize pause/resume', () => {

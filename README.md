@@ -1,7 +1,4 @@
-<h1>
-  <img src="./public/img/logo01.png" width="48" align="absmiddle" />
-  SecretArea
-</h1>
+# 🌌 SecretArea
 
 <p align="center">
 
@@ -48,7 +45,9 @@ Whether you prefer browsing through the Web Version or using the dedicated Deskt
 
 <p align="center">
 
-[![Open Web Version](https://img.shields.io/badge/OPEN-WEB_VERSION-7000FF?style=for-the-badge&logo=googlechrome&logoColor=white)](https://secretarea.site) [![Get Desktop App](https://img.shields.io/badge/GET-DESKTOP_APP-B52CFF?style=for-the-badge&logo=electron&logoColor=white)](https://github.com/secretarea1337/secretarea-desktop/releases/latest)
+[![Open Web Version](https://img.shields.io/badge/OPEN-WEB_VERSION-7000FF?style=for-the-badge&logo=googlechrome&logoColor=white)](https://secretarea.site)
+
+[![Get Desktop App](https://img.shields.io/badge/GET-DESKTOP_APP-B52CFF?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/secretarea1337/secretarea-desktop/releases/latest)
 
 </p>
 
@@ -175,7 +174,20 @@ Choose your operating system:
 
 ## 🧭 How the Ecosystem Works
 
-![SecretArea Ecosystem](assets/secretarea-ecosystem.svg)
+```mermaid
+flowchart TD
+    A["🌌 SecretArea"] --> B["🌐 Web Version"]
+    A --> C["🖥️ Desktop Version"]
+    B --> D["🌍 Browser Experience"]
+    C --> E["🎮 Game Discovery"]
+    C --> F["📥 Download Manager"]
+    C --> G["📊 Hardware Monitor"]
+    C --> H["📚 Personal Library"]
+    C --> I["⚡ Performance Modes"]
+    C --> J["🔄 Auto-Updater"]
+```
+
+---
 
 ## 🛠️ Technology Stack
 
@@ -244,10 +256,7 @@ Game information, artwork, trademarks, and other third-party content belong to t
 
 <p align="center">
 
-<h1>
-  <img src="./public/img/logo01.png" width="48" align="absmiddle" />
-  SecretArea
-</h1>
+# 🌌 SecretArea
 
 ### Explore More. Play More. Do More.
 

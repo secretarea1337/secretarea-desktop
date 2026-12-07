@@ -9,17 +9,6 @@ const PS_WORKER_BOOTSTRAP = `
 $ErrorActionPreference = "SilentlyContinue"
 [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-$script:saLhmComputer = $null
-$script:saLhmDllPath = $null
-$script:saIsAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-
-function Close-SaLhm {
-  if ($null -ne $script:saLhmComputer) {
-    try { $script:saLhmComputer.Close() } catch {}
-    $script:saLhmComputer = $null
-    $script:saLhmDllPath = $null
-  }
-}
 
 function Emit-SaRes([string]$id, $payload) {
   $json = $payload | ConvertTo-Json -Depth 5 -Compress
@@ -45,18 +34,11 @@ while ($true) {
   $op = [string]$req.op
 
   if ($op -eq "exit") {
-    Close-SaLhm
     Emit-SaRes $reqId @{ ok = $true }
     break
   }
 
   if ($op -eq "ping") {
-    Emit-SaRes $reqId @{ ok = $true }
-    continue
-  }
-
-  if ($op -eq "lhm_close") {
-    Close-SaLhm
     Emit-SaRes $reqId @{ ok = $true }
     continue
   }
@@ -104,12 +86,6 @@ while ($true) {
         $thermalPerf = @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Select-Object Name,Temperature,HighPrecisionTemperature)
         $powerMeters = @(Get-CimInstance Win32_PerfFormattedData_PowerMeterCounter_PowerMeter | Select-Object Name,Power)
       }
-      $hwSensors = @()
-      if ($req.hasLhmWmi) {
-        $hwSensors = @(Get-CimInstance -Namespace root\\LibreHardwareMonitor -ClassName Sensor | Where-Object { $_.SensorType -in @("Temperature","Power","Clock","Load","Fan") } | Select-Object Name,SensorType,Value,Identifier)
-      } elseif ($req.hasOhmWmi) {
-        $hwSensors = @(Get-CimInstance -Namespace root\\OpenHardwareMonitor -ClassName Sensor | Where-Object { $_.SensorType -in @("Temperature","Power","Clock","Load","Fan") } | Select-Object Name,SensorType,Value,Identifier)
-      }
       Emit-SaRes $reqId @{
         ok = $true
         data = @{
@@ -121,68 +97,10 @@ while ($true) {
           thermalAcpi = $thermalAcpi
           thermalPerf = $thermalPerf
           powerMeters = $powerMeters
-          hwSensors = $hwSensors
         }
       }
     } catch {
       Emit-SaRes $reqId @{ ok = $false; error = $_.Exception.Message }
-    }
-    continue
-  }
-
-  if ($op -eq "lhm_query") {
-    try {
-      $dllPath = [string]$req.dllPath
-      if (-not $dllPath -or -not (Test-Path -LiteralPath $dllPath)) {
-        Emit-SaRes $reqId @{ ok = $false; isAdmin = $script:saIsAdmin; sensors = @(); errors = @("LibreHardwareMonitorLib.dll path not found.") }
-        continue
-      }
-      if ($null -eq $script:saLhmComputer -or $script:saLhmDllPath -ne $dllPath) {
-        Close-SaLhm
-        $dllDir = Split-Path -Parent $dllPath
-        $hidDll = Join-Path $dllDir "HidSharp.dll"
-        if (Test-Path -LiteralPath $hidDll) { try { Add-Type -Path $hidDll | Out-Null } catch {} }
-        Add-Type -Path $dllPath | Out-Null
-        $comp = [LibreHardwareMonitor.Hardware.Computer]::new()
-        $comp.IsCpuEnabled = $true
-        $comp.IsGpuEnabled = $true
-        $comp.IsMotherboardEnabled = $true
-        $comp.IsMemoryEnabled = $true
-        $comp.IsStorageEnabled = $true
-        $comp.IsNetworkEnabled = $true
-        $comp.IsControllerEnabled = $true
-        $comp.Open()
-        $script:saLhmComputer = $comp
-        $script:saLhmDllPath = $dllPath
-      }
-      $sensors = New-Object System.Collections.Generic.List[object]
-      $hardwareErrors = New-Object System.Collections.Generic.List[string]
-      foreach ($hw in $script:saLhmComputer.Hardware) {
-        try { $hw.Update() } catch { $hardwareErrors.Add($_.Exception.Message) }
-        $hwType = [string]$hw.HardwareType
-        $hwName = [string]$hw.Name
-        foreach ($s in $hw.Sensors) {
-          if ($null -eq $s.Value) { continue }
-          $st = [string]$s.SensorType
-          if ($st -notin @("Temperature","Fan","Voltage","Clock","Load","Power","Control")) { continue }
-          $sensors.Add([PSCustomObject]@{ Name = [string]$s.Name; SensorType = $st; Value = [double]$s.Value; Min = if ($null -ne $s.Min) { [double]$s.Min } else { $null }; Max = if ($null -ne $s.Max) { [double]$s.Max } else { $null }; Identifier = [string]$s.Identifier; HardwareType = $hwType; HardwareName = $hwName })
-        }
-        foreach ($sub in $hw.SubHardware) {
-          try { $sub.Update() } catch {}
-          $subType = [string]$sub.HardwareType
-          $subName = [string]$sub.Name
-          foreach ($s in $sub.Sensors) {
-            if ($null -eq $s.Value) { continue }
-            $st = [string]$s.SensorType
-            if ($st -notin @("Temperature","Fan","Voltage","Clock","Load","Power","Control")) { continue }
-            $sensors.Add([PSCustomObject]@{ Name = [string]$s.Name; SensorType = $st; Value = [double]$s.Value; Min = if ($null -ne $s.Min) { [double]$s.Min } else { $null }; Max = if ($null -ne $s.Max) { [double]$s.Max } else { $null }; Identifier = [string]$s.Identifier; HardwareType = $subType; HardwareName = $subName })
-          }
-        }
-      }
-      Emit-SaRes $reqId @{ ok = $true; isAdmin = $script:saIsAdmin; sensors = $sensors; errors = $hardwareErrors }
-    } catch {
-      Close-SaLhm
-      Emit-SaRes $reqId @{ ok = $false; isAdmin = $script:saIsAdmin; sensors = @(); errors = @($_.Exception.Message) }
     }
     continue
   }

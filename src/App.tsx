@@ -17,14 +17,20 @@ import {
 import { precacheCatalogImages } from './services/imageCache';
 import type {
   CloseBehaviorMode,
+  ComponentId,
+  ComponentManagerSnapshot,
+  DownloadHistoryRecord,
+  DownloadLimitsConfig,
   DownloadManagerSnapshot,
+  DownloadTask,
   GameItem,
+  HardwareMonitorSnapshot,
   LibrarySectionTab,
   MirrorLink,
   PerformanceAdvancedSettings,
   PerformanceMode,
-  PresentMonSetupState,
   PrimarySection,
+  QbitConnectionState,
   QbitLifecyclePreferences,
   QbitSetupState,
   SheetCatalogData,
@@ -92,11 +98,6 @@ const QbitSetupWizardModal = lazy(() =>
     default: m.QbitSetupWizardModal,
   }))
 );
-const PresentMonSetupModal = lazy(() =>
-  import('./components/PresentMonSetupModal').then((m) => ({
-    default: m.PresentMonSetupModal,
-  }))
-);
 const FirstLaunchOnboarding = lazy(() =>
   import('./components/FirstLaunchOnboarding').then((m) => ({
     default: m.FirstLaunchOnboarding,
@@ -118,11 +119,14 @@ import {
 } from './services/desktopUpdater';
 import {
   buildMirrorDownloadPayload,
+  clampDownloadLimits,
   createWebFallbackTask,
+  DEFAULT_DOWNLOAD_LIMITS,
   EMPTY_DOWNLOAD_SNAPSHOT,
   getDesktopDownloadsBridge,
   isSafeExternalBrowserUrl,
   loadWebFallbackSnapshot,
+  saveWebFallbackDownloadLimits,
   saveWebFallbackTasks,
   saveWebFallbackTorrentConfig,
   type StartDownloadPayload,
@@ -132,11 +136,12 @@ import {
   getDesktopQbitSetupBridge,
   QBIT_OFFICIAL_DOWNLOAD_URL,
 } from './services/qbitSetup';
+import { getDesktopHardwareMonitorBridge } from './services/hardwareMonitor';
 import {
-  EMPTY_PRESENTMON_SETUP_STATE,
-  getDesktopPresentMonSetupBridge,
-  PRESENTMON_OFFICIAL_RELEASES_URL,
-} from './services/presentMonSetup';
+  ARIA2_OFFICIAL_RELEASES_URL,
+  createWebFallbackComponentSnapshot,
+  getDesktopComponentManagerBridge,
+} from './services/componentManager';
 import {
   applyDocumentLanguageSettings,
   applyDocumentPerformanceSettings,
@@ -152,6 +157,7 @@ import {
   getAppVersionString,
   getEffectivePerformanceConfig,
   getLastSeenAppVersion,
+  getLocalDismissedUpgradeBannerVersion,
   isLocalOnboardingCompleted,
   loadLauncherSettings,
   resolveActiveOsTheme,
@@ -159,7 +165,10 @@ import {
   restoreDefaultThemeSettings,
   saveLauncherSettings,
   setLastSeenAppVersion,
+  setLocalDismissedUpgradeBannerVersion,
   setLocalOnboardingCompleted,
+  setLocalSetupSchemaVersion,
+  SETUP_SCHEMA_VERSION,
   type AnimationMode,
   type AppearanceMode,
   type AppLanguage,
@@ -215,6 +224,25 @@ import {
   seedNotificationBaselineIfEmpty,
   type CatalogNotificationItem,
 } from './services/notificationCenter';
+import {
+  computeActiveTransferSpeeds,
+  recordSpeedActivitySample,
+} from './services/downloadSpeedActivity';
+import {
+  dismissDownloadAlert,
+  getUnreadDownloadAlertsCount,
+  loadDownloadAlerts,
+  markAllDownloadAlertsRead,
+  markDownloadAlertRead,
+  reconcileDownloadNotifications,
+  saveDownloadAlerts,
+  type DownloadAlertNotification,
+} from './services/downloadNotifications';
+import {
+  loadWebFallbackHistory,
+  saveWebFallbackHistory,
+  syncWebFallbackHistoryFromTasks,
+} from './services/downloadHistory';
 
 interface ToastItem {
   id: string;
@@ -353,20 +381,41 @@ export default function App() {
   const appearanceBridge = useMemo(() => getDesktopAppearanceBridge(), []);
   const downloadsBridge = useMemo(() => getDesktopDownloadsBridge(), []);
   const qbitSetupBridge = useMemo(() => getDesktopQbitSetupBridge(), []);
-  const presentMonSetupBridge = useMemo(() => getDesktopPresentMonSetupBridge(), []);
+  const hardwareMonitorBridge = useMemo(() => getDesktopHardwareMonitorBridge(), []);
+  const componentBridge = useMemo(() => getDesktopComponentManagerBridge(), []);
   const [desktopUpdateState, setDesktopUpdateState] = useState<DesktopUpdateState | null>(null);
   const [isUpdaterModalOpen, setIsUpdaterModalOpen] = useState(false);
   const [downloadSnapshot, setDownloadSnapshot] = useState<DownloadManagerSnapshot>(() =>
     getDesktopDownloadsBridge() ? EMPTY_DOWNLOAD_SNAPSHOT : loadWebFallbackSnapshot()
   );
+  const [downloadHistory, setDownloadHistory] = useState<DownloadHistoryRecord[]>(() =>
+    getDesktopDownloadsBridge() ? [] : loadWebFallbackHistory()
+  );
+  const [downloadAlerts, setDownloadAlerts] = useState<DownloadAlertNotification[]>(() =>
+    loadDownloadAlerts()
+  );
+  const downloadAlertsRef = useRef<DownloadAlertNotification[]>(downloadAlerts);
+  downloadAlertsRef.current = downloadAlerts;
+  const alertsSeededRef = useRef(false);
+  const hasReceivedDesktopDownloadSnapshotRef = useRef(!getDesktopDownloadsBridge());
+  const prevAlertTasksRef = useRef<DownloadTask[]>(downloadSnapshot.tasks);
+  const prevAlertQbitStateRef = useRef<QbitConnectionState | undefined>(
+    downloadSnapshot.torrentConnectionState
+  );
+  const downloadTasksRef = useRef<DownloadTask[]>(downloadSnapshot.tasks);
+  downloadTasksRef.current = downloadSnapshot.tasks;
+  const lastInstantSpeedSigRef = useRef<string>('');
   const [qbitSetupState, setQbitSetupState] = useState<QbitSetupState>(EMPTY_QBIT_SETUP_STATE);
   const [isQbitSetupModalOpen, setIsQbitSetupModalOpen] = useState(false);
   const hasAutoPromptedQbitRef = useRef(false);
-  const [presentMonSetupState, setPresentMonSetupState] = useState<PresentMonSetupState>(
-    EMPTY_PRESENTMON_SETUP_STATE
+  const [hardwareSnapshot, setHardwareSnapshot] = useState<HardwareMonitorSnapshot | null>(null);
+  const [componentSnapshot, setComponentSnapshot] = useState<ComponentManagerSnapshot>(() =>
+    createWebFallbackComponentSnapshot()
   );
-  const [isPresentMonModalOpen, setIsPresentMonModalOpen] = useState(false);
-  const hasAutoPromptedPresentMonRef = useRef(false);
+  const [isCheckingAllComponents, setIsCheckingAllComponents] = useState(false);
+  const [dismissedMigrationVersion, setDismissedMigrationVersion] = useState<string | null>(() =>
+    getLocalDismissedUpgradeBannerVersion()
+  );
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
   const [isUpdateHistoryOpen, setIsUpdateHistoryOpen] = useState(false);
   const [isJustUpdatedOpen, setIsJustUpdatedOpen] = useState(false);
@@ -500,6 +549,13 @@ export default function App() {
         );
 
         const desktopCompleted = Boolean(desktopSettings.onboardingCompleted);
+        if (typeof desktopSettings.setupSchemaVersion === 'number') {
+          setLocalSetupSchemaVersion(desktopSettings.setupSchemaVersion);
+        }
+        if (desktopSettings.dismissedUpgradeBannerVersion) {
+          setDismissedMigrationVersion(desktopSettings.dismissedUpgradeBannerVersion);
+          setLocalDismissedUpgradeBannerVersion(desktopSettings.dismissedUpgradeBannerVersion);
+        }
         if (desktopCompleted || isLocalOnboardingCompleted()) {
           setLocalOnboardingCompleted(true);
           setOnboardingPhase('completed');
@@ -577,25 +633,144 @@ export default function App() {
     updaterBridge,
   ]);
 
-  // Sync Electron Download Manager snapshot + live progress updates
+  // Sync Electron Download Manager snapshot + live progress updates + durable download history
   useEffect(() => {
     if (!downloadsBridge) return;
     let active = true;
     void downloadsBridge.getState().then((snapshot) => {
       if (active && snapshot) {
+        hasReceivedDesktopDownloadSnapshotRef.current = true;
         setDownloadSnapshot(snapshot);
+      }
+    });
+    void downloadsBridge.getHistory?.().then((records) => {
+      if (active && Array.isArray(records)) {
+        setDownloadHistory(records);
       }
     });
     const unsubscribe = downloadsBridge.onUpdated((snapshot) => {
       if (active && snapshot) {
+        hasReceivedDesktopDownloadSnapshotRef.current = true;
         setDownloadSnapshot(snapshot);
+      }
+    });
+    const unsubscribeHistory = downloadsBridge.onHistoryUpdated?.((records) => {
+      if (active && Array.isArray(records)) {
+        setDownloadHistory(records);
       }
     });
     return () => {
       active = false;
       unsubscribe();
+      unsubscribeHistory?.();
     };
   }, [downloadsBridge]);
+
+  // Web Preview fallback history sync when desktop bridge is absent
+  useEffect(() => {
+    if (downloadsBridge) return;
+    setDownloadHistory((prev) => {
+      const next = syncWebFallbackHistoryFromTasks(downloadSnapshot.tasks, prev);
+      if (next.length !== prev.length || next[0]?.id !== prev[0]?.id) {
+        saveWebFallbackHistory(next);
+        return next;
+      }
+      return prev;
+    });
+  }, [downloadsBridge, downloadSnapshot.tasks]);
+
+  // Centralized app-level Speed Activity sampler (persists across all page navigation & sub-tabs)
+  useEffect(() => {
+    const { downloadSpeed, uploadSpeed, activeTransfersCount } = computeActiveTransferSpeeds(
+      downloadSnapshot.tasks
+    );
+    const sig = `${Math.round(downloadSpeed)}|${Math.round(uploadSpeed)}|${activeTransfersCount}`;
+    if (sig !== lastInstantSpeedSigRef.current) {
+      lastInstantSpeedSigRef.current = sig;
+      recordSpeedActivitySample(downloadSnapshot.tasks);
+    }
+  }, [downloadSnapshot.tasks]);
+
+  const hasActiveSpeedSamplingTarget = useMemo(() => {
+    const { downloadSpeed, uploadSpeed, activeTransfersCount } = computeActiveTransferSpeeds(
+      downloadSnapshot.tasks
+    );
+    return (
+      activeTransfersCount > 0 ||
+      downloadSpeed > 0 ||
+      uploadSpeed > 0 ||
+      downloadSnapshot.tasks.some(
+        (t) => t.status === 'downloading' || t.status === 'resolving' || t.status === 'queued'
+      )
+    );
+  }, [downloadSnapshot.tasks]);
+
+  useEffect(() => {
+    let intervalId: number | null = null;
+
+    const resolveIntervalMs = (): number => {
+      const hidden = typeof document !== 'undefined' && Boolean(document.hidden);
+      if (hasActiveSpeedSamplingTarget) {
+        return hidden ? 5000 : 1000;
+      }
+      return hidden ? 15000 : 10000;
+    };
+
+    const startLoop = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+      }
+      const intervalMs = resolveIntervalMs();
+      intervalId = window.setInterval(() => {
+        recordSpeedActivitySample(downloadTasksRef.current);
+      }, intervalMs);
+    };
+
+    startLoop();
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        recordSpeedActivitySample(downloadTasksRef.current);
+      }
+      startLoop();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+      }
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [hasActiveSpeedSamplingTarget]);
+
+  // Smart Download Alerts reconciliation (completed / failed / interrupted / qBittorrent attention)
+  useEffect(() => {
+    if (!hasReceivedDesktopDownloadSnapshotRef.current) return;
+    const outcome = reconcileDownloadNotifications({
+      seeded: alertsSeededRef.current,
+      prevTasks: prevAlertTasksRef.current,
+      nextTasks: downloadSnapshot.tasks,
+      prevQbitState: prevAlertQbitStateRef.current,
+      nextQbitState: downloadSnapshot.torrentConnectionState,
+      torrentEnabled: Boolean(downloadSnapshot.torrentConfig?.enabled),
+      existingAlerts: downloadAlertsRef.current,
+      notificationsEnabled: launcherSettings.downloadNotificationsEnabled !== false,
+    });
+    alertsSeededRef.current = outcome.seeded;
+    prevAlertTasksRef.current = downloadSnapshot.tasks;
+    prevAlertQbitStateRef.current = downloadSnapshot.torrentConnectionState;
+    if (outcome.addedCount > 0) {
+      downloadAlertsRef.current = outcome.alerts;
+      setDownloadAlerts(outcome.alerts);
+      saveDownloadAlerts(outcome.alerts);
+    }
+  }, [
+    downloadSnapshot.tasks,
+    downloadSnapshot.torrentConnectionState,
+    downloadSnapshot.torrentConfig?.enabled,
+    launcherSettings.downloadNotificationsEnabled,
+  ]);
 
   // Sync automated qBittorrent installation & version management state + first-launch wizard
   useEffect(() => {
@@ -621,41 +796,81 @@ export default function App() {
     };
   }, [qbitSetupBridge]);
 
-  // Sync automated Intel PresentMon dependency detection, version checks, & permission modal
+  // Single centralized Hardware Monitor stream feeding both TopUtilityBar and HardwareMonitorView
   useEffect(() => {
-    if (!presentMonSetupBridge) return;
+    if (!hardwareMonitorBridge) return;
     let active = true;
-    const applyPresentMonState = (next: PresentMonSetupState | null) => {
-      if (!active || !next) return;
-      setPresentMonSetupState(next);
-      if (
-        next.shouldPrompt &&
-        !hasAutoPromptedPresentMonRef.current &&
-        onboardingPhaseRef.current === 'completed'
-      ) {
-        hasAutoPromptedPresentMonRef.current = true;
-        setIsPresentMonModalOpen(true);
+
+    const unsubscribe = hardwareMonitorBridge.onUpdate((snap) => {
+      if (active && snap) {
+        setHardwareSnapshot(snap);
+      }
+    });
+
+    const syncSnapshot = () => {
+      if (!active || document.hidden) return;
+      void hardwareMonitorBridge
+        .getSnapshot()
+        .then((snap) => {
+          if (!active || !snap) return;
+          setHardwareSnapshot(snap);
+          if (!snap.isMonitoring) {
+            void hardwareMonitorBridge.start();
+          }
+        })
+        .catch(() => {
+          // ignore transient startup bridge errors
+        });
+    };
+
+    syncSnapshot();
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        syncSnapshot();
       }
     };
-    void presentMonSetupBridge.getState().then(applyPresentMonState);
-    const unsubscribe = presentMonSetupBridge.onStateChange(applyPresentMonState);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      active = false;
+      unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [hardwareMonitorBridge]);
+
+  // Sync unified ComponentManager snapshot (qBittorrent, aria2)
+  useEffect(() => {
+    if (!componentBridge) return;
+    let active = true;
+    void componentBridge.getState().then((next) => {
+      if (active && next) setComponentSnapshot(next);
+    });
+    const unsubscribe = componentBridge.onUpdated((next) => {
+      if (active && next) setComponentSnapshot(next);
+    });
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [presentMonSetupBridge]);
+  }, [componentBridge]);
 
-  // Open pending PresentMon permission prompt once onboarding transitions to completed
   useEffect(() => {
-    if (
-      onboardingPhase === 'completed' &&
-      presentMonSetupState.shouldPrompt &&
-      !hasAutoPromptedPresentMonRef.current
-    ) {
-      hasAutoPromptedPresentMonRef.current = true;
-      setIsPresentMonModalOpen(true);
-    }
-  }, [onboardingPhase, presentMonSetupState.shouldPrompt]);
+    if (!componentBridge) return;
+    let active = true;
+    void componentBridge.getState().then((next) => {
+      if (active && next) setComponentSnapshot(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    componentBridge,
+    qbitSetupState.stage,
+    qbitSetupState.installed,
+    qbitSetupState.webUiVerifiedConnected,
+    downloadSnapshot.torrentConnected,
+  ]);
 
   // Automatically detect real PC/laptop specs when SecretArea.exe starts (unless custom override saved)
   useEffect(() => {
@@ -1141,6 +1356,10 @@ export default function App() {
     }
   }, []);
 
+  const handleToggleDownloadNotifications = useCallback((enabled: boolean) => {
+    setLauncherSettings((prev) => ({ ...prev, downloadNotificationsEnabled: enabled }));
+  }, []);
+
   const handleToggleCompactNavbar = useCallback((enabled: boolean) => {
     setLauncherSettings((prev) => ({ ...prev, compactNavbar: enabled }));
   }, []);
@@ -1513,6 +1732,50 @@ export default function App() {
     [downloadsBridge]
   );
 
+  const handleRemoveHistoryItems = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      if (downloadsBridge?.removeHistoryItems) {
+        const next = await downloadsBridge.removeHistoryItems(ids).catch(() => null);
+        if (next) setDownloadHistory(next);
+        return;
+      }
+      const removeSet = new Set(ids);
+      setDownloadHistory((prev) => {
+        const next = prev.filter((item) => !removeSet.has(item.id));
+        saveWebFallbackHistory(next);
+        return next;
+      });
+    },
+    [downloadsBridge]
+  );
+
+  const handleClearDownloadHistory = useCallback(async () => {
+    if (downloadsBridge?.clearHistory) {
+      const next = await downloadsBridge.clearHistory().catch(() => null);
+      if (next) setDownloadHistory(next);
+      return;
+    }
+    saveWebFallbackHistory([]);
+    setDownloadHistory([]);
+  }, [downloadsBridge]);
+
+  const handleOpenHistoryFile = useCallback(
+    async (historyId: string) => {
+      if (!downloadsBridge?.openHistoryFile) return;
+      await downloadsBridge.openHistoryFile(historyId);
+    },
+    [downloadsBridge]
+  );
+
+  const handleOpenHistoryFolder = useCallback(
+    async (historyId: string) => {
+      if (!downloadsBridge?.openHistoryFolder) return;
+      await downloadsBridge.openHistoryFolder(historyId);
+    },
+    [downloadsBridge]
+  );
+
   const handleOpenExternalUrl = useCallback(
     async (url: string) => {
       if (!isSafeExternalBrowserUrl(url)) return;
@@ -1625,6 +1888,54 @@ export default function App() {
     [downloadsBridge, notify, t.settings.torrentLifecycleSavedToast]
   );
 
+  const handleSaveDownloadLimits = useCallback(
+    async (patch: Partial<DownloadLimitsConfig>, opts?: { silent?: boolean }) => {
+      if (!downloadsBridge) {
+        setDownloadSnapshot((prev) => {
+          const nextLimits = clampDownloadLimits({
+            ...(prev.downloadLimits || DEFAULT_DOWNLOAD_LIMITS),
+            ...patch,
+            engineLimits: {
+              ...(prev.downloadLimits?.engineLimits || DEFAULT_DOWNLOAD_LIMITS.engineLimits),
+              ...(patch.engineLimits || {}),
+            },
+          });
+          saveWebFallbackDownloadLimits(nextLimits);
+          return {
+            ...prev,
+            downloadLimits: nextLimits,
+          };
+        });
+        if (!opts?.silent) {
+          notify(t.settings.downloadLimitsSavedToast, 'success');
+        }
+        return;
+      }
+      const next = await downloadsBridge.saveLimits?.(patch)?.catch(() => null);
+      if (next) setDownloadSnapshot(next);
+      if (!opts?.silent) {
+        notify(t.settings.downloadLimitsSavedToast, 'success');
+      }
+    },
+    [downloadsBridge, notify, t.settings.downloadLimitsSavedToast]
+  );
+
+  const handleRestoreDefaultDownloadLimits = useCallback(async () => {
+    if (!downloadsBridge) {
+      const defaults = clampDownloadLimits(DEFAULT_DOWNLOAD_LIMITS);
+      saveWebFallbackDownloadLimits(defaults);
+      setDownloadSnapshot((prev) => ({
+        ...prev,
+        downloadLimits: defaults,
+      }));
+      notify(t.settings.downloadLimitsRestoredToast, 'info');
+      return;
+    }
+    const next = await downloadsBridge.restoreDefaultLimits?.()?.catch(() => null);
+    if (next) setDownloadSnapshot(next);
+    notify(t.settings.downloadLimitsRestoredToast, 'info');
+  }, [downloadsBridge, notify, t.settings.downloadLimitsRestoredToast]);
+
   const handleOpenTorrentSettings = useCallback(() => {
     setActiveSection('settings');
     setSettingsFocusToolRequest({ toolId: 'qbittorrent', nonce: Date.now() });
@@ -1704,57 +2015,121 @@ export default function App() {
     void handleOpenExternalUrl(QBIT_OFFICIAL_DOWNLOAD_URL);
   }, [qbitSetupBridge, handleOpenExternalUrl]);
 
-  const handleOpenPresentMonManager = useCallback(() => {
-    setIsPresentMonModalOpen(true);
-    if (presentMonSetupBridge) {
-      void presentMonSetupBridge.checkStatus({ force: true }).then((next) => {
-        if (next) setPresentMonSetupState(next);
-      });
+  const handleCheckComponent = useCallback(
+    async (id: ComponentId, opts?: { force?: boolean }) => {
+      if (!componentBridge) return;
+      const next = await componentBridge.checkOne(id, opts);
+      if (next) setComponentSnapshot(next);
+    },
+    [componentBridge]
+  );
+
+  const handleCheckAllComponents = useCallback(async () => {
+    if (!componentBridge) return;
+    setIsCheckingAllComponents(true);
+    try {
+      const next = await componentBridge.checkAll({ force: true });
+      if (next) setComponentSnapshot(next);
+    } finally {
+      setIsCheckingAllComponents(false);
     }
-  }, [presentMonSetupBridge]);
+  }, [componentBridge]);
 
-  const handleCheckPresentMonUpdates = useCallback(async () => {
-    if (!presentMonSetupBridge) return;
-    const next = await presentMonSetupBridge.checkStatus({ force: true });
-    if (next) setPresentMonSetupState(next);
-  }, [presentMonSetupBridge]);
-
-  const handleStartPresentMonInstallOrUpdate = useCallback(
+  const handleInstallOrUpdateComponent = useCallback(
     async (
+      id: ComponentId,
       userConfirmed: boolean,
       mode: 'auto' | 'install' | 'update' | 'repair' | 'reinstall' = 'auto'
     ) => {
-      if (!presentMonSetupBridge) return;
-      const next = await presentMonSetupBridge.startInstall(userConfirmed, mode);
-      if (next) setPresentMonSetupState(next);
+      if (!componentBridge) return;
+      const res = await componentBridge.installOrUpdate(id, userConfirmed, mode);
+      if (res?.state) setComponentSnapshot(res.state);
+      if (!res?.ok && res?.error) {
+        notify(res.error, 'error');
+      }
+      if (id === 'aria2' && downloadsBridge) {
+        const refreshed = await downloadsBridge.getState().catch(() => null);
+        if (refreshed) setDownloadSnapshot(refreshed);
+      } else if (id === 'qbittorrent' && qbitSetupBridge) {
+        const refreshed = await qbitSetupBridge.getState().catch(() => null);
+        if (refreshed) setQbitSetupState(refreshed);
+      }
     },
-    [presentMonSetupBridge]
+    [componentBridge, downloadsBridge, qbitSetupBridge, notify]
   );
 
-  const handleCancelPresentMonOperation = useCallback(() => {
-    if (!presentMonSetupBridge) return;
-    void presentMonSetupBridge.cancel().then((next) => {
-      if (next) setPresentMonSetupState(next);
-    });
-  }, [presentMonSetupBridge]);
+  const handleRepairComponent = useCallback(
+    async (id: ComponentId, userConfirmed: boolean) => {
+      if (!componentBridge) return;
+      const res = await componentBridge.repair(id, userConfirmed);
+      if (res?.state) setComponentSnapshot(res.state);
+      if (!res?.ok && res?.error) {
+        notify(res.error, 'error');
+      }
+    },
+    [componentBridge, notify]
+  );
 
-  const handleDismissPresentMonPrompt = useCallback(
-    (declinePermanently: boolean) => {
-      if (!presentMonSetupBridge) return;
-      void presentMonSetupBridge.dismiss(declinePermanently).then((next) => {
-        if (next) setPresentMonSetupState(next);
+  const handleVerifyComponent = useCallback(
+    async (id: ComponentId) => {
+      if (!componentBridge) return;
+      const res = await componentBridge.verify(id);
+      if (res?.state) setComponentSnapshot(res.state);
+      if (res && !res.ok && res.error) {
+        notify(res.error, 'error');
+      }
+      if (id === 'aria2' && downloadsBridge) {
+        const refreshed = await downloadsBridge.getState().catch(() => null);
+        if (refreshed) setDownloadSnapshot(refreshed);
+      }
+    },
+    [componentBridge, downloadsBridge, notify]
+  );
+
+  const handleSkipComponent = useCallback(
+    async (id: ComponentId, skipped = true) => {
+      if (!componentBridge) return;
+      const next = await componentBridge.skip(id, skipped);
+      if (next) setComponentSnapshot(next);
+    },
+    [componentBridge]
+  );
+
+  const handleCancelComponent = useCallback(
+    async (id: ComponentId) => {
+      if (!componentBridge) return;
+      const next = await componentBridge.cancel(id);
+      if (next) setComponentSnapshot(next);
+    },
+    [componentBridge]
+  );
+
+  const handleOpenComponentOfficial = useCallback(
+    (id: ComponentId) => {
+      if (componentBridge) {
+        void componentBridge.openOfficial(id);
+        return;
+      }
+      const fallbackUrl =
+        id === 'qbittorrent'
+          ? QBIT_OFFICIAL_DOWNLOAD_URL
+          : ARIA2_OFFICIAL_RELEASES_URL;
+      void handleOpenExternalUrl(fallbackUrl);
+    },
+    [componentBridge, handleOpenExternalUrl]
+  );
+
+  const handleDismissMigrationBanner = useCallback(() => {
+    const marker = resolvedAppVersion || 'upgraded';
+    setDismissedMigrationVersion(marker);
+    setLocalDismissedUpgradeBannerVersion(marker);
+    setLocalSetupSchemaVersion(SETUP_SCHEMA_VERSION);
+    if (componentBridge) {
+      void componentBridge.dismissMigration(true).then((next) => {
+        if (next) setComponentSnapshot(next);
       });
-    },
-    [presentMonSetupBridge]
-  );
-
-  const handleOpenOfficialPresentMonReleases = useCallback(() => {
-    if (presentMonSetupBridge) {
-      void presentMonSetupBridge.openOfficialReleases();
-      return;
     }
-    void handleOpenExternalUrl(PRESENTMON_OFFICIAL_RELEASES_URL);
-  }, [presentMonSetupBridge, handleOpenExternalUrl]);
+  }, [componentBridge, resolvedAppVersion]);
 
   const handleSelectOnboardingTheme = useCallback(
     (choice: OnboardingThemeChoice) => {
@@ -1783,16 +2158,26 @@ export default function App() {
   const handleCompleteOnboarding = useCallback(
     (destination: 'store' | 'settings') => {
       setLocalOnboardingCompleted(true);
+      setLocalSetupSchemaVersion(SETUP_SCHEMA_VERSION);
       setLastSeenAppVersion(resolvedAppVersion);
       hasCheckedPostUpdateNoticeRef.current = true;
       hasAutoPromptedQbitRef.current = true;
       setOnboardingPhase('completed');
       setActiveSection(destination);
       if (settingsBridge?.completeOnboarding) {
-        void settingsBridge.completeOnboarding({
-          completed: true,
-          version: resolvedAppVersion,
-        });
+        void settingsBridge
+          .completeOnboarding({
+            completed: true,
+            version: resolvedAppVersion,
+            setupSchemaVersion: SETUP_SCHEMA_VERSION,
+          })
+          .then(() => componentBridge?.getState())
+          .then((next) => {
+            if (next) setComponentSnapshot(next);
+          })
+          .catch(() => {
+            // ignore non-fatal onboarding sync error
+          });
       }
       if (qbitSetupBridge) {
         void qbitSetupBridge.dismiss().then((next) => {
@@ -1800,14 +2185,18 @@ export default function App() {
         });
       }
     },
-    [resolvedAppVersion, settingsBridge, qbitSetupBridge]
+    [resolvedAppVersion, settingsBridge, componentBridge, qbitSetupBridge]
   );
 
-  // Welcome Setup preview trigger — allowed only in Google AI Studio / Web Preview, hidden in Desktop app
+  // Welcome Setup reopen trigger — non-destructive for existing user settings & components
   const handleReplayOnboarding = useCallback(() => {
-    if (isDesktopApp) return;
     setOnboardingPhase('active');
-  }, [isDesktopApp]);
+    if (componentBridge) {
+      void componentBridge.getState().then((next) => {
+        if (next) setComponentSnapshot(next);
+      });
+    }
+  }, [componentBridge]);
 
   const isBackgroundRefreshingRef = useRef(false);
   const lastRefreshAttemptAtRef = useRef(0);
@@ -2382,7 +2771,7 @@ export default function App() {
     }
   }, [isLiveNotificationDataReady, notificationFeed]);
 
-  const unreadNotificationsCount = useMemo(
+  const unreadCatalogNotificationsCount = useMemo(
     () =>
       isLiveNotificationDataReady
         ? notificationFeed.reduce(
@@ -2391,6 +2780,11 @@ export default function App() {
           )
         : 0,
     [isLiveNotificationDataReady, notificationFeed, readNotificationIds]
+  );
+
+  const unreadNotificationsCount = useMemo(
+    () => unreadCatalogNotificationsCount + getUnreadDownloadAlertsCount(downloadAlerts),
+    [unreadCatalogNotificationsCount, downloadAlerts]
   );
 
   const handleManualNotificationSync = useCallback(() => {
@@ -2408,6 +2802,27 @@ export default function App() {
     });
   }, []);
 
+  const handleMarkDownloadAlertRead = useCallback((id: string) => {
+    setDownloadAlerts((prev) => {
+      const next = markDownloadAlertRead(prev, id);
+      saveDownloadAlerts(next);
+      return next;
+    });
+  }, []);
+
+  const handleDismissDownloadAlert = useCallback((id: string) => {
+    setDownloadAlerts((prev) => {
+      const next = dismissDownloadAlert(prev, id);
+      saveDownloadAlerts(next);
+      return next;
+    });
+  }, []);
+
+  const handleClearDownloadAlerts = useCallback(() => {
+    saveDownloadAlerts([]);
+    setDownloadAlerts([]);
+  }, []);
+
   const handleMarkAllNotificationsRead = useCallback(() => {
     setReadNotificationIds((prev) => {
       const next = new Set(prev);
@@ -2415,6 +2830,12 @@ export default function App() {
         next.add(item.id);
       }
       saveReadNotificationIds(next);
+      return next;
+    });
+    setDownloadAlerts((prev) => {
+      if (prev.length === 0) return prev;
+      const next = markAllDownloadAlertsRead(prev);
+      saveDownloadAlerts(next);
       return next;
     });
   }, [notificationFeed]);
@@ -2456,6 +2877,7 @@ export default function App() {
             setupState={qbitSetupState}
             torrentConfig={downloadSnapshot.torrentConfig}
             torrentConnected={downloadSnapshot.torrentConnected}
+            componentSnapshot={componentSnapshot}
             onSelectTheme={handleSelectOnboardingTheme}
             onUpdateCustomTheme={handleUpdateCustomTheme}
             onResetCustomTheme={handleResetCustomTheme}
@@ -2466,6 +2888,13 @@ export default function App() {
             onOpenOfficialQbitDownload={handleOpenOfficialQbitDownload}
             onGenerateQbitPassword={handleGenerateQbitPassword}
             onSaveAndVerifyWebUi={handleSaveAndVerifyQbitWebUi}
+            onCheckComponent={handleCheckComponent}
+            onInstallComponent={handleInstallOrUpdateComponent}
+            onRepairComponent={handleRepairComponent}
+            onVerifyComponent={handleVerifyComponent}
+            onSkipComponent={handleSkipComponent}
+            onCancelComponent={handleCancelComponent}
+            onOpenComponentOfficial={handleOpenComponentOfficial}
             onCompleteOnboarding={handleCompleteOnboarding}
           />
         </Suspense>
@@ -2506,7 +2935,7 @@ export default function App() {
         unreadNotificationsCount={unreadNotificationsCount}
         isNotificationCenterOpen={isNotificationCenterOpen}
         onOpenNotifications={handleToggleNotificationCenter}
-        telemetryIntervalMs={effectivePerformance.topBarTelemetryIntervalMs}
+        hardwareSnapshot={hardwareSnapshot}
         language={launcherSettings.language}
       />
 
@@ -2530,6 +2959,39 @@ export default function App() {
           <span>{catalog.maintenance[0]?.description || catalog.maintenance[0]?.name}</span>
         </div>
       )}
+
+      {isDesktopApp &&
+        onboardingPhase === 'completed' &&
+        componentSnapshot.migration.shouldShowBanner &&
+        dismissedMigrationVersion !== (resolvedAppVersion || 'upgraded') && (
+          <div className="bg-[var(--sa-accent-soft)] border-b border-[var(--sa-accent)]/30 px-4 py-2.5 text-[12.5px] text-[var(--sa-text-primary)] flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <Info className="w-4 h-4 text-[var(--sa-accent)] shrink-0 mt-0.5 sm:mt-0" />
+              <div className="min-w-0 text-start">
+                <span className="font-semibold me-2">{t.onboarding.migrationBannerTitle}</span>
+                <span className="text-[var(--sa-text-secondary)]">
+                  {t.onboarding.migrationBannerDesc}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleReplayOnboarding}
+                className="px-3 py-1 rounded-[var(--sa-btn-radius)] bg-[var(--sa-accent)] text-[var(--sa-accent-fg)] text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {t.onboarding.migrationReviewBtn}
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissMigrationBanner}
+                className="px-2.5 py-1 rounded-[var(--sa-btn-radius)] border border-[var(--sa-border-subtle)] text-xs font-medium text-[var(--sa-text-secondary)] hover:text-[var(--sa-text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {t.onboarding.migrationDismissBtn}
+              </button>
+            </div>
+          </div>
+        )}
 
       <main className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {activeSection === 'store' && (
@@ -2633,6 +3095,7 @@ export default function App() {
           {activeSection === 'downloads' && (
             <DownloadsView
               snapshot={downloadSnapshot}
+              historyRecords={downloadHistory}
               isDesktopApp={Boolean(downloadsBridge)}
               freeSpaceGB={systemSpecs.freeSpaceGB ?? null}
               language={launcherSettings.language}
@@ -2645,6 +3108,10 @@ export default function App() {
               onRetryDownload={handleRetryDownload}
               onRemoveDownload={handleRemoveDownload}
               onClearCompleted={handleClearCompletedDownloads}
+              onRemoveHistoryItems={handleRemoveHistoryItems}
+              onClearHistory={handleClearDownloadHistory}
+              onOpenHistoryFile={handleOpenHistoryFile}
+              onOpenHistoryFolder={handleOpenHistoryFolder}
               onChooseFolder={handleChooseDownloadFolder}
               onOpenFolder={handleOpenDownloadFolder}
               onOpenFile={handleOpenDownloadedFile}
@@ -2663,9 +3130,7 @@ export default function App() {
             <HardwareMonitorView
               isDesktopApp={isDesktopApp}
               language={launcherSettings.language}
-              presentMonSetupState={presentMonSetupState}
-              onOpenPresentMonManager={handleOpenPresentMonManager}
-              catalogGames={catalog.game}
+              snapshot={hardwareSnapshot}
               effectivePerformance={effectivePerformance}
             />
           )}
@@ -2690,6 +3155,7 @@ export default function App() {
               onChangeCloseBehavior={handleChangeCloseBehavior}
               onExitApplication={handleExitApplication}
               onToggleEnableCanRunIt={handleToggleEnableCanRunIt}
+              onToggleDownloadNotifications={handleToggleDownloadNotifications}
               onToggleCompactNavbar={handleToggleCompactNavbar}
               onToggleCustomCursor={handleToggleCustomCursor}
               onToggleLightMode={handleToggleLightMode}
@@ -2720,15 +3186,24 @@ export default function App() {
               onQuitQbit={handleQuitQbit}
               onApplyDetectedPort={handleApplyDetectedTorrentPort}
               onSaveQbitLifecyclePrefs={handleSaveQbitLifecyclePrefs}
+              downloadLimits={downloadSnapshot.downloadLimits}
+              queueStats={downloadSnapshot.queueStats}
+              onSaveDownloadLimits={handleSaveDownloadLimits}
+              onRestoreDefaultDownloadLimits={handleRestoreDefaultDownloadLimits}
               qbitSetupState={qbitSetupState}
               onOpenQbitSetupWizard={handleOpenQbitSetupWizard}
-              presentMonSetupState={presentMonSetupState}
-              onOpenPresentMonManager={handleOpenPresentMonManager}
-              onCheckPresentMonUpdates={handleCheckPresentMonUpdates}
-              onStartPresentMonInstallOrUpdate={handleStartPresentMonInstallOrUpdate}
+              componentSnapshot={componentSnapshot}
+              isCheckingAllComponents={isCheckingAllComponents}
+              onCheckAllComponents={handleCheckAllComponents}
+              onCheckComponent={handleCheckComponent}
+              onInstallComponent={handleInstallOrUpdateComponent}
+              onRepairComponent={handleRepairComponent}
+              onVerifyComponent={handleVerifyComponent}
+              onCancelComponent={handleCancelComponent}
+              onOpenComponentOfficial={handleOpenComponentOfficial}
               onOpenUpdateHistory={() => setIsUpdateHistoryOpen(true)}
               onOpenNotifications={() => setIsNotificationCenterOpen(true)}
-              onReplayOnboarding={!isDesktopApp ? handleReplayOnboarding : undefined}
+              onReplayOnboarding={handleReplayOnboarding}
               effectivePerformance={effectivePerformance}
               onChangePerformanceMode={handleChangePerformanceMode}
               onUpdatePerformanceAdvanced={handleUpdatePerformanceAdvanced}
@@ -2884,21 +3359,6 @@ export default function App() {
           />
         )}
 
-        {isPresentMonModalOpen && (
-          <PresentMonSetupModal
-            isOpen={isPresentMonModalOpen}
-            isDesktopApp={Boolean(presentMonSetupBridge || downloadsBridge)}
-            language={launcherSettings.language}
-            setupState={presentMonSetupState}
-            onClose={() => setIsPresentMonModalOpen(false)}
-            onDismiss={handleDismissPresentMonPrompt}
-            onCheckUpdates={handleCheckPresentMonUpdates}
-            onStartInstallOrUpdate={handleStartPresentMonInstallOrUpdate}
-            onCancelOperation={handleCancelPresentMonOperation}
-            onOpenOfficialReleases={handleOpenOfficialPresentMonReleases}
-          />
-        )}
-
         {isHypervisorGuideOpen && (
           <HypervisorGuideModal
             isOpen={isHypervisorGuideOpen}
@@ -2914,6 +3374,8 @@ export default function App() {
           language={launcherSettings.language}
           feed={notificationFeed}
           readIds={readNotificationIds}
+          downloadAlerts={downloadAlerts}
+          isDesktopApp={isDesktopApp}
           isLiveDataReady={isLiveNotificationDataReady}
           isSyncing={isSyncingCatalog}
           onSyncNow={gasUrl ? handleManualNotificationSync : undefined}
@@ -2922,6 +3384,13 @@ export default function App() {
           onMarkAllRead={handleMarkAllNotificationsRead}
           onOpenGame={(item) => handleOpenGame(item, 'overview')}
           onOpenNewsSection={() => setActiveSection('extras')}
+          onMarkDownloadAlertRead={handleMarkDownloadAlertRead}
+          onDismissDownloadAlert={handleDismissDownloadAlert}
+          onClearDownloadAlerts={handleClearDownloadAlerts}
+          onOpenDownloadFile={handleOpenDownloadedFile}
+          onOpenDownloadFolder={handleOpenDownloadFolder}
+          onOpenDownloadsView={() => setActiveSection('downloads')}
+          onOpenTorrentSettings={handleOpenTorrentSettings}
         />
       )}
 

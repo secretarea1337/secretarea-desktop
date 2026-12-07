@@ -1,30 +1,26 @@
-import { useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import {
-  ArrowClockwise,
   ArrowCounterClockwise,
+  ArrowClockwise,
   ArrowSquareOut,
   ArrowsClockwise,
   Bell,
-  Broom,
   CaretDown,
   CaretUp,
   CheckCircle,
   ClockCounterClockwise,
-  Code,
-  Cpu,
-  Database,
+  CloudArrowDown,
   DownloadSimple,
   FloppyDisk,
   Gauge,
-  GitBranch,
   Info,
   Key,
   Laptop,
   LockKey,
   Magnet,
   MagnifyingGlass,
-  PlugsConnected,
   Play,
+  PlugsConnected,
   Power,
   ShieldCheck,
   SlidersHorizontal,
@@ -36,12 +32,8 @@ import {
   XCircle,
 } from '@phosphor-icons/react';
 import type {
-  CleanerCleanResult,
-  CleanerScanResult,
-  HardwareDbState,
-  OpenSourceToolItemState,
-  OpenSourceToolsManagerState,
-  PresentMonSetupState,
+  ComponentId,
+  ComponentManagerSnapshot,
   PrimarySection,
   QbitConnectionDetail,
   QbitConnectionState,
@@ -62,23 +54,12 @@ import {
   isLoopbackHost,
 } from '../../services/downloadManager';
 import {
-  formatStorageBytes,
-  getDesktopHardwareIntelligenceBridge,
-  getDesktopOpenSourceToolsBridge,
-  getDesktopPcCleanerBridge,
-} from '../../services/hardwareMonitor';
-import {
   clearDealsMemoryCache,
   getDealsCredentialStatus,
   getDesktopDealsBridge,
   removeDealsProviderCredential,
   saveDealsProviderCredential,
 } from '../../deals/httpClient';
-import {
-  BUNDLED_HARDWARE_DATABASE,
-  BUNDLED_HARDWARE_DB_UPDATED_AT,
-  BUNDLED_HARDWARE_DB_VERSION,
-} from '../../data/hardwareDatabase';
 import { ToggleSwitch } from './SettingsUiPrimitives';
 
 export type ToolsHubFilter = 'all' | 'hardware' | 'downloads' | 'deals' | 'utilities';
@@ -115,13 +96,19 @@ export interface ToolsHubSectionProps {
   onSaveQbitLifecyclePrefs?: (prefs: Partial<QbitLifecyclePreferences>) => Promise<void>;
   qbitSetupState?: QbitSetupState;
   onOpenQbitSetupWizard?: () => void;
-  presentMonSetupState?: PresentMonSetupState;
-  onOpenPresentMonManager?: () => void;
-  onCheckPresentMonUpdates?: () => Promise<void> | void;
-  onStartPresentMonInstallOrUpdate?: (
+  componentSnapshot?: ComponentManagerSnapshot;
+  isCheckingAllComponents?: boolean;
+  onCheckAllComponents?: () => Promise<void> | void;
+  onCheckComponent?: (id: ComponentId, opts?: { force?: boolean }) => Promise<void> | void;
+  onInstallComponent?: (
+    id: ComponentId,
     userConfirmed: boolean,
     mode?: 'auto' | 'install' | 'update' | 'repair' | 'reinstall'
   ) => Promise<void> | void;
+  onRepairComponent?: (id: ComponentId, userConfirmed: boolean) => Promise<void> | void;
+  onVerifyComponent?: (id: ComponentId) => Promise<void> | void;
+  onCancelComponent?: (id: ComponentId) => Promise<void> | void;
+  onOpenComponentOfficial?: (id: ComponentId) => void;
   desktopUpdateState?: DesktopUpdateState | null;
   onOpenUpdater?: () => void;
   onCheckForUpdates?: () => void;
@@ -174,12 +161,9 @@ const FREE_ACTIVE_APIS = [
 
 type ToolId =
   | 'qbittorrent'
-  | 'presentmon'
-  | 'lhm'
-  | 'cleaner'
+  | 'aria2'
   | 'canrunit'
   | 'deals_api'
-  | 'bench_db'
   | 'hypervisor'
   | 'spinwheel'
   | 'updater';
@@ -214,10 +198,15 @@ export function ToolsHubSection({
   onSaveQbitLifecyclePrefs,
   qbitSetupState,
   onOpenQbitSetupWizard,
-  presentMonSetupState,
-  onOpenPresentMonManager,
-  onCheckPresentMonUpdates,
-  onStartPresentMonInstallOrUpdate,
+  componentSnapshot,
+  isCheckingAllComponents = false,
+  onCheckAllComponents,
+  onCheckComponent,
+  onInstallComponent,
+  onRepairComponent,
+  onVerifyComponent,
+  onCancelComponent,
+  onOpenComponentOfficial,
   desktopUpdateState,
   onOpenUpdater,
   onCheckForUpdates,
@@ -234,9 +223,10 @@ export function ToolsHubSection({
 }: ToolsHubSectionProps) {
   const tr = getTranslations(language);
   const t = tr.settings;
+  const to = tr.onboarding;
   const td = tr.downloads;
   const th = tr.settingsHub;
-  const tp = tr.presentMonSetup;
+  const tq = tr.qbitSetup;
   const thw = tr.hardware;
 
   const [filter, setFilter] = useState<ToolsHubFilter>('all');
@@ -373,90 +363,6 @@ export function ToolsHubSection({
     ? testResult.webApiVersion || torrentWebApiVersion
     : torrentWebApiVersion;
 
-  // --- LibreHardwareMonitorLib state ---
-  const ossBridge = useMemo(() => getDesktopOpenSourceToolsBridge(), []);
-  const hasOssDesktop = Boolean(isDesktopApp && ossBridge);
-  const [ossState, setOssState] = useState<OpenSourceToolsManagerState | null>(null);
-  const [ossBusyAction, setOssBusyAction] = useState<string | null>(null);
-  const [ossPendingConfirm, setOssPendingConfirm] = useState<{
-    toolId: string;
-    mode: 'install' | 'rollback';
-  } | null>(null);
-
-  useEffect(() => {
-    if (!hasOssDesktop || !ossBridge) return;
-    let active = true;
-    void ossBridge.getState().then((st) => {
-      if (active && st) setOssState(st);
-    });
-    const unsub = ossBridge.onStateChange((next) => {
-      if (active && next) setOssState(next);
-    });
-    return () => {
-      active = false;
-      unsub();
-    };
-  }, [hasOssDesktop, ossBridge]);
-
-  const lhmTool: OpenSourceToolItemState | null = ossState?.tools?.[0] || null;
-
-  // --- Safe PC Cleaner quick-scan state ---
-  const cleanerBridge = useMemo(() => getDesktopPcCleanerBridge(), []);
-  const hasCleanerDesktop = Boolean(isDesktopApp && cleanerBridge);
-  const [cleanerScan, setCleanerScan] = useState<CleanerScanResult | null>(null);
-  const [cleanerSelected, setCleanerSelected] = useState<Set<string>>(new Set());
-  const [cleanerBusy, setCleanerBusy] = useState<'scan' | 'clean' | null>(null);
-  const [cleanerConfirm, setCleanerConfirm] = useState(false);
-  const [cleanerResult, setCleanerResult] = useState<CleanerCleanResult | null>(null);
-
-  const handleQuickCleanerScan = useCallback(async () => {
-    if (!cleanerBridge || cleanerBusy) return;
-    setCleanerBusy('scan');
-    setCleanerResult(null);
-    setCleanerConfirm(false);
-    try {
-      const res = await cleanerBridge.scan();
-      if (res) {
-        setCleanerScan(res);
-        setCleanerSelected(
-          new Set(res.categories.filter((c) => c.defaultSelected && c.supported).map((c) => c.id))
-        );
-      }
-    } finally {
-      setCleanerBusy(null);
-    }
-  }, [cleanerBridge, cleanerBusy]);
-
-  const handleQuickCleanerExecute = useCallback(async () => {
-    if (!cleanerBridge || !cleanerScan || cleanerSelected.size === 0 || cleanerBusy) return;
-    setCleanerBusy('clean');
-    setCleanerConfirm(false);
-    try {
-      const res = await cleanerBridge.clean({
-        categoryIds: Array.from(cleanerSelected),
-        confirmationToken: cleanerScan.confirmationToken,
-      });
-      if (res) {
-        setCleanerResult(res);
-        onNotify?.(
-          `${thw.cleanerReportTitle}: ${formatStorageBytes(res.cleanedBytes, thw.naValue)}`,
-          'success'
-        );
-        const refreshed = await cleanerBridge.scan();
-        if (refreshed) {
-          setCleanerScan(refreshed);
-          setCleanerSelected(
-            new Set(
-              refreshed.categories.filter((c) => c.defaultSelected && c.supported).map((c) => c.id)
-            )
-          );
-        }
-      }
-    } finally {
-      setCleanerBusy(null);
-    }
-  }, [cleanerBridge, cleanerScan, cleanerSelected, cleanerBusy, onNotify, thw.cleanerReportTitle, thw.naValue]);
-
   // --- Deals API Credentials state ---
   const isElectronDeals = Boolean(getDesktopDealsBridge());
   const [dealsCredStatus, setDealsCredStatus] = useState<DealsCredentialsStatus | null>(null);
@@ -560,43 +466,6 @@ export function ToolsHubSection({
     onNotify?.(th.specsCustomOverride, 'success');
   };
 
-  // --- Hardware DB state ---
-  const hwIntelBridge = useMemo(() => getDesktopHardwareIntelligenceBridge(), []);
-  const [dbState, setDbState] = useState<HardwareDbState | null>(null);
-  const [isUpdatingDb, setIsUpdatingDb] = useState(false);
-
-  useEffect(() => {
-    if (!isDesktopApp || !hwIntelBridge) return;
-    let active = true;
-    void hwIntelBridge.getDbState().then((st) => {
-      if (active && st) setDbState(st);
-    });
-    return () => {
-      active = false;
-    };
-  }, [isDesktopApp, hwIntelBridge]);
-
-  const handleCheckDbUpdate = async () => {
-    if (!hwIntelBridge || isUpdatingDb) return;
-    setIsUpdatingDb(true);
-    try {
-      const res = await hwIntelBridge.checkDbUpdate();
-      if (res?.state) setDbState(res.state);
-      if (res?.error) {
-        onNotify?.(res.error, 'error');
-      } else {
-        onNotify?.(
-          res?.updated
-            ? `Hardware DB updated to v${res.state.dbVersion}`
-            : `Hardware DB is up to date (v${res?.state?.dbVersion || BUNDLED_HARDWARE_DB_VERSION})`,
-          res?.updated ? 'success' : 'info'
-        );
-      }
-    } finally {
-      setIsUpdatingDb(false);
-    }
-  };
-
   interface ToolDescriptor {
     id: ToolId;
     category: Exclude<ToolsHubFilter, 'all'>;
@@ -653,49 +522,31 @@ export function ToolsHubSection({
       ? t.torrentStatusDisconnected
       : th.hubStatusStandby;
 
-    const pmReady = Boolean(presentMonSetupState?.installed && presentMonSetupState.healthy);
-    const pmNeedsAction =
-      presentMonSetupState?.actionNeeded === 'repair_required' ||
-      presentMonSetupState?.actionNeeded === 'update_available';
-    const pmTone: ToolDescriptor['statusTone'] = !isDesktopApp
+    const aria2Comp = componentSnapshot?.components.find((c) => c.id === 'aria2') || null;
+    const aria2Tone: ToolDescriptor['statusTone'] = !isDesktopApp
       ? 'standby'
-      : pmNeedsAction
-      ? 'attention'
-      : pmReady
+      : aria2Comp?.status === 'Ready' || aria2Comp?.status === 'Updated'
       ? 'ready'
-      : 'standby';
-    const pmStatusLabel = !isDesktopApp
-      ? t.modeWebPreviewBadge
-      : presentMonSetupState?.actionNeeded === 'repair_required'
-      ? tp.statusRepairRequired
-      : presentMonSetupState?.actionNeeded === 'update_available'
-      ? tp.statusUpdateAvailable
-      : pmReady
-      ? tp.statusReady
-      : tp.statusNotInstalled;
-
-    const lhmTone: ToolDescriptor['statusTone'] = !hasOssDesktop
-      ? 'standby'
-      : lhmTool?.statusBadge === 'up_to_date' || lhmTool?.statusBadge === 'newer_installed'
-      ? 'ready'
-      : lhmTool?.statusBadge === 'update_available' || lhmTool?.statusBadge === 'repair_required'
+      : aria2Comp?.status === 'Installed'
+      ? 'builtin'
+      : aria2Comp?.status === 'Limited' || aria2Comp?.status === 'Failed' || aria2Comp?.updateAvailable
       ? 'attention'
       : 'standby';
-    const lhmStatusLabel = !hasOssDesktop
+    const aria2StatusLabel = !isDesktopApp
       ? t.modeWebPreviewBadge
-      : lhmTool?.statusBadge === 'up_to_date'
-      ? thw.ossStatusUpToDate
-      : lhmTool?.statusBadge === 'update_available'
-      ? thw.ossStatusUpdateAvailable
-      : lhmTool?.statusBadge === 'repair_required'
-      ? thw.ossStatusRepairRequired
-      : lhmTool?.statusBadge === 'newer_installed'
-      ? thw.ossStatusNewerInstalled
-      : thw.ossStatusNotInstalled;
-
-    const cleanerReclaimable = cleanerScan
-      ? cleanerScan.categories.reduce((acc, c) => acc + (c.estimatedBytes || 0), 0)
-      : 0;
+      : aria2Comp?.status === 'Ready'
+      ? to.statusReady
+      : aria2Comp?.status === 'Updated'
+      ? to.statusUpdated
+      : aria2Comp?.status === 'Installed'
+      ? to.statusInstalled
+      : aria2Comp?.status === 'Limited'
+      ? to.statusLimited
+      : aria2Comp?.status === 'Failed'
+      ? to.statusFailed
+      : aria2Comp?.status === 'Unsupported'
+      ? to.statusUnsupported
+      : to.statusOptional;
 
     return [
       {
@@ -713,51 +564,17 @@ export function ToolsHubSection({
         hasInlineConfig: true,
       },
       {
-        id: 'presentmon',
-        category: 'hardware',
-        name: th.toolPresentMonName,
-        purpose: th.toolPresentMonPurpose,
-        keywords: 'intel presentmon fps frame time 1% low gaming performance telemetry',
-        icon: Sparkle,
-        statusText: pmStatusLabel,
-        statusTone: pmTone,
-        metaLine: presentMonSetupState?.installedVersion
-          ? `v${presentMonSetupState.installedVersion}`
-          : presentMonSetupState?.latestRelease?.version
-          ? `Latest v${presentMonSetupState.latestRelease.version}`
-          : 'DX11 · DX12 · Vulkan · OpenGL',
-        hasInlineConfig: true,
-      },
-      {
-        id: 'lhm',
-        category: 'hardware',
-        name: th.toolLhmName,
-        purpose: th.toolLhmPurpose,
-        keywords: 'librehardwaremonitor sensors temperature fan rpm vrm cpu gpu voltage mpl-2.0',
-        icon: Cpu,
-        statusText: lhmStatusLabel,
-        statusTone: lhmTone,
-        metaLine: lhmTool?.installedVersion
-          ? `v${lhmTool.installedVersion} · MPL-2.0`
-          : 'MPL-2.0 · Open-Source Sensor Engine',
-        hasInlineConfig: true,
-      },
-      {
-        id: 'cleaner',
-        category: 'hardware',
-        name: th.toolCleanerName,
-        purpose: th.toolCleanerPurpose,
-        keywords: 'pc cleaner temp cache shader directx recycle bin disk space',
-        icon: Broom,
-        statusText: !hasCleanerDesktop
-          ? t.modeWebPreviewBadge
-          : cleanerScan
-          ? formatStorageBytes(cleanerReclaimable, thw.naValue)
-          : th.hubStatusReady,
-        statusTone: hasCleanerDesktop ? 'ready' : 'standby',
-        metaLine: cleanerScan
-          ? `${cleanerScan.categories.filter((c) => c.supported).length} scan categories`
-          : 'Temp · App Cache · DX Shaders',
+        id: 'aria2',
+        category: 'downloads',
+        name: th.toolAria2Name,
+        purpose: th.toolAria2Purpose,
+        keywords: 'aria2 aria2c download engine multi connection ftp http https json rpc secondary',
+        icon: CloudArrowDown,
+        statusText: aria2StatusLabel,
+        statusTone: aria2Tone,
+        metaLine: aria2Comp?.installedVersion
+          ? `v${aria2Comp.installedVersion} · ${aria2Comp.healthy ? to.aria2RpcVerified : to.aria2RpcNotStarted}`
+          : 'HTTP/HTTPS · FTP · Local JSON-RPC',
         hasInlineConfig: true,
       },
       {
@@ -784,18 +601,6 @@ export function ToolsHubSection({
         metaLine: systemSpecs
           ? `${systemSpecs.source === 'custom' ? th.specsCustomOverride : systemSpecs.source === 'electron' ? th.specsAutoDetected : th.specsBrowserMode}${systemSpecs.ramGB ? ` · ${systemSpecs.ramGB} GB RAM` : ''}`
           : 'Hardware Profiler',
-        hasInlineConfig: true,
-      },
-      {
-        id: 'bench_db',
-        category: 'hardware',
-        name: th.toolBenchDbName,
-        purpose: th.toolBenchDbPurpose,
-        keywords: 'benchmark cpu ram storage latency hardware-db database gpu specs',
-        icon: Database,
-        statusText: `v${dbState?.dbVersion || BUNDLED_HARDWARE_DB_VERSION}`,
-        statusTone: 'builtin',
-        metaLine: `${dbState?.entryCount || BUNDLED_HARDWARE_DATABASE.length} ${th.dbEntriesLabel}`,
         hasInlineConfig: true,
       },
       {
@@ -850,22 +655,16 @@ export function ToolsHubSection({
     torrentConfig.port,
     effectiveTorrentVersion,
     effectiveTorrentWebApiVersion,
-    presentMonSetupState,
-    hasOssDesktop,
-    lhmTool,
-    hasCleanerDesktop,
-    cleanerScan,
     configuredOptionalKeysCount,
     isElectronDeals,
     enableCanRunIt,
     systemSpecs,
-    dbState,
     desktopUpdateState,
     currentVersion,
+    componentSnapshot,
     t,
+    to,
     th,
-    tp,
-    thw,
   ]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -1370,472 +1169,167 @@ export function ToolsHubSection({
       );
     }
 
-    if (toolId === 'presentmon') {
+    if (toolId === 'aria2') {
+      const aria2Comp = componentSnapshot?.components.find((c) => c.id === 'aria2') || null;
+      const isUnsupported =
+        aria2Comp?.status === 'Unsupported' || aria2Comp?.actionNeeded === 'unsupported';
+      const actionMode: 'install' | 'update' | 'repair' | null = isUnsupported
+        ? null
+        : aria2Comp?.installed &&
+          (aria2Comp.actionNeeded === 'repair' || aria2Comp.status === 'Failed' || !aria2Comp.healthy)
+        ? 'repair'
+        : aria2Comp?.installed && aria2Comp.updateAvailable
+        ? 'update'
+        : !aria2Comp?.installed
+        ? 'install'
+        : null;
+
       return (
         <div className="pt-4 mt-4 border-t border-slate-200 dark:border-white/[0.08] space-y-3.5">
+          {!isDesktopApp && (
+            <div className="px-3.5 py-2 rounded-lg bg-sky-50 dark:bg-[#121a26] border border-sky-200 dark:border-[#1a9fff]/25 text-[12px] text-sky-900 dark:text-[#9fb0c7]">
+              {`${t.modeWebPreviewBadge} · ${to.aria2Desc}`}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
               <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">
-                {tp.installedVersionLabel}
+                {to.installedVersionLabel}
               </div>
               <div dir="ltr" className="mt-0.5 text-[13px] font-bold font-mono-tabular text-slate-900 dark:text-white">
-                {presentMonSetupState?.installedVersion
-                  ? `v${presentMonSetupState.installedVersion}`
-                  : tp.notInstalledValue}
+                {aria2Comp?.installedVersion ? `v${aria2Comp.installedVersion}` : tq.notInstalledValue}
               </div>
             </div>
 
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
               <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">
-                {tp.latestVersionLabel}
+                {to.latestVersionLabel}
               </div>
               <div dir="ltr" className="mt-0.5 text-[13px] font-bold font-mono-tabular text-[#0284c7] dark:text-[#38bdf8]">
-                {presentMonSetupState?.latestRelease?.version
-                  ? `v${presentMonSetupState.latestRelease.version}`
-                  : thw.naValue}
+                {aria2Comp?.latestVersion ? `v${aria2Comp.latestVersion}` : thw.naValue}
               </div>
             </div>
 
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06] min-w-0">
               <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">
-                {tp.installPathLabel}
+                {to.locationLabel}
               </div>
               <div
                 dir="ltr"
-                title={presentMonSetupState?.executablePath || undefined}
+                title={aria2Comp?.executablePath || undefined}
                 className="mt-0.5 text-[12px] font-mono-tabular text-slate-700 dark:text-[#cbd5e1] truncate"
               >
-                {presentMonSetupState?.executablePath || tp.notInstalledValue}
+                {aria2Comp?.executablePath || tq.notInstalledValue}
               </div>
             </div>
           </div>
+
+          {aria2Comp?.busy && (
+            <div className="p-3 rounded-lg bg-[var(--sa-accent-soft)] border border-[var(--sa-accent-ring)] space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[12px] font-semibold text-slate-900 dark:text-white">
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <SpinnerGap className="w-4 h-4 animate-spin text-[var(--sa-accent)] shrink-0" />
+                  <span className="truncate">{aria2Comp.statusMessage || to.scanningText}</span>
+                </span>
+                {typeof aria2Comp.progress === 'number' && (
+                  <span dir="ltr" className="font-mono-tabular">
+                    {Math.round(aria2Comp.progress)}%
+                  </span>
+                )}
+              </div>
+              {typeof aria2Comp.progress === 'number' && (
+                <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-[#0b0f14] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[var(--sa-accent)] transition-all duration-200"
+                    style={{ width: `${Math.min(100, Math.max(0, aria2Comp.progress))}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {aria2Comp?.error && (
+            <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-500/40 text-[12px] text-rose-800 dark:text-rose-200 flex items-start gap-2">
+              <WarningCircle weight="fill" className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{aria2Comp.error}</span>
+            </div>
+          )}
+
+          {aria2Comp?.statusMessage && !aria2Comp.error && !aria2Comp.busy && (
+            <p className="text-[12px] text-slate-600 dark:text-[#9cb0c9] leading-relaxed">
+              {aria2Comp.statusMessage}
+            </p>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <button
               type="button"
               onClick={() =>
-                onOpenExternal?.(
-                  presentMonSetupState?.officialReleasesUrl ||
-                    'https://github.com/GameTechDev/PresentMon/releases/latest'
-                )
+                onOpenComponentOfficial
+                  ? onOpenComponentOfficial('aria2')
+                  : onOpenExternal?.('https://github.com/aria2/aria2/releases/latest')
               }
               className="sa-link inline-flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer"
             >
               <ArrowSquareOut className="w-3.5 h-3.5" />
-              <span>{tp.officialReleasesBtn}</span>
+              <span>{to.openOfficialBtn}</span>
             </button>
 
             <div className="flex flex-wrap items-center gap-2">
-              {onOpenPresentMonManager && (
+              {isDesktopApp && onCheckComponent && (
                 <button
                   type="button"
-                  onClick={onOpenPresentMonManager}
-                  className="sa-btn-secondary min-h-[36px] px-3 py-1.5 text-[12px]"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>{tp.managePresentMonBtn}</span>
-                </button>
-              )}
-
-              {isDesktopApp && onCheckPresentMonUpdates && (
-                <button
-                  type="button"
-                  disabled={presentMonSetupState?.stage === 'checking'}
-                  onClick={() => void onCheckPresentMonUpdates()}
+                  disabled={Boolean(aria2Comp?.busy)}
+                  onClick={() => void onCheckComponent('aria2', { force: true })}
                   className="sa-btn-secondary min-h-[36px] px-3 py-1.5 text-[12px] disabled:opacity-55"
                 >
                   <ArrowCounterClockwise
-                    className={`w-3.5 h-3.5 ${
-                      presentMonSetupState?.stage === 'checking' ? 'motion-safe:animate-spin' : ''
-                    }`}
+                    className={`w-3.5 h-3.5 ${aria2Comp?.busy ? 'motion-safe:animate-spin' : ''}`}
                   />
-                  <span>
-                    {presentMonSetupState?.stage === 'checking'
-                      ? tp.checkingBtn
-                      : tp.checkUpdatesBtn}
-                  </span>
+                  <span>{to.checkStatusBtn}</span>
                 </button>
               )}
 
-              {isDesktopApp &&
-                onStartPresentMonInstallOrUpdate &&
-                presentMonSetupState?.actionNeeded === 'update_available' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenPresentMonManager?.();
-                      void onStartPresentMonInstallOrUpdate(true, 'update');
-                    }}
-                    className="sa-btn-primary min-h-[36px] px-3 py-1.5 text-[12px]"
-                  >
-                    <DownloadSimple className="w-3.5 h-3.5" />
-                    <span>{tp.updateNowBtn}</span>
-                  </button>
-                )}
-
-              {isDesktopApp &&
-                onStartPresentMonInstallOrUpdate &&
-                presentMonSetupState?.actionNeeded === 'repair_required' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenPresentMonManager?.();
-                      void onStartPresentMonInstallOrUpdate(true, 'repair');
-                    }}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[12px] font-semibold cursor-pointer"
-                  >
-                    <span>{tp.repairBtn}</span>
-                  </button>
-                )}
-
-              {isDesktopApp &&
-                onStartPresentMonInstallOrUpdate &&
-                !presentMonSetupState?.installed && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenPresentMonManager?.()}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-semibold cursor-pointer"
-                  >
-                    <DownloadSimple className="w-3.5 h-3.5" />
-                    <span>{tp.enablePresentMonBtn}</span>
-                  </button>
-                )}
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    if (toolId === 'lhm') {
-      const targetTool = lhmTool;
-      const isTransferring =
-        targetTool?.stage === 'downloading' ||
-        targetTool?.stage === 'verifying' ||
-        targetTool?.stage === 'installing';
-      const confirmingMode =
-        targetTool && ossPendingConfirm?.toolId === targetTool.id ? ossPendingConfirm.mode : null;
-
-      return (
-        <div className="pt-4 mt-4 border-t border-slate-200 dark:border-white/[0.08] space-y-3.5">
-          {!hasOssDesktop && (
-            <div className="px-3.5 py-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-400/30 text-[12px] text-amber-800 dark:text-amber-200">
-              {thw.ossWebPreviewNote}
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
-              <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">
-                {thw.ossInstalledVersionLabel}
-              </div>
-              <div dir="ltr" className="mt-0.5 text-[13px] font-bold font-mono-tabular text-slate-900 dark:text-white">
-                {targetTool?.installed && targetTool.installedVersion
-                  ? `v${targetTool.installedVersion}`
-                  : thw.ossStatusNotInstalled}
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
-              <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">
-                {thw.ossLatestVersionLabel}
-              </div>
-              <div dir="ltr" className="mt-0.5 text-[13px] font-bold font-mono-tabular text-[#0284c7] dark:text-[#38bdf8]">
-                {targetTool?.latestRelease?.version
-                  ? `v${targetTool.latestRelease.version}`
-                  : thw.naValue}
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
-              <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">License</div>
-              <div dir="ltr" className="mt-0.5 text-[12.5px] font-semibold font-mono-tabular text-slate-800 dark:text-white">
-                {targetTool?.licenseId || 'MPL-2.0'}
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
-              <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">Elevation</div>
-              <div className="mt-0.5 text-[12px] font-semibold text-slate-800 dark:text-[#cbd5e1] truncate">
-                {ossState?.isElevated ? 'Administrator' : 'Standard User'}
-              </div>
-            </div>
-          </div>
-
-          {targetTool?.verification?.sha256Actual && (
-            <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-emerald-700 dark:text-[#34d399]">
-              <ShieldCheck weight="fill" className="w-4 h-4 shrink-0" />
-              <span className="font-semibold">{thw.ossShaVerifiedBadge}</span>
-              <span dir="ltr" className="font-mono-tabular text-slate-500 dark:text-[#8b9bb4] truncate">
-                {targetTool.verification.sha256Actual}
-              </span>
-            </div>
-          )}
-
-          {confirmingMode && targetTool && (
-            <div className="rounded-lg border border-sky-300 dark:border-[#38bdf8]/40 bg-sky-50 dark:bg-[#0e1e2e] p-3 space-y-2">
-              <div className="text-[12.5px] font-bold text-slate-900 dark:text-white">
-                {thw.ossConfirmDownloadTitle}
-              </div>
-              <p className="text-[12px] text-slate-600 dark:text-[#cbd5e1]">
-                {confirmingMode === 'rollback'
-                  ? thw.ossConfirmRollbackDesc
-                  : thw.ossConfirmDownloadDesc}
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
+              {isDesktopApp && aria2Comp?.busy && onCancelComponent && (
                 <button
                   type="button"
-                  onClick={async () => {
-                    if (!ossBridge) return;
-                    setOssPendingConfirm(null);
-                    setOssBusyAction(`${confirmingMode}:${targetTool.id}`);
-                    try {
-                      const res =
-                        confirmingMode === 'rollback'
-                          ? await ossBridge.rollback({ toolId: targetTool.id, userConfirmed: true })
-                          : await ossBridge.installOrUpdate({
-                              toolId: targetTool.id,
-                              userConfirmed: true,
-                            });
-                      if (res?.state) setOssState(res.state);
-                    } finally {
-                      setOssBusyAction(null);
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-[12px] font-semibold cursor-pointer"
-                >
-                  {thw.ossConfirmProceedBtn}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOssPendingConfirm(null)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#171d25] text-[12px] font-semibold cursor-pointer"
-                >
-                  {thw.ossCancelBtn}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-3 text-[12px]">
-              <button
-                type="button"
-                onClick={() =>
-                  hasOssDesktop && ossBridge && targetTool
-                    ? void ossBridge.openExternalLink({ toolId: targetTool.id, kind: 'repository' })
-                    : onOpenExternal?.('https://github.com/LibreHardwareMonitor/LibreHardwareMonitor')
-                }
-                className="sa-link inline-flex items-center gap-1 font-semibold cursor-pointer"
-              >
-                <GitBranch className="w-3.5 h-3.5" />
-                <span>{thw.ossLinkRepo}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  hasOssDesktop && ossBridge && targetTool
-                    ? void ossBridge.openExternalLink({ toolId: targetTool.id, kind: 'source' })
-                    : onOpenExternal?.('https://github.com/LibreHardwareMonitor/LibreHardwareMonitor')
-                }
-                className="sa-link inline-flex items-center gap-1 font-semibold cursor-pointer"
-              >
-                <Code className="w-3.5 h-3.5" />
-                <span>{thw.ossLinkSource}</span>
-              </button>
-              {onNavigateSection && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateSection('hardware')}
-                  className="sa-link inline-flex items-center gap-1 font-semibold cursor-pointer"
-                >
-                  <span>{th.openHardwareMonitorBtn}</span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={!hasOssDesktop || ossBusyAction !== null}
-                onClick={async () => {
-                  if (!ossBridge || !targetTool) return;
-                  setOssBusyAction('check');
-                  try {
-                    const res = await ossBridge.checkUpdates({
-                      toolId: targetTool.id,
-                      force: true,
-                    });
-                    if (res?.state) setOssState(res.state);
-                  } finally {
-                    setOssBusyAction(null);
-                  }
-                }}
-                className="sa-btn-secondary min-h-[36px] px-3 py-1.5 text-[12px] disabled:opacity-50"
-              >
-                <ArrowClockwise className="w-3.5 h-3.5" />
-                <span>{thw.ossCheckUpdatesBtn}</span>
-              </button>
-
-              {isTransferring && targetTool ? (
-                <button
-                  type="button"
-                  onClick={() => void ossBridge?.cancel({ toolId: targetTool.id })}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[var(--sa-btn-radius)] bg-rose-600 text-white text-[12px] font-semibold cursor-pointer"
+                  onClick={() => void onCancelComponent('aria2')}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[12px] font-semibold cursor-pointer"
                 >
                   <XCircle className="w-3.5 h-3.5" />
-                  <span>{thw.ossCancelBtn}</span>
+                  <span>{to.cancelActionBtn}</span>
                 </button>
-              ) : (
-                targetTool && (
-                  <button
-                    type="button"
-                    disabled={!hasOssDesktop || ossBusyAction !== null}
-                    onClick={() => setOssPendingConfirm({ toolId: targetTool.id, mode: 'install' })}
-                    className="sa-btn-primary min-h-[36px] px-3 py-1.5 text-[12px] disabled:opacity-50"
-                  >
-                    <DownloadSimple className="w-3.5 h-3.5" />
-                    <span>
-                      {!targetTool.installed
-                        ? thw.ossInstallBtn
-                        : targetTool.updateAvailable
-                        ? thw.ossUpdateBtn
-                        : thw.ossReinstallBtn}
-                    </span>
-                  </button>
-                )
               )}
-            </div>
-          </div>
-        </div>
-      );
-    }
 
-    if (toolId === 'cleaner') {
-      const selectedList = cleanerScan
-        ? cleanerScan.categories.filter((c) => cleanerSelected.has(c.id))
-        : [];
-      const selectedBytes = selectedList.reduce((acc, c) => acc + (c.estimatedBytes || 0), 0);
-
-      return (
-        <div className="pt-4 mt-4 border-t border-slate-200 dark:border-white/[0.08] space-y-3.5">
-          {!hasCleanerDesktop && (
-            <div className="px-3.5 py-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-400/30 text-[12px] text-amber-800 dark:text-amber-200">
-              {th.cleanerWebNote}
-            </div>
-          )}
-
-          {cleanerResult && (
-            <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-500/40 text-[12px] text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
-              <CheckCircle weight="fill" className="w-4 h-4 shrink-0" />
-              <span>
-                {thw.cleanerReportTitle}:{' '}
-                <strong dir="ltr" className="font-mono-tabular">
-                  {formatStorageBytes(cleanerResult.cleanedBytes, thw.naValue)}
-                </strong>
-              </span>
-            </div>
-          )}
-
-          {cleanerScan && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {cleanerScan.categories.map((cat) => {
-                const checked = cleanerSelected.has(cat.id);
-                return (
-                  <label
-                    key={cat.id}
-                    className={`flex items-center justify-between gap-2.5 p-2.5 rounded-lg border text-[12px] cursor-pointer transition-colors ${
-                      !cat.supported
-                        ? 'opacity-50 cursor-not-allowed bg-slate-50 dark:bg-[#10151c] border-slate-200 dark:border-white/[0.05]'
-                        : checked
-                        ? 'bg-sky-50/70 dark:bg-[#142233] border-[#0284c7]/45 dark:border-[#38bdf8]/45'
-                        : 'bg-slate-50 dark:bg-[#10151c] border-slate-200 dark:border-white/[0.07]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <input
-                        type="checkbox"
-                        disabled={!cat.supported}
-                        checked={checked}
-                        onChange={() =>
-                          setCleanerSelected((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(cat.id)) next.delete(cat.id);
-                            else next.add(cat.id);
-                            return next;
-                          })
-                        }
-                        className="accent-[#0284c7] dark:accent-[#38bdf8]"
-                      />
-                      <span className="font-medium text-slate-800 dark:text-white truncate">
-                        {cat.id.replace(/_/g, ' ')}
-                      </span>
-                    </span>
-                    <span dir="ltr" className="font-mono-tabular font-semibold text-slate-600 dark:text-[#9cb0c9] shrink-0">
-                      {formatStorageBytes(cat.estimatedBytes, thw.naValue)}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          )}
-
-          {cleanerConfirm && (
-            <div className="p-3 rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-[#1e1a12] flex flex-wrap items-center justify-between gap-2.5 text-[12px]">
-              <span className="text-amber-900 dark:text-amber-200 font-semibold">
-                {thw.cleanerConfirmTitle} ({formatStorageBytes(selectedBytes, thw.naValue)})
-              </span>
-              <div className="flex items-center gap-2">
+              {isDesktopApp && !aria2Comp?.busy && aria2Comp?.installed && onVerifyComponent && (
                 <button
                   type="button"
-                  onClick={() => void handleQuickCleanerExecute()}
-                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer"
+                  onClick={() => void onVerifyComponent('aria2')}
+                  className="sa-btn-secondary min-h-[36px] px-3 py-1.5 text-[12px]"
                 >
-                  {thw.cleanerConfirmAction}
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ade80]" />
+                  <span>{to.verifyBtn}</span>
                 </button>
+              )}
+
+              {isDesktopApp && !aria2Comp?.busy && actionMode && (
                 <button
                   type="button"
-                  onClick={() => setCleanerConfirm(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#171d25] font-semibold cursor-pointer"
+                  onClick={() =>
+                    actionMode === 'repair' && onRepairComponent
+                      ? void onRepairComponent('aria2', true)
+                      : void onInstallComponent?.('aria2', true, actionMode)
+                  }
+                  className="sa-btn-primary min-h-[36px] px-3 py-1.5 text-[12px]"
                 >
-                  {t.exitAppCancelBtn}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            {onNavigateSection && (
-              <button
-                type="button"
-                onClick={() => onNavigateSection('hardware')}
-                className="sa-link inline-flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer"
-              >
-                <Broom className="w-3.5 h-3.5" />
-                <span>{th.openPcCleanerBtn}</span>
-              </button>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={!hasCleanerDesktop || cleanerBusy !== null}
-                onClick={() => void handleQuickCleanerScan()}
-                className="sa-btn-primary min-h-[36px] px-3 py-1.5 text-[12px] disabled:opacity-50"
-              >
-                <MagnifyingGlass className="w-3.5 h-3.5" />
-                <span>{cleanerBusy === 'scan' ? thw.cleanerScanningBtn : th.cleanerQuickScanBtn}</span>
-              </button>
-
-              {cleanerScan && selectedList.length > 0 && (
-                <button
-                  type="button"
-                  disabled={!hasCleanerDesktop || cleanerBusy !== null}
-                  onClick={() => setCleanerConfirm(true)}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[var(--sa-btn-radius)] bg-rose-600 hover:bg-rose-700 text-white text-[12px] font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  <Trash className="w-3.5 h-3.5" />
+                  <DownloadSimple className="w-3.5 h-3.5" />
                   <span>
-                    {th.cleanerQuickCleanBtn} ({formatStorageBytes(selectedBytes, thw.naValue)})
+                    {actionMode === 'repair'
+                      ? to.repairNowBtn
+                      : actionMode === 'update'
+                      ? to.updateNowBtn
+                      : to.installNowBtn}
                   </span>
                 </button>
               )}
@@ -2155,56 +1649,6 @@ export function ToolsHubSection({
       );
     }
 
-    if (toolId === 'bench_db') {
-      return (
-        <div className="pt-4 mt-4 border-t border-slate-200 dark:border-white/[0.08] space-y-3.5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
-              <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">{th.dbVersionLabel}</div>
-              <div dir="ltr" className="mt-0.5 text-[13px] font-bold font-mono-tabular text-slate-900 dark:text-white">
-                v{dbState?.dbVersion || BUNDLED_HARDWARE_DB_VERSION}
-              </div>
-            </div>
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
-              <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">{th.dbEntriesLabel}</div>
-              <div dir="ltr" className="mt-0.5 text-[13px] font-bold font-mono-tabular text-[var(--sa-accent)]">
-                {dbState?.entryCount || BUNDLED_HARDWARE_DATABASE.length}
-              </div>
-            </div>
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
-              <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">{thw.ossReleaseDateLabel}</div>
-              <div dir="ltr" className="mt-0.5 text-[12px] font-semibold font-mono-tabular text-slate-700 dark:text-[#cbd5e1] truncate">
-                {(dbState?.lastUpdatedAt || BUNDLED_HARDWARE_DB_UPDATED_AT).slice(0, 10)}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {isDesktopApp && hwIntelBridge && (
-              <button
-                type="button"
-                disabled={isUpdatingDb}
-                onClick={() => void handleCheckDbUpdate()}
-                className="sa-btn-secondary min-h-[36px] px-3 py-1.5 text-[12px] disabled:opacity-50"
-              >
-                <ArrowsClockwise className={`w-3.5 h-3.5 ${isUpdatingDb ? 'motion-safe:animate-spin' : ''}`} />
-                <span>{th.dbCheckUpdateBtn}</span>
-              </button>
-            )}
-            {onNavigateSection && (
-              <button
-                type="button"
-                onClick={() => onNavigateSection('hardware')}
-                className="sa-btn-primary min-h-[36px] px-3.5 py-1.5 text-[12px]"
-              >
-                <span>{th.openBenchmarksBtn}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      );
-    }
-
     return null;
   };
 
@@ -2311,6 +1755,35 @@ export function ToolsHubSection({
               {th.hubSubtitle}
             </p>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isDesktopApp && onCheckAllComponents && (
+            <button
+              type="button"
+              disabled={isCheckingAllComponents}
+              onClick={() => void onCheckAllComponents()}
+              className="sa-btn-secondary min-h-[36px] px-3 py-1.5 text-[12px] disabled:opacity-55"
+            >
+              <ArrowsClockwise
+                className={`w-3.5 h-3.5 ${isCheckingAllComponents ? 'motion-safe:animate-spin' : ''}`}
+              />
+              <span>
+                {isCheckingAllComponents ? th.checkingComponentsBtn : th.checkAllComponentsBtn}
+              </span>
+            </button>
+          )}
+
+          {onReplayOnboarding && (
+            <button
+              type="button"
+              onClick={onReplayOnboarding}
+              className="sa-btn-primary min-h-[36px] px-3 py-1.5 text-[12px]"
+            >
+              <Sparkle className="w-3.5 h-3.5" />
+              <span>{th.launchSetupWizardBtn}</span>
+            </button>
+          )}
         </div>
       </div>
 

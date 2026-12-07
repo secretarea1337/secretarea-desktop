@@ -1,0 +1,1862 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const netTcp = require('net');
+const http = require('http');
+const crypto = require('crypto');
+const { execFile, spawn } = require('child_process');
+const zlib = require('zlib');
+let electronApi = {};
+try {
+  electronApi = require('electron');
+} catch {
+  electronApi = {};
+}
+const { app, net, shell } = electronApi;
+
+const MAX_ZIP_ENTRY_BYTES = 250 * 1024 * 1024;
+const MAX_ZIP_ENTRIES = 4096;
+
+function findZipEocdOffset(buf) {
+  const minOffset = Math.max(0, buf.length - (22 + 65535));
+  for (let i = buf.length - 22; i >= minOffset; i -= 1) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      const commentLen = buf.readUInt16LE(i + 20);
+      if (i + 22 + commentLen === buf.length) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function getSafeZipEntryPath(rawName, resolvedDestRoot) {
+  if (typeof rawName !== 'string' || !rawName || rawName.includes('\0')) {
+    return null;
+  }
+  const normalized = rawName.replace(/\\/g, '/');
+  if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) {
+    return null;
+  }
+  const segments = normalized.split('/').filter(Boolean);
+  if (segments.length === 0 || segments.some((seg) => seg === '..' || seg === '.')) {
+    return null;
+  }
+  const targetPath = path.resolve(resolvedDestRoot, ...segments);
+  const rootPrefix = resolvedDestRoot.endsWith(path.sep)
+    ? resolvedDestRoot
+    : resolvedDestRoot + path.sep;
+  if (targetPath !== resolvedDestRoot && !targetPath.startsWith(rootPrefix)) {
+    return null;
+  }
+  return { targetPath, isDirectory: normalized.endsWith('/') };
+}
+
+async function extractZipArchiveSafely(zipPath, destDir, fsOverride = fs) {
+  const zipBuf = await fsOverride.promises.readFile(zipPath);
+  if (!Buffer.isBuffer(zipBuf) || zipBuf.length < 22) {
+    throw new Error('Downloaded file is not a valid ZIP archive.');
+  }
+  const eocdOffset = findZipEocdOffset(zipBuf);
+  if (eocdOffset < 0) {
+    throw new Error('ZIP End-of-Central-Directory record was not found.');
+  }
+
+  const totalEntries = zipBuf.readUInt16LE(eocdOffset + 10);
+  const centralDirSize = zipBuf.readUInt32LE(eocdOffset + 12);
+  const centralDirOffset = zipBuf.readUInt32LE(eocdOffset + 16);
+  if (totalEntries > MAX_ZIP_ENTRIES) {
+    throw new Error('ZIP archive exceeds maximum entry count.');
+  }
+  if (centralDirOffset + centralDirSize > eocdOffset) {
+    throw new Error('ZIP central directory bounds are corrupted.');
+  }
+
+  const resolvedDestRoot = path.resolve(destDir);
+  await fsOverride.promises.mkdir(resolvedDestRoot, { recursive: true });
+
+  let cursor = centralDirOffset;
+  let totalExtractedBytes = 0;
+
+  for (let idx = 0; idx < totalEntries; idx += 1) {
+    if (cursor + 46 > centralDirOffset + centralDirSize) {
+      throw new Error('Truncated ZIP central directory header.');
+    }
+    if (zipBuf.readUInt32LE(cursor) !== 0x02014b50) {
+      throw new Error('Invalid ZIP central directory signature.');
+    }
+
+    const compressionMethod = zipBuf.readUInt16LE(cursor + 10);
+    const compressedSize = zipBuf.readUInt32LE(cursor + 20);
+    const uncompressedSize = zipBuf.readUInt32LE(cursor + 24);
+    const fileNameLen = zipBuf.readUInt16LE(cursor + 28);
+    const extraLen = zipBuf.readUInt16LE(cursor + 30);
+    const commentLen = zipBuf.readUInt16LE(cursor + 32);
+    const externalAttrs = zipBuf.readUInt32LE(cursor + 38);
+    const localHeaderOffset = zipBuf.readUInt32LE(cursor + 42);
+
+    const headerEnd = cursor + 46 + fileNameLen + extraLen + commentLen;
+    if (headerEnd > centralDirOffset + centralDirSize) {
+      throw new Error('Corrupted ZIP entry metadata bounds.');
+    }
+
+    const entryName = zipBuf.subarray(cursor + 46, cursor + 46 + fileNameLen).toString('utf8');
+    cursor = headerEnd;
+
+    // Ignore symlinks stored via POSIX mode bits (S_IFLNK = 0o120000)
+    const unixMode = (externalAttrs >>> 16) & 0o170000;
+    if (unixMode === 0o120000) {
+      continue;
+    }
+
+    const safeEntry = getSafeZipEntryPath(entryName, resolvedDestRoot);
+    if (!safeEntry) {
+      // Strictly skip Zip-Slip traversal or absolute-path entries
+      continue;
+    }
+    const { targetPath, isDirectory } = safeEntry;
+    if (isDirectory) {
+      await fsOverride.promises.mkdir(targetPath, { recursive: true });
+      continue;
+    }
+
+    if (uncompressedSize > MAX_ZIP_ENTRY_BYTES || totalExtractedBytes + uncompressedSize > MAX_ZIP_ENTRY_BYTES) {
+      throw new Error('ZIP archive uncompressed size exceeds safety limit.');
+    }
+
+    if (localHeaderOffset + 30 > zipBuf.length || zipBuf.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw new Error(`Invalid ZIP local file header for ${entryName}`);
+    }
+    const localNameLen = zipBuf.readUInt16LE(localHeaderOffset + 26);
+    const localExtraLen = zipBuf.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    const dataEnd = dataStart + compressedSize;
+    if (dataEnd > zipBuf.length) {
+      throw new Error(`Truncated compressed payload for ${entryName}`);
+    }
+
+    const compressedSlice = zipBuf.subarray(dataStart, dataEnd);
+    let extractedData;
+    if (compressionMethod === 0) {
+      extractedData = compressedSlice;
+    } else if (compressionMethod === 8) {
+      extractedData = zlib.inflateRawSync(compressedSlice);
+    } else {
+      throw new Error(`Unsupported ZIP compression method (${compressionMethod}) for ${entryName}`);
+    }
+
+    if (extractedData.length !== uncompressedSize) {
+      throw new Error(`ZIP size mismatch for ${entryName}`);
+    }
+    totalExtractedBytes += extractedData.length;
+
+    await fsOverride.promises.mkdir(path.dirname(targetPath), { recursive: true });
+    await fsOverride.promises.writeFile(targetPath, extractedData);
+  }
+}
+
+const GITHUB_ARIA2_API_LATEST = 'https://api.github.com/repos/aria2/aria2/releases/latest';
+const OFFICIAL_ARIA2_RELEASES_URL = 'https://github.com/aria2/aria2/releases/latest';
+const OFFICIAL_ARIA2_DOCS_URL = 'https://aria2.github.io/';
+const ARIA2_LICENSE_ID = 'GPL-2.0-or-later';
+const MIN_ARIA2_BIN_BYTES = 256 * 1024;
+const AUTO_CHECK_COOLDOWN_MS = 12 * 60 * 60 * 1000;
+
+const ALLOWED_ARIA2_HOSTS = new Set([
+  'api.github.com',
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'codeload.github.com',
+  'github-releases.githubusercontent.com',
+]);
+
+function isAllowedAria2Url(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    return ALLOWED_ARIA2_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function normalizeVersionString(raw) {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .trim()
+    .replace(/^v/i, '')
+    .replace(/^release-/i, '');
+  const match = cleaned.match(/(\d+\.\d+\.\d+(?:\.\d+)?)/);
+  return match ? match[1] : null;
+}
+
+function parseAria2CliVersion(stdout) {
+  if (typeof stdout !== 'string' || !stdout.trim()) return null;
+  const match = stdout.match(/aria2\s+version\s+([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)/i);
+  if (match) return normalizeVersionString(match[1]);
+  return normalizeVersionString(stdout.split(/\r?\n/)[0] || '');
+}
+
+function compareSemver(a, b) {
+  const va = String(a || '')
+    .split('.')
+    .map((n) => parseInt(n, 10) || 0);
+  const vb = String(b || '')
+    .split('.')
+    .map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(va.length, vb.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const na = va[i] || 0;
+    const nb = vb[i] || 0;
+    if (na > nb) return 1;
+    if (na < nb) return -1;
+  }
+  return 0;
+}
+
+function parseDigestString(rawDigest) {
+  if (typeof rawDigest !== 'string') return null;
+  const match = rawDigest.trim().match(/^sha256:([a-fA-F0-9]{64})$/);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function parseSha256ForFile(checksumText, fileName) {
+  if (typeof checksumText !== 'string' || !checksumText.trim() || !fileName) return null;
+  const lowerTarget = String(fileName).toLowerCase();
+  const baseTarget = path.basename(lowerTarget);
+  const lines = checksumText.split(/\r?\n/);
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const stdMatch = trimmed.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+    if (stdMatch) {
+      const hash = stdMatch[1].toLowerCase();
+      const candidate = stdMatch[2].trim().toLowerCase().replace(/^[*./\\]+/, '');
+      if (candidate === lowerTarget || path.basename(candidate) === baseTarget) {
+        return hash;
+      }
+    }
+    if (trimmed.toLowerCase().includes(baseTarget)) {
+      const anyHash = trimmed.match(/\b([a-fA-F0-9]{64})\b/);
+      if (anyHash) return anyHash[1].toLowerCase();
+    }
+  }
+  return null;
+}
+
+function verifyPeHeaderSync(filePath, fsAdapter = fs) {
+  try {
+    const fd = fsAdapter.openSync(filePath, 'r');
+    try {
+      const buf = Buffer.alloc(2);
+      const readBytes = fsAdapter.readSync(fd, buf, 0, 2, 0);
+      return readBytes === 2 && buf[0] === 0x4d && buf[1] === 0x5a;
+    } finally {
+      fsAdapter.closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+}
+
+function isBinarySignatureValidSync(filePath, platform, fsAdapter = fs) {
+  try {
+    const st = fsAdapter.lstatSync(filePath);
+    if (st.isSymbolicLink() || !st.isFile()) return false;
+    if (st.size < MIN_ARIA2_BIN_BYTES) return false;
+    if (platform === 'win32') {
+      return verifyPeHeaderSync(filePath, fsAdapter);
+    }
+    const fd = fsAdapter.openSync(filePath, 'r');
+    try {
+      const buf = Buffer.alloc(4);
+      const readBytes = fsAdapter.readSync(fd, buf, 0, 4, 0);
+      if (readBytes < 4) return false;
+      // ELF on Linux, Mach-O / FAT binary on macOS, or shell wrapper in tests
+      if (platform === 'linux') {
+        return (
+          (buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) ||
+          (buf[0] === 0x23 && buf[1] === 0x21)
+        );
+      }
+      if (platform === 'darwin') {
+        const magic = buf.readUInt32BE(0);
+        const magicLE = buf.readUInt32LE(0);
+        return (
+          magic === 0xcafebabe ||
+          magic === 0xfeedface ||
+          magic === 0xfeedfacf ||
+          magicLE === 0xfeedface ||
+          magicLE === 0xfeedfacf ||
+          (buf[0] === 0x23 && buf[1] === 0x21)
+        );
+      }
+      return true;
+    } finally {
+      fsAdapter.closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+}
+
+function selectBestAria2ReleaseAsset(releaseJson, platform = process.platform, arch = process.arch) {
+  if (!releaseJson || typeof releaseJson !== 'object') return null;
+  const tagName = String(releaseJson.tag_name || releaseJson.name || '').trim();
+  const version = normalizeVersionString(tagName);
+  if (!version) return null;
+
+  const assets = Array.isArray(releaseJson.assets) ? releaseJson.assets : [];
+  if (platform === 'win32') {
+    const want64 = arch === 'x64' || arch === 'arm64';
+    const zipCandidates = assets.filter((a) => {
+      const name = String(a?.name || '').toLowerCase();
+      return (
+        name.endsWith('.zip') &&
+        name.includes('aria2') &&
+        name.includes('win') &&
+        !name.includes('src') &&
+        isAllowedAria2Url(a?.browser_download_url)
+      );
+    });
+
+    if (zipCandidates.length === 0) return null;
+
+    const scoreWin = (asset) => {
+      const n = String(asset.name || '').toLowerCase();
+      let score = 0;
+      if (want64 && n.includes('64bit')) score += 20;
+      if (!want64 && n.includes('32bit')) score += 20;
+      if (want64 && n.includes('win-64bit-build')) score += 10;
+      if (!want64 && n.includes('win-32bit-build')) score += 10;
+      return score;
+    };
+
+    zipCandidates.sort((a, b) => scoreWin(b) - scoreWin(a));
+    const chosen = zipCandidates[0];
+    if (!chosen) return null;
+
+    const checksumAsset = assets.find((a) => {
+      const n = String(a?.name || '').toLowerCase();
+      return (
+        (n === `${String(chosen.name || '').toLowerCase()}.sha256` ||
+          n.includes('sha256') ||
+          n.includes('checksum')) &&
+        isAllowedAria2Url(a?.browser_download_url)
+      );
+    });
+
+    const digestFromAsset = parseDigestString(chosen.digest);
+    const digestFromBody = parseSha256ForFile(String(releaseJson.body || ''), chosen.name);
+
+    return {
+      version,
+      tagName: tagName || `release-${version}`,
+      assetName: chosen.name,
+      downloadUrl: chosen.browser_download_url,
+      size: Number(chosen.size || 0),
+      checksumUrl: checksumAsset?.browser_download_url || null,
+      expectedSha256: digestFromAsset || digestFromBody || null,
+      publishedAt: releaseJson.published_at || null,
+      releaseUrl: isAllowedAria2Url(releaseJson.html_url)
+        ? releaseJson.html_url
+        : OFFICIAL_ARIA2_RELEASES_URL,
+      packageKind: 'zip',
+      platformSupportedAsset: true,
+    };
+  }
+
+  // Official aria2 GitHub releases provide source tarballs (.tar.xz / .tar.bz2) on Linux/macOS rather than precompiled binaries.
+  return {
+    version,
+    tagName: tagName || `release-${version}`,
+    assetName: null,
+    downloadUrl: null,
+    size: 0,
+    checksumUrl: null,
+    expectedSha256: null,
+    publishedAt: releaseJson.published_at || null,
+    releaseUrl: isAllowedAria2Url(releaseJson.html_url)
+      ? releaseJson.html_url
+      : OFFICIAL_ARIA2_RELEASES_URL,
+    packageKind: 'package_manager',
+    platformSupportedAsset: false,
+  };
+}
+
+function evaluateAria2VersionAction({ installed, healthy, installedVersion, latestVersion }) {
+  if (!installed) {
+    return { actionNeeded: 'install_required', updateAvailable: false, newerInstalled: false };
+  }
+  if (!healthy) {
+    return { actionNeeded: 'repair_required', updateAvailable: false, newerInstalled: false };
+  }
+  if (!latestVersion || !installedVersion) {
+    return { actionNeeded: 'up_to_date', updateAvailable: false, newerInstalled: false };
+  }
+  const cmp = compareSemver(installedVersion, latestVersion);
+  if (cmp === 0) {
+    return { actionNeeded: 'up_to_date', updateAvailable: false, newerInstalled: false };
+  }
+  if (cmp > 0) {
+    return { actionNeeded: 'newer_installed', updateAvailable: false, newerInstalled: true };
+  }
+  return { actionNeeded: 'update_available', updateAvailable: true, newerInstalled: false };
+}
+
+function findAria2BinaryInExtractedDir(rootDir, binaryName, fsAdapter = fs, depth = 0) {
+  if (!rootDir || !fsAdapter.existsSync(rootDir) || depth > 4) return null;
+  const entries = fsAdapter.readdirSync(rootDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = path.join(rootDir, entry.name);
+    if (entry.isSymbolicLink()) continue;
+    if (entry.isFile() && entry.name.toLowerCase() === binaryName.toLowerCase()) {
+      return full;
+    }
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+    const found = findAria2BinaryInExtractedDir(path.join(rootDir, entry.name), binaryName, fsAdapter, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+function scrubAria2Secrets(text, secret) {
+  let out = String(text || '');
+  if (secret) {
+    out = out.split(secret).join('[redacted]');
+  }
+  return out
+    .replace(/(--rpc-secret=)[^\s]+/gi, '$1[redacted]')
+    .replace(/(token:)[^\s"',]+/gi, '$1[redacted]');
+}
+
+function createAria2Manager({
+  getMainWindow,
+  getUserDataPath,
+  readSettings,
+  writeSettings,
+  platformOverride,
+  archOverride,
+  fsModule,
+  osModule,
+  envOverride,
+  execFileFn,
+  spawnFn,
+  fetchFn,
+  portFinderFn,
+  httpRequestFn,
+  systemPackageInstallFn,
+  onStateChange,
+} = {}) {
+  const fsImpl = fsModule || fs;
+  const osImpl = osModule || os;
+  const envImpl = envOverride || process.env;
+  const effectivePlatform = platformOverride || process.platform;
+  const effectiveArch = archOverride || process.arch;
+  const execFileImpl = execFileFn || execFile;
+  const spawnImpl = spawnFn || spawn;
+  const fetchImpl =
+    fetchFn ||
+    (net && typeof net.fetch === 'function' ? (url, opts) => net.fetch(url, opts) : globalThis.fetch);
+
+  const binaryFilename = effectivePlatform === 'win32' ? 'aria2c.exe' : 'aria2c';
+
+  let state = {
+    stage: 'idle',
+    installed: false,
+    healthy: false,
+    verified: false,
+    executablePath: null,
+    installSource: null, // 'managed' | 'system' | null
+    installedVersion: null,
+    latestRelease: null,
+    actionNeeded: 'unknown', // 'up_to_date' | 'newer_installed' | 'update_available' | 'install_required' | 'repair_required' | 'manual_required' | 'unknown'
+    updateAvailable: false,
+    newerInstalled: false,
+    platform: effectivePlatform,
+    arch: effectiveArch,
+    licenseId: ARIA2_LICENSE_ID,
+    officialReleasesUrl: OFFICIAL_ARIA2_RELEASES_URL,
+    officialDocsUrl: OFFICIAL_ARIA2_DOCS_URL,
+    progressPercent: null,
+    downloadedBytes: 0,
+    totalBytes: 0,
+    speedBytesPerSec: 0,
+    statusMessage: null,
+    error: null,
+    lastCheckedAt: null,
+    lastVerifiedAt: null,
+    rpcReady: false,
+    processRunning: false,
+    recentlyInstalled: false,
+    recentlyUpdated: false,
+    checksumVerified: false,
+    sha256Actual: null,
+    backupAvailable: false,
+    platformNote:
+      effectivePlatform === 'win32'
+        ? null
+        : 'Official aria2 GitHub releases ship Windows binaries and source archives; on macOS/Linux SecretArea uses a system-installed aria2c (or Homebrew where available).',
+  };
+
+  let activeAbortController = null;
+  let activeInstallPromise = null;
+  let activeCheckPromise = null;
+  let activeDaemonStartPromise = null;
+  let daemonProcess = null;
+  let rpcPort = null;
+  let rpcSecret = null;
+  let rpcIdCounter = 1;
+  let isShuttingDown = false;
+  let lastDesiredDir = null;
+
+  function resolveUserDataDir() {
+    if (typeof getUserDataPath === 'function') return getUserDataPath();
+    if (app && typeof app.getPath === 'function') return app.getPath('userData');
+    return path.join(osImpl.tmpdir(), 'secretarea-desktop');
+  }
+
+  function getAria2RootDir() {
+    return path.join(resolveUserDataDir(), 'tools', 'aria2');
+  }
+
+  function getCurrentDir() {
+    return path.join(getAria2RootDir(), 'current');
+  }
+
+  function getBackupDir() {
+    return path.join(getAria2RootDir(), 'backup');
+  }
+
+  function getStagingDir() {
+    return path.join(getAria2RootDir(), 'staging');
+  }
+
+  function getManagedBinaryPath() {
+    return path.join(getCurrentDir(), binaryFilename);
+  }
+
+  function getManifestPath() {
+    return path.join(getCurrentDir(), 'aria2-manifest.json');
+  }
+
+  function getDefaultDownloadsDir() {
+    const settings = typeof readSettings === 'function' ? readSettings() : {};
+    if (typeof settings?.downloadFolder === 'string' && settings.downloadFolder.trim()) {
+      return settings.downloadFolder.trim();
+    }
+    try {
+      if (app && typeof app.getPath === 'function') {
+        return path.join(app.getPath('downloads'), 'SecretArea');
+      }
+    } catch {
+      // ignore
+    }
+    return path.join(osImpl.homedir(), 'Downloads', 'SecretArea');
+  }
+
+  function emitState() {
+    const snap = getState();
+    const win = typeof getMainWindow === 'function' ? getMainWindow() : null;
+    if (win && !win.isDestroyed?.() && win.webContents) {
+      win.webContents.send('aria2-setup:status', snap);
+    }
+    if (typeof onStateChange === 'function') {
+      try {
+        onStateChange(snap);
+      } catch {
+        // ignore observer error
+      }
+    }
+  }
+
+  function patchState(patch, broadcast = true) {
+    state = {
+      ...state,
+      ...patch,
+      error: patch.error !== undefined ? scrubAria2Secrets(patch.error, rpcSecret) : state.error,
+    };
+    if (patch.error === null) {
+      state.error = null;
+    }
+    if (broadcast) emitState();
+    return getState();
+  }
+
+  function getState() {
+    // SECURITY: NEVER include rpcSecret or internal rpcPort in any returned state object.
+    return {
+      ...state,
+      latestRelease: state.latestRelease ? { ...state.latestRelease } : null,
+      backupAvailable: fsImpl.existsSync(path.join(getBackupDir(), binaryFilename)),
+    };
+  }
+
+  function readManifest() {
+    try {
+      const mPath = getManifestPath();
+      if (!fsImpl.existsSync(mPath)) return null;
+      return JSON.parse(fsImpl.readFileSync(mPath, 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  function writeManifest(data) {
+    try {
+      const mPath = getManifestPath();
+      fsImpl.mkdirSync(path.dirname(mPath), { recursive: true });
+      fsImpl.writeFileSync(mPath, JSON.stringify(data, null, 2), 'utf8');
+    } catch {
+      // ignore
+    }
+  }
+
+  const ALLOWED_SETUP_MODES = new Set(['auto', 'install', 'update', 'repair', 'reinstall']);
+
+  function normalizeSetupMode(rawMode) {
+    const clean = String(rawMode || 'auto').trim().toLowerCase();
+    return ALLOWED_SETUP_MODES.has(clean) ? clean : 'auto';
+  }
+
+  function getPidFilePath() {
+    return path.join(getAria2RootDir(), 'aria2-daemon.pid');
+  }
+
+  function writePidFileSafe(pid, executablePath) {
+    if (!Number.isSafeInteger(pid) || pid <= 1) return;
+    try {
+      const pFile = getPidFilePath();
+      fsImpl.mkdirSync(path.dirname(pFile), { recursive: true });
+      fsImpl.writeFileSync(
+        pFile,
+        JSON.stringify({
+          pid,
+          executablePath: String(executablePath || ''),
+          startedAt: Date.now(),
+        }),
+        'utf8'
+      );
+    } catch {
+      // ignore pid file write errors
+    }
+  }
+
+  function removePidFileSafe() {
+    try {
+      const pFile = getPidFilePath();
+      if (fsImpl.existsSync(pFile)) {
+        fsImpl.rmSync(pFile, { force: true });
+      }
+    } catch {
+      // ignore pid file cleanup errors
+    }
+  }
+
+  async function cleanupOrphanedInstallArtifacts() {
+    if (!activeInstallPromise) {
+      const rootDir = getAria2RootDir();
+      for (const staleDir of [getStagingDir(), path.join(rootDir, 'install-staging')]) {
+        try {
+          if (fsImpl.existsSync(staleDir)) {
+            fsImpl.rmSync(staleDir, { recursive: true, force: true });
+          }
+        } catch {
+          // ignore stale dir removal failure
+        }
+      }
+    }
+
+    if (daemonProcess) return;
+    const pidPath = getPidFilePath();
+    if (!fsImpl.existsSync(pidPath)) return;
+
+    try {
+      const raw = JSON.parse(fsImpl.readFileSync(pidPath, 'utf8'));
+      const pid = Number(raw?.pid);
+      if (Number.isSafeInteger(pid) && pid > 1 && pid !== process.pid) {
+        let confirmedAria2Process = false;
+        if (effectivePlatform === 'win32') {
+          const check = await runExecFileAsync(
+            'tasklist.exe',
+            ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'],
+            2500
+          );
+          confirmedAria2Process = check.ok && /aria2c\.exe/i.test(check.stdout);
+        } else {
+          const check = await runExecFileAsync('ps', ['-p', String(pid), '-o', 'comm='], 2500);
+          confirmedAria2Process = check.ok && /(?:^|\/)aria2c\b/i.test(check.stdout.trim());
+        }
+        if (confirmedAria2Process) {
+          try {
+            process.kill(pid, 'SIGTERM');
+          } catch {
+            // ignore if process already exited
+          }
+        }
+      }
+    } catch {
+      // ignore invalid pid file
+    } finally {
+      removePidFileSafe();
+    }
+  }
+
+  function runExecFileAsync(cmd, args, timeoutMs = 4500) {
+    return new Promise((resolve) => {
+      execFileImpl(
+        cmd,
+        args,
+        { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 },
+        (err, stdout, stderr) => {
+          resolve({
+            ok: !err,
+            code: err?.code ?? 0,
+            stdout: String(stdout || ''),
+            stderr: String(stderr || ''),
+          });
+        }
+      );
+    });
+  }
+
+  async function probeExecutable(binPath) {
+    if (!binPath || !fsImpl.existsSync(binPath)) {
+      return { exists: false, healthy: false, version: null, issue: 'Binary not found.' };
+    }
+    if (!isBinarySignatureValidSync(binPath, effectivePlatform, fsImpl)) {
+      return {
+        exists: true,
+        healthy: false,
+        version: null,
+        issue: 'Executable failed size or binary format check.',
+      };
+    }
+    const res = await runExecFileAsync(binPath, ['--version'], 4000);
+    const combined = `${res.stdout}\n${res.stderr}`.trim();
+    const version = parseAria2CliVersion(combined);
+    if (!res.ok && !version) {
+      return {
+        exists: true,
+        healthy: false,
+        version: null,
+        issue: 'aria2c --version failed to execute cleanly.',
+      };
+    }
+    return {
+      exists: true,
+      healthy: true,
+      version: version || null,
+      issue: null,
+    };
+  }
+
+  function findSystemAria2Candidates() {
+    const candidates = [];
+    const seen = new Set();
+    const push = (p) => {
+      if (!p) return;
+      const resolved = path.resolve(p);
+      if (!seen.has(resolved.toLowerCase())) {
+        seen.add(resolved.toLowerCase());
+        candidates.push(resolved);
+      }
+    };
+
+    const pathVal = String(envImpl.PATH || envImpl.Path || '');
+    const sep = effectivePlatform === 'win32' ? ';' : ':';
+    for (const entry of pathVal.split(sep)) {
+      const clean = entry.trim().replace(/^"|"$/g, '');
+      if (!clean) continue;
+      push(path.join(clean, binaryFilename));
+    }
+
+    if (effectivePlatform === 'darwin') {
+      push('/opt/homebrew/bin/aria2c');
+      push('/usr/local/bin/aria2c');
+      push('/opt/local/bin/aria2c');
+    } else if (effectivePlatform === 'linux') {
+      push('/usr/bin/aria2c');
+      push('/usr/local/bin/aria2c');
+      push('/snap/bin/aria2c');
+    } else if (effectivePlatform === 'win32') {
+      const localAppData = envImpl.LOCALAPPDATA || path.join(osImpl.homedir(), 'AppData', 'Local');
+      const programFiles = envImpl.ProgramFiles || 'C:\\Program Files';
+      push(path.join(programFiles, 'aria2', 'aria2c.exe'));
+      push(path.join(localAppData, 'Programs', 'aria2', 'aria2c.exe'));
+      push(path.join(osImpl.homedir(), 'scoop', 'apps', 'aria2', 'current', 'aria2c.exe'));
+      push('C:\\ProgramData\\chocolatey\\bin\\aria2c.exe');
+    }
+
+    return candidates;
+  }
+
+  async function detectInstalledAria2() {
+    const managedPath = getManagedBinaryPath();
+    const manifest = readManifest();
+    if (fsImpl.existsSync(managedPath)) {
+      const probe = await probeExecutable(managedPath);
+      return {
+        installed: true,
+        healthy: probe.healthy,
+        executablePath: managedPath,
+        installSource: 'managed',
+        installedVersion: probe.version || manifest?.version || null,
+        checksumVerified: Boolean(manifest?.checksumVerified),
+        sha256Actual: manifest?.sha256Actual || null,
+        issue: probe.issue,
+      };
+    }
+
+    let firstUnhealthy = null;
+    for (const candidate of findSystemAria2Candidates()) {
+      if (!fsImpl.existsSync(candidate)) continue;
+      const probe = await probeExecutable(candidate);
+      const dto = {
+        installed: true,
+        healthy: probe.healthy,
+        executablePath: candidate,
+        installSource: 'system',
+        installedVersion: probe.version || null,
+        checksumVerified: false,
+        sha256Actual: null,
+        issue: probe.issue,
+      };
+      if (probe.healthy) {
+        return dto;
+      }
+      if (!firstUnhealthy) {
+        firstUnhealthy = dto;
+      }
+    }
+    if (firstUnhealthy) {
+      return firstUnhealthy;
+    }
+
+    return {
+      installed: false,
+      healthy: false,
+      executablePath: null,
+      installSource: null,
+      installedVersion: null,
+      checksumVerified: false,
+      sha256Actual: null,
+      issue: null,
+    };
+  }
+
+  async function fetchJsonWithCheck(url, signal) {
+    if (!isAllowedAria2Url(url)) {
+      throw new Error('Blocked untrusted URL while querying aria2 release metadata.');
+    }
+    const res = await fetchImpl(url, {
+      signal,
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'SecretArea-Desktop/aria2-manager',
+        Accept: 'application/vnd.github+json',
+      },
+    });
+    if (res.url && !isAllowedAria2Url(res.url)) {
+      throw new Error('Blocked untrusted redirect destination while querying aria2 release metadata.');
+    }
+    if (!res.ok) {
+      throw new Error(`Official aria2 release lookup returned HTTP ${res.status}`);
+    }
+    return res.json();
+  }
+
+  async function fetchTextWithCheck(url, signal) {
+    if (!isAllowedAria2Url(url)) {
+      throw new Error('Blocked untrusted checksum URL.');
+    }
+    const res = await fetchImpl(url, {
+      signal,
+      redirect: 'follow',
+      headers: { 'User-Agent': 'SecretArea-Desktop/aria2-manager' },
+    });
+    if (res.url && !isAllowedAria2Url(res.url)) {
+      throw new Error('Blocked untrusted redirect destination for checksum URL.');
+    }
+    if (!res.ok) return null;
+    return res.text();
+  }
+
+  async function fetchLatestRelease(signal) {
+    const releaseJson = await fetchJsonWithCheck(GITHUB_ARIA2_API_LATEST, signal);
+    const selected = selectBestAria2ReleaseAsset(releaseJson, effectivePlatform, effectiveArch);
+    if (!selected) {
+      throw new Error('Could not parse latest aria2 release metadata.');
+    }
+    if (!selected.expectedSha256 && selected.checksumUrl) {
+      try {
+        const text = await fetchTextWithCheck(selected.checksumUrl, signal);
+        if (text && selected.assetName) {
+          selected.expectedSha256 = parseSha256ForFile(text, selected.assetName);
+        }
+      } catch {
+        // non-fatal if companion checksum fetch fails
+      }
+    }
+    return selected;
+  }
+
+  async function checkStatus({ force = false } = {}) {
+    if (activeCheckPromise) return activeCheckPromise;
+
+    activeCheckPromise = (async () => {
+      patchState({ stage: 'checking', error: null });
+      const detected = await detectInstalledAria2();
+      let latestRelease = state.latestRelease;
+      let lookupError = null;
+
+      const settings = typeof readSettings === 'function' ? readSettings() : {};
+      const lastMeta = settings?.aria2Manager || {};
+      const recentlyChecked =
+        !force &&
+        latestRelease &&
+        lastMeta.lastCheckedAt &&
+        Date.now() - Number(lastMeta.lastCheckedAt) < AUTO_CHECK_COOLDOWN_MS;
+
+      if (!recentlyChecked) {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort('timeout'), 8000);
+          try {
+            latestRelease = await fetchLatestRelease(ctrl.signal);
+          } finally {
+            clearTimeout(timer);
+          }
+        } catch (err) {
+          lookupError = err instanceof Error ? err.message : 'Unable to reach GitHub Releases.';
+        }
+      }
+
+      const evalRes = evaluateAria2VersionAction({
+        installed: detected.installed,
+        healthy: detected.healthy,
+        installedVersion: detected.installedVersion,
+        latestVersion: latestRelease?.version || null,
+      });
+
+      const rpcAlive = await pingDaemonSafe();
+      const now = Date.now();
+      if (typeof writeSettings === 'function') {
+        try {
+          writeSettings({
+            aria2Manager: {
+              ...lastMeta,
+              lastCheckedAt: now,
+              installedVersion: detected.installedVersion || null,
+            },
+          });
+        } catch {
+          // ignore
+        }
+      }
+
+      let finalAction = evalRes.actionNeeded;
+      if (
+        finalAction === 'install_required' &&
+        effectivePlatform !== 'win32' &&
+        !hasHomebrewAvailableSync()
+      ) {
+        finalAction = 'manual_required';
+      }
+
+      const readyNow = Boolean(detected.installed && detected.healthy);
+      const statusMessage = !detected.installed
+        ? lookupError ||
+          (finalAction === 'manual_required'
+            ? 'Install aria2 via your OS package manager (e.g. brew install aria2 or apt install aria2).'
+            : 'aria2 is not installed yet.')
+        : !detected.healthy
+        ? detected.issue || 'aria2 binary failed verification and needs repair.'
+        : evalRes.updateAvailable
+        ? `aria2 v${latestRelease.version} update is available (installed v${detected.installedVersion || '?'}).`
+        : evalRes.newerInstalled
+        ? `aria2 v${detected.installedVersion} is installed (newer than release v${latestRelease?.version}).`
+        : `aria2 v${detected.installedVersion || 'detected'} is installed and verified.`;
+
+      return patchState({
+        stage: 'ready',
+        installed: detected.installed,
+        healthy: detected.healthy,
+        verified: Boolean(detected.installed && detected.healthy && (rpcAlive || state.lastVerifiedAt)),
+        executablePath: detected.executablePath,
+        installSource: detected.installSource,
+        installedVersion: detected.installedVersion,
+        latestRelease,
+        actionNeeded: finalAction,
+        updateAvailable: evalRes.updateAvailable,
+        newerInstalled: evalRes.newerInstalled,
+        checksumVerified: detected.checksumVerified,
+        sha256Actual: detected.sha256Actual,
+        rpcReady: rpcAlive,
+        processRunning: Boolean(daemonProcess && !daemonProcess.killed) || rpcAlive,
+        lastCheckedAt: now,
+        error: lookupError && !detected.installed ? lookupError : null,
+        statusMessage,
+      });
+    })();
+
+    try {
+      return await activeCheckPromise;
+    } finally {
+      activeCheckPromise = null;
+    }
+  }
+
+  function hasHomebrewAvailableSync() {
+    if (effectivePlatform !== 'darwin') return false;
+    return fsImpl.existsSync('/opt/homebrew/bin/brew') || fsImpl.existsSync('/usr/local/bin/brew');
+  }
+
+  async function findFreeLoopbackPort() {
+    if (typeof portFinderFn === 'function') {
+      return portFinderFn();
+    }
+    return new Promise((resolve, reject) => {
+      const server = netTcp.createServer();
+      server.unref();
+      server.on('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        const port = typeof addr === 'object' && addr ? addr.port : 0;
+        server.close((closeErr) => {
+          if (closeErr || !port) {
+            reject(closeErr || new Error('Failed to acquire local loopback port for aria2 RPC.'));
+          } else {
+            resolve(port);
+          }
+        });
+      });
+    });
+  }
+
+  function callRpcHttp(method, params = [], timeoutMs = 4500) {
+    if (!rpcPort || !rpcSecret) {
+      return Promise.reject(new Error('aria2 RPC daemon is not initialized.'));
+    }
+    if (typeof httpRequestFn === 'function') {
+      return httpRequestFn({
+        port: rpcPort,
+        host: '127.0.0.1',
+        secret: rpcSecret,
+        method,
+        params,
+      });
+    }
+
+    return new Promise((resolve, reject) => {
+      const reqId = `sa-${rpcIdCounter++}`;
+      const bodyStr = JSON.stringify({
+        jsonrpc: '2.0',
+        id: reqId,
+        method,
+        params: [`token:${rpcSecret}`, ...params],
+      });
+
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port: rpcPort,
+          path: '/jsonrpc',
+          method: 'POST',
+          timeout: timeoutMs,
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(bodyStr, 'utf8'),
+          },
+        },
+        (res) => {
+          let data = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => {
+            if (data.length < 2 * 1024 * 1024) data += chunk;
+          });
+          res.on('end', () => {
+            try {
+              const parsed = JSON.parse(data || '{}');
+              if (parsed.error) {
+                const msg = scrubAria2Secrets(
+                  parsed.error.message || `aria2 RPC error (${parsed.error.code})`,
+                  rpcSecret
+                );
+                reject(new Error(msg));
+                return;
+              }
+              resolve(parsed.result);
+            } catch (parseErr) {
+              reject(new Error(`Invalid aria2 JSON-RPC response: ${parseErr.message}`));
+            }
+          });
+        }
+      );
+
+      req.on('timeout', () => {
+        req.destroy(new Error('aria2 JSON-RPC request timed out.'));
+      });
+      req.on('error', (err) => {
+        reject(new Error(scrubAria2Secrets(err?.message || 'aria2 RPC socket error.', rpcSecret)));
+      });
+
+      req.write(bodyStr);
+      req.end();
+    });
+  }
+
+  async function pingDaemonSafe() {
+    if (!rpcPort || !rpcSecret) return false;
+    try {
+      const res = await callRpcHttp('aria2.getVersion', [], 1500);
+      return Boolean(res && res.version);
+    } catch {
+      return false;
+    }
+  }
+
+  async function ensureRunning({ downloadFolder } = {}) {
+    if (isShuttingDown) {
+      throw new Error('aria2 daemon cannot start while application is shutting down.');
+    }
+    if (activeDaemonStartPromise) {
+      return activeDaemonStartPromise;
+    }
+    if (daemonProcess && !daemonProcess.killed && (await pingDaemonSafe())) {
+      patchState({ rpcReady: true, processRunning: true }, false);
+      return { ok: true, version: state.installedVersion };
+    }
+
+    activeDaemonStartPromise = (async () => {
+      const detected = await detectInstalledAria2();
+      if (!detected.installed || !detected.healthy || !detected.executablePath) {
+        patchState({
+          installed: detected.installed,
+          healthy: detected.healthy,
+          executablePath: detected.executablePath,
+          rpcReady: false,
+          processRunning: false,
+        });
+        throw new Error(
+          detected.issue || 'aria2 binary is not installed or failed verification.'
+        );
+      }
+
+      const binPath = detected.executablePath;
+      const targetDir = downloadFolder || lastDesiredDir || getDefaultDownloadsDir();
+      lastDesiredDir = targetDir;
+      try {
+        fsImpl.mkdirSync(targetDir, { recursive: true });
+      } catch {
+        // ignore mkdir error
+      }
+
+      await stopDaemonInternal();
+
+      const port = await findFreeLoopbackPort();
+      const secret = crypto.randomBytes(32).toString('hex');
+      rpcPort = port;
+      rpcSecret = secret;
+
+      const args = [
+        '--enable-rpc=true',
+        '--rpc-listen-all=false',
+        `--rpc-listen-port=${port}`,
+        `--rpc-secret=${secret}`,
+        '--rpc-allow-origin-all=false',
+        '--enable-dht=false',
+        '--enable-dht6=false',
+        '--bt-enable-lpd=false',
+        '--enable-peer-exchange=false',
+        '--follow-torrent=false',
+        '--follow-metalink=false',
+        '--seed-time=0',
+        '--max-concurrent-downloads=20',
+        '--max-connection-per-server=8',
+        '--split=8',
+        '--min-split-size=4M',
+        '--max-tries=5',
+        '--retry-wait=2',
+        '--connect-timeout=15',
+        '--timeout=30',
+        '--continue=true',
+        '--auto-file-renaming=false',
+        '--allow-overwrite=false',
+        '--file-allocation=none',
+        '--quiet=true',
+        `--dir=${targetDir}`,
+      ];
+
+      let earlyExitErr = null;
+      const child = spawnImpl(binPath, args, {
+        windowsHide: true,
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      daemonProcess = child;
+      if (child && Number.isSafeInteger(child.pid)) {
+        writePidFileSafe(child.pid, binPath);
+      }
+
+      let stderrTail = '';
+      if (child.stderr && typeof child.stderr.on === 'function') {
+        child.stderr.on('data', (chunk) => {
+          stderrTail = (stderrTail + String(chunk || '')).slice(-600);
+        });
+      }
+
+      child.once('error', (err) => {
+        earlyExitErr = err;
+      });
+      child.once('exit', (code, signal) => {
+        if (daemonProcess === child) {
+          daemonProcess = null;
+          rpcPort = null;
+          rpcSecret = null;
+          removePidFileSafe();
+          patchState({ rpcReady: false, processRunning: false });
+        }
+        if (!earlyExitErr && code !== 0 && code !== null) {
+          earlyExitErr = new Error(
+            scrubAria2Secrets(
+              `aria2c exited (${code}${signal ? ` / ${signal}` : ''})${stderrTail ? `: ${stderrTail.trim()}` : ''}`,
+              secret
+            )
+          );
+        }
+      });
+
+      const deadline = Date.now() + 7000;
+      let lastVersionRes = null;
+      while (Date.now() < deadline) {
+        if (earlyExitErr) break;
+        if (!daemonProcess || daemonProcess.killed) {
+          throw earlyExitErr || new Error('aria2c daemon terminated unexpectedly during startup.');
+        }
+        try {
+          const ver = await callRpcHttp('aria2.getVersion', [], 900);
+          if (ver && ver.version) {
+            lastVersionRes = ver;
+            break;
+          }
+        } catch {
+          // retry until deadline
+        }
+        await new Promise((r) => setTimeout(r, 120));
+      }
+
+      if (!lastVersionRes) {
+        await stopDaemonInternal();
+        throw earlyExitErr || new Error('Timed out waiting for aria2 local JSON-RPC server.');
+      }
+
+      const verifiedVersion = normalizeVersionString(lastVersionRes.version) || detected.installedVersion;
+      const now = Date.now();
+      patchState({
+        installed: true,
+        healthy: true,
+        verified: true,
+        executablePath: binPath,
+        installSource: detected.installSource,
+        installedVersion: verifiedVersion,
+        rpcReady: true,
+        processRunning: true,
+        lastVerifiedAt: now,
+        error: null,
+      });
+
+      return { ok: true, version: verifiedVersion };
+    })();
+
+    try {
+      return await activeDaemonStartPromise;
+    } finally {
+      activeDaemonStartPromise = null;
+    }
+  }
+
+  async function verifyInstallation({ downloadFolder } = {}) {
+    const detected = await detectInstalledAria2();
+    if (!detected.installed || !detected.healthy) {
+      patchState({
+        installed: detected.installed,
+        healthy: detected.healthy,
+        verified: false,
+        executablePath: detected.executablePath,
+        installedVersion: detected.installedVersion,
+        rpcReady: false,
+        processRunning: false,
+        actionNeeded: detected.installed ? 'repair_required' : 'install_required',
+        error: detected.issue || 'aria2 binary is missing or failed integrity check.',
+      });
+      return { ok: false, error: detected.issue || 'aria2 verification failed.', state: getState() };
+    }
+
+    try {
+      const startRes = await ensureRunning({ downloadFolder });
+      return { ok: true, version: startRes.version, state: getState() };
+    } catch (err) {
+      const msg = scrubAria2Secrets(err?.message || 'aria2 RPC health verification failed.', rpcSecret);
+      patchState({
+        verified: false,
+        rpcReady: false,
+        processRunning: false,
+        error: msg,
+        statusMessage: msg,
+      });
+      return { ok: false, error: msg, state: getState() };
+    }
+  }
+
+  async function downloadVerifiedArchiveToTemp(asset, signal) {
+    if (!isAllowedAria2Url(asset.downloadUrl)) {
+      throw new Error('Blocked untrusted download URL for aria2.');
+    }
+    const stagingDir = getStagingDir();
+    fsImpl.rmSync(stagingDir, { recursive: true, force: true });
+    fsImpl.mkdirSync(stagingDir, { recursive: true });
+
+    const archivePath = path.join(stagingDir, path.basename(asset.assetName || 'aria2-release.zip'));
+    const res = await fetchImpl(asset.downloadUrl, {
+      signal,
+      redirect: 'follow',
+      headers: { 'User-Agent': 'SecretArea-Desktop/aria2-manager' },
+    });
+    if (res.url && !isAllowedAria2Url(res.url)) {
+      throw new Error('Blocked untrusted redirect destination while downloading aria2 archive.');
+    }
+    if (!res.ok || !res.body) {
+      throw new Error(`Failed downloading aria2 archive (HTTP ${res.status}).`);
+    }
+
+    const totalHeader = Number(res.headers.get('content-length') || asset.size || 0);
+    const hasher = crypto.createHash('sha256');
+    const ws = fsImpl.createWriteStream(archivePath);
+    const reader = res.body.getReader();
+
+    let downloaded = 0;
+    let windowBytes = 0;
+    let windowStart = Date.now();
+    let lastEmit = 0;
+
+    try {
+      while (true) {
+        if (signal?.aborted) {
+          throw new Error('Download cancelled by user.');
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        const buf = Buffer.from(value);
+        hasher.update(buf);
+        if (!ws.write(buf)) {
+          await new Promise((resolve, reject) => {
+            ws.once('drain', resolve);
+            ws.once('error', reject);
+          });
+        }
+        downloaded += buf.byteLength;
+        windowBytes += buf.byteLength;
+        const now = Date.now();
+        if (now - lastEmit >= 200) {
+          const elapsed = Math.max(1, now - windowStart);
+          const speed = Math.round((windowBytes * 1000) / elapsed);
+          windowBytes = 0;
+          windowStart = now;
+          lastEmit = now;
+          patchState({
+            stage: 'downloading',
+            downloadedBytes: downloaded,
+            totalBytes: totalHeader,
+            speedBytesPerSec: speed,
+            progressPercent:
+              totalHeader > 0 ? Math.min(99, Math.round((downloaded / totalHeader) * 100)) : null,
+            statusMessage: `Downloading official aria2 v${asset.version}...`,
+          });
+        }
+      }
+    } finally {
+      await new Promise((resolve) => ws.end(resolve));
+    }
+
+    patchState({
+      stage: 'verifying',
+      progressPercent: 100,
+      speedBytesPerSec: 0,
+      statusMessage: 'Verifying SHA-256 checksum & archive integrity...',
+    });
+
+    const sha256Actual = hasher.digest('hex').toLowerCase();
+    if (asset.expectedSha256 && sha256Actual !== asset.expectedSha256.toLowerCase()) {
+      throw new Error(
+        `SHA-256 verification failed for ${asset.assetName}: expected ${asset.expectedSha256}, got ${sha256Actual}.`
+      );
+    }
+
+    return {
+      stagingDir,
+      archivePath,
+      sha256Actual,
+      checksumVerified: Boolean(asset.expectedSha256),
+    };
+  }
+
+  async function installOrUpdate({ userConfirmed = false, mode = 'auto' } = {}) {
+    const normalizedMode = normalizeSetupMode(mode);
+    if (!userConfirmed) {
+      return {
+        ok: false,
+        error: 'Explicit user confirmation is required before installing or updating aria2.',
+        state: getState(),
+      };
+    }
+    if (activeInstallPromise) {
+      return activeInstallPromise;
+    }
+
+    activeInstallPromise = (async () => {
+      activeAbortController = new AbortController();
+      const signal = activeAbortController.signal;
+      const beforeDetected = await detectInstalledAria2();
+      const wasInstalled = beforeDetected.installed;
+
+      try {
+        patchState({
+          stage: 'checking',
+          error: null,
+          progressPercent: null,
+          downloadedBytes: 0,
+          totalBytes: 0,
+          speedBytesPerSec: 0,
+          statusMessage: 'Checking latest official aria2 release...',
+        });
+
+        let release = state.latestRelease;
+        if (!release || normalizedMode === 'update' || forceRefreshNeeded(release, effectivePlatform)) {
+          release = await fetchLatestRelease(signal);
+          patchState({ latestRelease: release });
+        }
+
+        // Prevent unnecessary reinstall or version downgrade unless repair/reinstall is explicitly requested
+        const evalRes = evaluateAria2VersionAction({
+          installed: beforeDetected.installed,
+          healthy: beforeDetected.healthy,
+          installedVersion: beforeDetected.installedVersion,
+          latestVersion: release.version,
+        });
+
+        if (
+          normalizedMode !== 'repair' &&
+          normalizedMode !== 'reinstall' &&
+          beforeDetected.installed &&
+          beforeDetected.healthy &&
+          (evalRes.actionNeeded === 'up_to_date' || evalRes.actionNeeded === 'newer_installed')
+        ) {
+          const verifyRes = await verifyInstallation();
+          return {
+            ok: verifyRes.ok,
+            skippedReinstall: true,
+            state: getState(),
+          };
+        }
+
+        if (effectivePlatform !== 'win32') {
+          if (typeof systemPackageInstallFn === 'function' || hasHomebrewAvailableSync()) {
+            patchState({
+              stage: 'installing',
+              statusMessage: 'Installing official aria2 package via Homebrew...',
+            });
+            if (typeof systemPackageInstallFn === 'function') {
+              await systemPackageInstallFn({ platform: effectivePlatform, arch: effectiveArch, signal });
+            } else {
+              const brewCmd = fsImpl.existsSync('/opt/homebrew/bin/brew')
+                ? '/opt/homebrew/bin/brew'
+                : '/usr/local/bin/brew';
+              const brewRes = await runExecFileAsync(brewCmd, ['install', 'aria2'], 180000);
+              if (!brewRes.ok) {
+                throw new Error(brewRes.stderr || 'Homebrew aria2 installation failed.');
+              }
+            }
+            const verified = await verifyInstallation();
+            if (!verified.ok) {
+              throw new Error(verified.error || 'aria2 verification failed after install.');
+            }
+            return { ok: true, state: getState() };
+          }
+          throw new Error(
+            'Automatic binary installation is only shipped for Windows; install aria2 using your OS package manager (e.g. brew install aria2 or sudo apt install aria2) and click Recheck.'
+          );
+        }
+
+        if (!release.downloadUrl) {
+          throw new Error('No compatible official Windows release asset was found for aria2.');
+        }
+
+        const { stagingDir, archivePath, sha256Actual, checksumVerified } =
+          await downloadVerifiedArchiveToTemp(release, signal);
+
+        patchState({
+          stage: 'installing',
+          statusMessage: 'Extracting verified aria2 binary cleanly...',
+        });
+
+        const extractDir = path.join(stagingDir, 'extracted');
+        await extractZipArchiveSafely(archivePath, extractDir);
+        const extractedBin = findAria2BinaryInExtractedDir(extractDir, binaryFilename, fsImpl);
+        if (!extractedBin) {
+          throw new Error(`Extracted archive did not contain ${binaryFilename}.`);
+        }
+
+        const probe = await probeExecutable(extractedBin);
+        if (!probe.healthy) {
+          throw new Error(probe.issue || 'Extracted aria2c executable failed integrity validation.');
+        }
+
+        // Stop active daemon cleanly before swapping files on disk
+        await stopDaemonInternal();
+
+        const currentDir = getCurrentDir();
+        const backupDir = getBackupDir();
+        const swapDir = path.join(getAria2RootDir(), 'install-staging');
+        fsImpl.rmSync(swapDir, { recursive: true, force: true });
+        fsImpl.mkdirSync(swapDir, { recursive: true });
+        fsImpl.copyFileSync(extractedBin, path.join(swapDir, binaryFilename));
+
+        const extractedRoot = path.dirname(extractedBin);
+        for (const docName of ['COPYING', 'LICENSE', 'README.md', 'README', 'AUTHORS']) {
+          const docSrc = path.join(extractedRoot, docName);
+          if (fsImpl.existsSync(docSrc) && !fsImpl.lstatSync(docSrc).isSymbolicLink()) {
+            try {
+              fsImpl.copyFileSync(docSrc, path.join(swapDir, docName));
+            } catch {
+              // ignore non-critical doc copy errors
+            }
+          }
+        }
+
+        let movedToBackup = false;
+        try {
+          if (fsImpl.existsSync(currentDir)) {
+            fsImpl.rmSync(backupDir, { recursive: true, force: true });
+            fsImpl.mkdirSync(path.dirname(backupDir), { recursive: true });
+            fsImpl.renameSync(currentDir, backupDir);
+            movedToBackup = true;
+          }
+          fsImpl.mkdirSync(path.dirname(currentDir), { recursive: true });
+          fsImpl.renameSync(swapDir, currentDir);
+
+          writeManifest({
+            version: probe.version || release.version,
+            tagName: release.tagName,
+            assetName: release.assetName,
+            downloadUrl: release.downloadUrl,
+            sha256Actual,
+            checksumVerified,
+            installedAt: new Date().toISOString(),
+          });
+
+          const verified = await verifyInstallation();
+          if (!verified.ok) {
+            throw new Error(verified.error || 'aria2 RPC health check failed after install.');
+          }
+        } catch (swapErr) {
+          // Automatic rollback if replacement or post-install verification fails
+          if (movedToBackup && fsImpl.existsSync(backupDir)) {
+            try {
+              fsImpl.rmSync(currentDir, { recursive: true, force: true });
+              fsImpl.renameSync(backupDir, currentDir);
+            } catch {
+              // ignore rollback recovery failure
+            }
+          }
+          throw swapErr;
+        } finally {
+          fsImpl.rmSync(stagingDir, { recursive: true, force: true });
+          fsImpl.rmSync(swapDir, { recursive: true, force: true });
+        }
+
+        const now = Date.now();
+        return {
+          ok: true,
+          state: patchState({
+            stage: 'ready',
+            installed: true,
+            healthy: true,
+            verified: true,
+            actionNeeded: 'up_to_date',
+            updateAvailable: false,
+            newerInstalled: false,
+            checksumVerified: Boolean(checksumVerified),
+            sha256Actual,
+            recentlyInstalled: !wasInstalled,
+            recentlyUpdated: wasInstalled,
+            lastVerifiedAt: now,
+            progressPercent: 100,
+            error: null,
+            statusMessage: `aria2 v${state.installedVersion} installed, verified, and RPC healthy.`,
+          }),
+        };
+      } catch (err) {
+        const msg = scrubAria2Secrets(err?.message || 'aria2 installation failed.', rpcSecret);
+        const stage = signal.aborted && String(err?.message || '').includes('cancelled') ? 'cancelled' : 'error';
+        patchState({
+          stage,
+          error: msg,
+          progressPercent: null,
+          speedBytesPerSec: 0,
+          statusMessage: msg,
+        });
+        return { ok: false, error: msg, state: getState() };
+      } finally {
+        activeAbortController = null;
+        activeInstallPromise = null;
+      }
+    })();
+
+    return activeInstallPromise;
+  }
+
+  function forceRefreshNeeded(rel, plat) {
+    if (!rel) return true;
+    if (plat === 'win32' && !rel.downloadUrl) return true;
+    return false;
+  }
+
+  function cancelOperation() {
+    if (activeAbortController) {
+      activeAbortController.abort('cancelled');
+      activeAbortController = null;
+    }
+    return patchState({
+      stage: state.installed ? 'ready' : 'idle',
+      progressPercent: null,
+      speedBytesPerSec: 0,
+      statusMessage: 'aria2 setup cancelled.',
+    });
+  }
+
+  async function stopDaemonInternal() {
+    const proc = daemonProcess;
+    const hadRpc = Boolean(rpcPort && rpcSecret);
+    if (hadRpc && proc && !proc.killed) {
+      try {
+        await Promise.race([
+          callRpcHttp('aria2.shutdown', [], 900).catch(() => null),
+          new Promise((r) => setTimeout(r, 1000)),
+        ]);
+      } catch {
+        // ignore RPC shutdown failure
+      }
+    }
+
+    if (proc && !proc.killed) {
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve();
+        };
+        proc.once('exit', finish);
+        try {
+          proc.kill('SIGTERM');
+        } catch {
+          // ignore
+        }
+        const killTimer = setTimeout(() => {
+          try {
+            if (!proc.killed) proc.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+          finish();
+        }, 1200);
+        if (typeof killTimer.unref === 'function') killTimer.unref();
+      });
+    }
+
+    daemonProcess = null;
+    rpcPort = null;
+    rpcSecret = null;
+    removePidFileSafe();
+    patchState({ rpcReady: false, processRunning: false }, false);
+  }
+
+  async function shutdown() {
+    isShuttingDown = true;
+    cancelOperation();
+    await stopDaemonInternal();
+    const stagingDir = getStagingDir();
+    if (fsImpl.existsSync(stagingDir)) {
+      try {
+        fsImpl.rmSync(stagingDir, { recursive: true, force: true });
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  // --- Controlled Download RPC API for downloadManager.cjs ONLY (never exposed to renderer) ---
+  async function addUri(urls, options = {}) {
+    await ensureRunning({ downloadFolder: options.dir });
+    const urlList = Array.isArray(urls) ? urls : [urls];
+    const ariaOptions = {};
+    if (options.dir) ariaOptions.dir = String(options.dir);
+    if (options.out) ariaOptions.out = String(options.out);
+    if (options.continueDownload !== undefined) {
+      ariaOptions.continue = options.continueDownload ? 'true' : 'false';
+    }
+    if (options.allowOverwrite !== undefined) {
+      ariaOptions['allow-overwrite'] = options.allowOverwrite ? 'true' : 'false';
+    }
+    if (options.maxConnectionPerServer !== undefined && options.maxConnectionPerServer !== null) {
+      ariaOptions['max-connection-per-server'] = String(
+        clampAria2Connections(options.maxConnectionPerServer, 8)
+      );
+    }
+    if (options.split !== undefined && options.split !== null) {
+      ariaOptions.split = String(clampAria2Connections(options.split, 8));
+    }
+    if (options.header && Array.isArray(options.header) && options.header.length > 0) {
+      ariaOptions.header = options.header;
+    }
+    const gid = await callRpcHttp('aria2.addUri', [urlList, ariaOptions]);
+    return String(gid || '');
+  }
+
+  async function tellStatus(gid) {
+    return callRpcHttp('aria2.tellStatus', [
+      String(gid),
+      [
+        'gid',
+        'status',
+        'totalLength',
+        'completedLength',
+        'downloadSpeed',
+        'errorCode',
+        'errorMessage',
+        'files',
+        'dir',
+      ],
+    ]);
+  }
+
+  async function pauseGid(gid) {
+    try {
+      return await callRpcHttp('aria2.forcePause', [String(gid)]);
+    } catch {
+      return callRpcHttp('aria2.pause', [String(gid)]);
+    }
+  }
+
+  async function unpauseGid(gid) {
+    return callRpcHttp('aria2.unpause', [String(gid)]);
+  }
+
+  async function removeGid(gid) {
+    try {
+      await callRpcHttp('aria2.forceRemove', [String(gid)]);
+    } catch {
+      // ignore if already stopped
+    }
+    try {
+      await callRpcHttp('aria2.removeDownloadResult', [String(gid)]);
+    } catch {
+      // ignore
+    }
+    return true;
+  }
+
+  function registerIpc(ipcMain, isTrustedSender) {
+    ipcMain.handle('aria2-setup:get-state', (event) => {
+      if (!isTrustedSender(event)) return null;
+      return getState();
+    });
+    ipcMain.handle('aria2-setup:check', async (event, opts) => {
+      if (!isTrustedSender(event)) return null;
+      return checkStatus({ force: Boolean(opts?.force ?? true) });
+    });
+    ipcMain.handle('aria2-setup:install', async (event, opts) => {
+      if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
+      return installOrUpdate({
+        userConfirmed: Boolean(opts?.userConfirmed),
+        mode: normalizeSetupMode(opts?.mode),
+      });
+    });
+    ipcMain.handle('aria2-setup:verify', async (event) => {
+      if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
+      return verifyInstallation();
+    });
+    ipcMain.handle('aria2-setup:cancel', (event) => {
+      if (!isTrustedSender(event)) return null;
+      return cancelOperation();
+    });
+    ipcMain.handle('aria2-setup:open-official', (event) => {
+      if (!isTrustedSender(event)) return false;
+      if (shell && typeof shell.openExternal === 'function') {
+        void shell.openExternal(OFFICIAL_ARIA2_RELEASES_URL);
+        return true;
+      }
+      return false;
+    });
+  }
+
+  function initStartupCheck() {
+    void cleanupOrphanedInstallArtifacts();
+    setTimeout(() => {
+      if (!isShuttingDown) {
+        void checkStatus({ force: false });
+      }
+    }, 1500);
+  }
+
+  return {
+    getState,
+    detectInstalledAria2,
+    checkStatus,
+    installOrUpdate,
+    verifyInstallation,
+    cancelOperation,
+    ensureRunning,
+    isRpcReady: () => Boolean(daemonProcess && !daemonProcess.killed && rpcPort && rpcSecret),
+    addUri,
+    tellStatus,
+    pauseGid,
+    unpauseGid,
+    removeGid,
+    callRpc: callRpcHttp,
+    registerIpc,
+    initStartupCheck,
+    shutdown,
+  };
+}
+
+function clampAria2Connections(value, fallback = 8) {
+  const num = Math.round(Number(value));
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(16, Math.max(1, num));
+}
+
+module.exports = {
+  createAria2Manager,
+  isAllowedAria2Url,
+  normalizeVersionString,
+  parseAria2CliVersion,
+  compareSemver,
+  parseDigestString,
+  parseSha256ForFile,
+  selectBestAria2ReleaseAsset,
+  evaluateAria2VersionAction,
+  verifyPeHeaderSync,
+  scrubAria2Secrets,
+  clampAria2Connections,
+  extractZipArchiveSafely,
+  GITHUB_ARIA2_API_LATEST,
+  OFFICIAL_ARIA2_RELEASES_URL,
+};

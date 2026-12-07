@@ -1,12 +1,17 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { CaretDown, CaretUp, ChartLineUp } from '@phosphor-icons/react';
 import type { AppLanguage } from '../services/launcherSettings';
 import { getTranslations } from '../i18n/translations';
 import { formatDownloadSpeed } from '../services/downloadManager';
+import {
+  setSpeedActivityCollapsed,
+  setSpeedActivityLines,
+  setSpeedActivityPeriod,
+  useDownloadSpeedActivity,
+  type SpeedPeriodKey,
+} from '../services/downloadSpeedActivity';
 
-type SpeedPeriodKey = '1m' | '5m' | '30m' | '1h';
-
-interface SpeedSample {
+interface GraphSeriesPoint {
   timestamp: number;
   downloadBytesPerSec: number;
   uploadBytesPerSec: number;
@@ -27,16 +32,19 @@ const PERIOD_SECONDS: Record<SpeedPeriodKey, number> = {
   '1h': 3600,
 };
 
-const MAX_HISTORY_SAMPLES = 3600;
-const MIN_FLOOR_BYTES = 1.2 * 1024 * 1024; // 1.2 MiB/s baseline matching qBittorrent graph
+const MIN_FLOOR_BYTES = 1.2 * 1024 * 1024; // 1.2 MB/s baseline
 
 function formatAxisRate(bytesPerSec: number, yMaxBytes: number): string {
   if (yMaxBytes < 1024 * 1024) {
-    const kib = bytesPerSec / 1024;
-    return `${kib.toFixed(kib >= 100 ? 0 : 1)} KiB/s`;
+    const kb = bytesPerSec / 1024;
+    return `${kb.toFixed(kb >= 100 ? 0 : 1)} KB/s`;
   }
-  const mib = bytesPerSec / (1024 * 1024);
-  return `${mib.toFixed(mib >= 10 ? 1 : 1)} MiB/s`;
+  if (yMaxBytes >= 1024 * 1024 * 1024) {
+    const gb = bytesPerSec / (1024 * 1024 * 1024);
+    return `${gb.toFixed(2)} GB/s`;
+  }
+  const mb = bytesPerSec / (1024 * 1024);
+  return `${mb.toFixed(mb >= 100 ? 0 : 1)} MB/s`;
 }
 
 function computeNiceYMax(peakBytes: number): number {
@@ -51,10 +59,10 @@ function computeNiceYMax(peakBytes: number): number {
   return Math.ceil(mib / 100) * 100 * 1024 * 1024;
 }
 
-function downsampleSeries(samples: SpeedSample[], targetPoints: number): SpeedSample[] {
+function downsampleSeries(samples: GraphSeriesPoint[], targetPoints: number): GraphSeriesPoint[] {
   if (samples.length <= targetPoints) return samples;
   const bucketSize = samples.length / targetPoints;
-  const out: SpeedSample[] = [];
+  const out: GraphSeriesPoint[] = [];
   for (let i = 0; i < targetPoints; i++) {
     const start = Math.floor(i * bucketSize);
     const end = Math.min(samples.length, Math.max(start + 1, Math.floor((i + 1) * bucketSize)));
@@ -73,8 +81,8 @@ function downsampleSeries(samples: SpeedSample[], targetPoints: number): SpeedSa
     const last = samples[end - 1];
     out.push({
       timestamp: last.timestamp,
-      downloadBytesPerSec: maxDl > 0 ? Math.round(sumDl * 0.55 / count + maxDl * 0.45) : 0,
-      uploadBytesPerSec: maxUl > 0 ? Math.round(sumUl * 0.55 / count + maxUl * 0.45) : 0,
+      downloadBytesPerSec: maxDl > 0 ? Math.round((sumDl * 0.55) / count + maxDl * 0.45) : 0,
+      uploadBytesPerSec: maxUl > 0 ? Math.round((sumUl * 0.55) / count + maxUl * 0.45) : 0,
     });
   }
   return out;
@@ -90,82 +98,19 @@ export const TorrentSpeedGraph = memo(function TorrentSpeedGraph({
   const tr = getTranslations(language);
   const t = tr.downloads;
 
-  const [period, setPeriod] = useState<SpeedPeriodKey>('5m');
-  const [isCollapsed, setIsCollapsed] = useState(false);
-  const [showDownloadLine, setShowDownloadLine] = useState(true);
-  const [showUploadLine, setShowUploadLine] = useState(true);
+  const {
+    samples: storeSamples,
+    period,
+    isCollapsed,
+    showDownloadLine,
+    showUploadLine,
+    lastSampleAt,
+  } = useDownloadSpeedActivity();
+
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [subTickProgress, setSubTickProgress] = useState(0);
 
-  const liveSpeedRef = useRef({ downloadBytesPerSec, uploadBytesPerSec });
-  liveSpeedRef.current = { downloadBytesPerSec, uploadBytesPerSec };
-
-  const [history, setHistory] = useState<SpeedSample[]>(() => {
-    const now = Date.now();
-    const initialCount = 30;
-    const seed: SpeedSample[] = [];
-    for (let i = initialCount - 1; i >= 1; i--) {
-      seed.push({
-        timestamp: now - i * 1000,
-        downloadBytesPerSec: 0,
-        uploadBytesPerSec: 0,
-      });
-    }
-    seed.push({
-      timestamp: now,
-      downloadBytesPerSec,
-      uploadBytesPerSec,
-    });
-    return seed;
-  });
-
-  // Sample speeds every 1s only while transfers are active and visible; otherwise back off to 10s when idle & expanded
-  const lastSampleTimeRef = useRef<number>(Date.now());
   const isActiveGraph = hasActiveTransfers || downloadBytesPerSec > 0 || uploadBytesPerSec > 0;
-
-  useEffect(() => {
-    if (isCollapsed) return;
-    const sampleIntervalMs = isActiveGraph ? 1000 : 10000;
-    const timer = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      const now = Date.now();
-      lastSampleTimeRef.current = now;
-      const { downloadBytesPerSec: dl, uploadBytesPerSec: ul } = liveSpeedRef.current;
-      setHistory((prev) => {
-        const cleanDl = Math.max(0, dl);
-        const cleanUl = Math.max(0, ul);
-        const last = prev[prev.length - 1];
-        const secondLast = prev[prev.length - 2];
-        // When idle and already bookended by 0/0, update timestamp in place on last sample instead of cloning 3600 elements
-        if (
-          cleanDl === 0 &&
-          cleanUl === 0 &&
-          last &&
-          secondLast &&
-          last.downloadBytesPerSec === 0 &&
-          last.uploadBytesPerSec === 0 &&
-          secondLast.downloadBytesPerSec === 0 &&
-          secondLast.uploadBytesPerSec === 0
-        ) {
-          const copy = prev.slice();
-          copy[copy.length - 1] = { timestamp: now, downloadBytesPerSec: 0, uploadBytesPerSec: 0 };
-          return copy;
-        }
-        const next = [
-          ...prev,
-          {
-            timestamp: now,
-            downloadBytesPerSec: cleanDl,
-            uploadBytesPerSec: cleanUl,
-          },
-        ];
-        return next.length > MAX_HISTORY_SAMPLES
-          ? next.slice(next.length - MAX_HISTORY_SAMPLES)
-          : next;
-      });
-    }, sampleIntervalMs);
-    return () => window.clearInterval(timer);
-  }, [isCollapsed, isActiveGraph]);
 
   // Sub-second slide interpolation while transfers are active (disabled in Eco/reduced-effects & hidden states)
   useEffect(() => {
@@ -194,7 +139,8 @@ export const TorrentSpeedGraph = memo(function TorrentSpeedGraph({
       }
       if (ts - lastPaint >= 95) {
         lastPaint = ts;
-        const elapsed = Math.min(1, Math.max(0, (Date.now() - lastSampleTimeRef.current) / 1000));
+        const anchor = lastSampleAt > 0 ? lastSampleAt : Date.now();
+        const elapsed = Math.min(1, Math.max(0, (Date.now() - anchor) / 1000));
         setSubTickProgress(elapsed);
       }
       rafId = window.requestAnimationFrame(step);
@@ -203,15 +149,20 @@ export const TorrentSpeedGraph = memo(function TorrentSpeedGraph({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [isCollapsed, isActiveGraph, reduceVisualEffects]);
+  }, [isCollapsed, isActiveGraph, reduceVisualEffects, lastSampleAt]);
 
   const visibleSamples = useMemo(() => {
     const targetSec = PERIOD_SECONDS[period];
-    const now = history[history.length - 1]?.timestamp || Date.now();
+    const mapped: GraphSeriesPoint[] = storeSamples.map((s) => ({
+      timestamp: s.timestamp,
+      downloadBytesPerSec: s.downloadSpeed,
+      uploadBytesPerSec: s.uploadSpeed,
+    }));
+    const now = mapped[mapped.length - 1]?.timestamp || Date.now();
     const cutoff = now - targetSec * 1000;
-    const sliced = history.filter((s) => s.timestamp >= cutoff);
+    const sliced = mapped.filter((s) => s.timestamp >= cutoff);
 
-    // Pad baseline left with zeros when history hasn't filled the selected window yet
+    // Pad baseline left with zeros only when history hasn't filled the selected window yet
     const maxSlots = Math.min(targetSec, 180);
     const padded =
       sliced.length < maxSlots
@@ -226,7 +177,7 @@ export const TorrentSpeedGraph = memo(function TorrentSpeedGraph({
         : sliced;
 
     return downsampleSeries(padded, 140);
-  }, [history, period]);
+  }, [storeSamples, period]);
 
   const peakVisibleBytes = useMemo(() => {
     let peak = 0;
@@ -303,7 +254,7 @@ export const TorrentSpeedGraph = memo(function TorrentSpeedGraph({
             <span className="font-medium whitespace-nowrap">{t.periodLabel}</span>
             <select
               value={period}
-              onChange={(e) => setPeriod(e.target.value as SpeedPeriodKey)}
+              onChange={(e) => setSpeedActivityPeriod(e.target.value as SpeedPeriodKey)}
               className="sa-search-input min-h-[34px] px-2.5 py-1 text-[12px] font-semibold cursor-pointer"
             >
               <option value="1m">{t.period1m}</option>
@@ -329,7 +280,7 @@ export const TorrentSpeedGraph = memo(function TorrentSpeedGraph({
 
           <button
             type="button"
-            onClick={() => setIsCollapsed((prev) => !prev)}
+            onClick={() => setSpeedActivityCollapsed(!isCollapsed)}
             className="sa-btn-secondary inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 text-[11.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isCollapsed ? (
@@ -375,11 +326,11 @@ export const TorrentSpeedGraph = memo(function TorrentSpeedGraph({
               }}
               onPointerLeave={() => setHoverIndex(null)}
             >
-              {/* Top-left Legend matching screenshot */}
+              {/* Top-left Legend */}
               <div className="absolute top-1.5 left-2 z-10 flex flex-col items-start gap-0.5 text-[11.5px] sm:text-[12px] font-semibold">
                 <button
                   type="button"
-                  onClick={() => setShowUploadLine((prev) => !prev)}
+                  onClick={() => setSpeedActivityLines({ showUploadLine: !showUploadLine })}
                   className={`underline underline-offset-4 decoration-2 transition-opacity cursor-pointer ${
                     showUploadLine ? 'opacity-100' : 'opacity-40'
                   } text-sky-600 dark:text-[#38bdf8]`}
@@ -388,7 +339,7 @@ export const TorrentSpeedGraph = memo(function TorrentSpeedGraph({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowDownloadLine((prev) => !prev)}
+                  onClick={() => setSpeedActivityLines({ showDownloadLine: !showDownloadLine })}
                   className={`underline underline-offset-4 decoration-2 transition-opacity cursor-pointer ${
                     showDownloadLine ? 'opacity-100' : 'opacity-40'
                   } text-emerald-600 dark:text-[#7dd934]`}

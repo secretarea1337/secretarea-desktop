@@ -52,6 +52,7 @@ export interface LauncherSettings {
   customTheme: CustomThemeConfig;
   performanceMode: PerformanceMode;
   performanceAdvanced: PerformanceAdvancedSettings;
+  downloadNotificationsEnabled: boolean;
 }
 
 export const CUSTOM_THEME_ACCENT_PRESETS: { id: string; hex: string; secondary: string }[] = [
@@ -185,6 +186,7 @@ export const DEFAULT_LAUNCHER_SETTINGS: LauncherSettings = {
   customTheme: { ...DEFAULT_CUSTOM_THEME },
   performanceMode: 'balanced',
   performanceAdvanced: { ...DEFAULT_PERFORMANCE_ADVANCED },
+  downloadNotificationsEnabled: true,
 };
 
 export function detectRuntimePlatform(): 'win32' | 'linux' | 'darwin' {
@@ -645,6 +647,10 @@ export function loadLauncherSettings(
       customTheme,
       performanceMode,
       performanceAdvanced,
+      downloadNotificationsEnabled:
+        typeof parsed.downloadNotificationsEnabled === 'boolean'
+          ? parsed.downloadNotificationsEnabled
+          : DEFAULT_LAUNCHER_SETTINGS.downloadNotificationsEnabled,
     };
   } catch {
     return {
@@ -829,8 +835,11 @@ export function buildPerformancePayloadForDesktop(
   return getEffectivePerformanceConfig(settings);
 }
 
+export const SETUP_SCHEMA_VERSION = 2;
 const ONBOARDING_STORAGE_KEY = 'secretarea_onboarding_completed_v1';
 const ONBOARDED_VERSION_STORAGE_KEY = 'secretarea_last_onboarded_version_v1';
+const SETUP_SCHEMA_STORAGE_KEY = 'secretarea_setup_schema_version_v1';
+const DISMISSED_UPGRADE_BANNER_KEY = 'secretarea_dismissed_upgrade_banner_v1';
 
 export function isLocalOnboardingCompleted(): boolean {
   try {
@@ -846,6 +855,48 @@ export function setLocalOnboardingCompleted(completed: boolean): void {
       localStorage.setItem(ONBOARDING_STORAGE_KEY, 'true');
     } else {
       localStorage.removeItem(ONBOARDING_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures cleanly
+  }
+}
+
+export function getLocalSetupSchemaVersion(): number {
+  try {
+    const raw = localStorage.getItem(SETUP_SCHEMA_STORAGE_KEY);
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return isLocalOnboardingCompleted() ? 1 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setLocalSetupSchemaVersion(version: number): void {
+  try {
+    localStorage.setItem(SETUP_SCHEMA_STORAGE_KEY, String(version));
+  } catch {
+    // Ignore storage failures cleanly
+  }
+}
+
+export function getLocalDismissedUpgradeBannerVersion(): string | null {
+  try {
+    const val = localStorage.getItem(DISMISSED_UPGRADE_BANNER_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLocalDismissedUpgradeBannerVersion(version: string | null): void {
+  try {
+    if (version && version.trim()) {
+      localStorage.setItem(DISMISSED_UPGRADE_BANNER_KEY, version.trim());
+    } else {
+      localStorage.removeItem(DISMISSED_UPGRADE_BANNER_KEY);
     }
   } catch {
     // Ignore storage failures cleanly

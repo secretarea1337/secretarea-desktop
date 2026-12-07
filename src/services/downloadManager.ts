@@ -1,5 +1,8 @@
 import type {
+  DownloadHistoryRecord,
+  DownloadLimitsConfig,
   DownloadManagerSnapshot,
+  DownloadQueueStats,
   DownloadSourceType,
   DownloadTask,
   GameItem,
@@ -48,8 +51,17 @@ export interface SecretAreaDownloadsBridge {
   saveQbitLifecyclePrefs: (
     prefs: Partial<QbitLifecyclePreferences>
   ) => Promise<DownloadManagerSnapshot | null>;
+  getLimits?: () => Promise<DownloadLimitsConfig | null>;
+  saveLimits?: (limits: Partial<DownloadLimitsConfig>) => Promise<DownloadManagerSnapshot | null>;
+  restoreDefaultLimits?: () => Promise<DownloadManagerSnapshot | null>;
   ensureConnected?: () => Promise<DownloadManagerSnapshot | null>;
   notifyNetworkOnline?: () => Promise<DownloadManagerSnapshot | null>;
+  getHistory?: () => Promise<DownloadHistoryRecord[]>;
+  removeHistoryItems?: (ids: string[]) => Promise<DownloadHistoryRecord[]>;
+  clearHistory?: () => Promise<DownloadHistoryRecord[]>;
+  openHistoryFile?: (historyId: string) => Promise<boolean>;
+  openHistoryFolder?: (historyId: string) => Promise<boolean>;
+  onHistoryUpdated?: (callback: (records: DownloadHistoryRecord[]) => void) => () => void;
   onUpdated: (callback: (snapshot: DownloadManagerSnapshot) => void) => () => void;
 }
 
@@ -88,10 +100,83 @@ export const DEFAULT_QBIT_LIFECYCLE_PREFS: QbitLifecyclePreferences = {
   autoReconnect: true,
 };
 
+export const DOWNLOAD_LIMIT_BOUNDS = {
+  maxGlobalConcurrent: { min: 1, max: 20, default: 6 },
+  engineLimit: { min: 1, max: 10 },
+  aria2ConnectionsPerDownload: { min: 1, max: 16, default: 8 },
+} as const;
+
+export const DEFAULT_DOWNLOAD_LIMITS: DownloadLimitsConfig = {
+  maxGlobalConcurrent: 6,
+  engineLimits: {
+    primary: 3,
+    aria2: 2,
+    mediafire: 3,
+    mega: 2,
+    qbittorrent: 2,
+  },
+  aria2ConnectionsPerDownload: 8,
+};
+
+export const EMPTY_DOWNLOAD_QUEUE_STATS: DownloadQueueStats = {
+  activeTotal: 0,
+  queuedTotal: 0,
+  effectiveLimits: { ...DEFAULT_DOWNLOAD_LIMITS.engineLimits },
+  activeByBucket: { primary: 0, aria2: 0, mediafire: 0, mega: 0, qbittorrent: 0 },
+  queuedByBucket: { primary: 0, aria2: 0, mediafire: 0, mega: 0, qbittorrent: 0 },
+  externalActiveRemoteTorrents: 0,
+};
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const num = Math.round(Number(val));
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
+}
+
+export function clampDownloadLimits(
+  raw?: Partial<DownloadLimitsConfig> | null,
+  fallback: DownloadLimitsConfig = DEFAULT_DOWNLOAD_LIMITS
+): DownloadLimitsConfig {
+  const base = fallback || DEFAULT_DOWNLOAD_LIMITS;
+  const rawEngines = raw?.engineLimits || ({} as Partial<DownloadLimitsConfig['engineLimits']>);
+  const baseEngines = base.engineLimits || DEFAULT_DOWNLOAD_LIMITS.engineLimits;
+  return {
+    maxGlobalConcurrent: clampInt(
+      raw?.maxGlobalConcurrent,
+      DOWNLOAD_LIMIT_BOUNDS.maxGlobalConcurrent.min,
+      DOWNLOAD_LIMIT_BOUNDS.maxGlobalConcurrent.max,
+      base.maxGlobalConcurrent
+    ),
+    engineLimits: {
+      primary: clampInt(rawEngines.primary, 1, 10, baseEngines.primary),
+      aria2: clampInt(rawEngines.aria2, 1, 10, baseEngines.aria2),
+      mediafire: clampInt(rawEngines.mediafire, 1, 10, baseEngines.mediafire),
+      mega: clampInt(rawEngines.mega, 1, 10, baseEngines.mega),
+      qbittorrent: clampInt(rawEngines.qbittorrent, 1, 10, baseEngines.qbittorrent),
+    },
+    aria2ConnectionsPerDownload: clampInt(
+      raw?.aria2ConnectionsPerDownload,
+      DOWNLOAD_LIMIT_BOUNDS.aria2ConnectionsPerDownload.min,
+      DOWNLOAD_LIMIT_BOUNDS.aria2ConnectionsPerDownload.max,
+      base.aria2ConnectionsPerDownload
+    ),
+  };
+}
+
 export const EMPTY_DOWNLOAD_SNAPSHOT: DownloadManagerSnapshot = {
   tasks: [],
   downloadFolder: '',
-  maxConcurrent: 3,
+  maxConcurrent: DEFAULT_DOWNLOAD_LIMITS.maxGlobalConcurrent,
+  downloadLimits: {
+    ...DEFAULT_DOWNLOAD_LIMITS,
+    engineLimits: { ...DEFAULT_DOWNLOAD_LIMITS.engineLimits },
+  },
+  queueStats: {
+    ...EMPTY_DOWNLOAD_QUEUE_STATS,
+    effectiveLimits: { ...DEFAULT_DOWNLOAD_LIMITS.engineLimits },
+    activeByBucket: { primary: 0, aria2: 0, mediafire: 0, mega: 0, qbittorrent: 0 },
+    queuedByBucket: { primary: 0, aria2: 0, mediafire: 0, mega: 0, qbittorrent: 0 },
+  },
   torrentConfig: DEFAULT_TORRENT_CONFIG,
   torrentConnected: false,
   torrentVersion: null,
@@ -113,10 +198,37 @@ export const EMPTY_DOWNLOAD_SNAPSHOT: DownloadManagerSnapshot = {
     lastConnectedAt: null,
   },
   qbitLifecyclePrefs: DEFAULT_QBIT_LIFECYCLE_PREFS,
+  aria2Available: false,
+  aria2RpcReady: false,
+  aria2Version: null,
 };
 
 const WEB_DOWNLOADS_STORAGE_KEY = 'secretarea_web_downloads_v1';
 const WEB_TORRENT_CFG_STORAGE_KEY = 'secretarea_web_qbit_cfg_v1';
+const WEB_DOWNLOAD_LIMITS_STORAGE_KEY = 'secretarea_web_download_limits_v1';
+
+export function loadWebFallbackDownloadLimits(): DownloadLimitsConfig {
+  if (typeof window === 'undefined') return DEFAULT_DOWNLOAD_LIMITS;
+  try {
+    const raw = window.localStorage.getItem(WEB_DOWNLOAD_LIMITS_STORAGE_KEY);
+    if (!raw) return DEFAULT_DOWNLOAD_LIMITS;
+    return clampDownloadLimits(JSON.parse(raw) as Partial<DownloadLimitsConfig>);
+  } catch {
+    return DEFAULT_DOWNLOAD_LIMITS;
+  }
+}
+
+export function saveWebFallbackDownloadLimits(limits: DownloadLimitsConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      WEB_DOWNLOAD_LIMITS_STORAGE_KEY,
+      JSON.stringify(clampDownloadLimits(limits))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function isLoopbackHost(host: string): boolean {
   const clean = host.trim().toLowerCase();
@@ -140,6 +252,9 @@ export function detectDownloadSourceFromUrl(
   ) {
     return 'qbittorrent';
   }
+  if (lower.startsWith('ftp://')) {
+    return 'ftp';
+  }
   if (lower.includes('mediafire.com') || groupLower.includes('mediafire')) {
     return 'mediafire';
   }
@@ -162,14 +277,25 @@ export function isValidDownloadInputUrl(rawUrl: string): boolean {
   if (/^magnet:\?/i.test(trimmed)) return !/\s/.test(trimmed);
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    return (
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'ftp:'
+    );
   } catch {
     return false;
   }
 }
 
 export function isSafeExternalBrowserUrl(rawUrl: string): boolean {
-  return isValidDownloadInputUrl(rawUrl);
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 export function sanitizeCoverImageSrc(rawUrl?: string | null): string | undefined {
@@ -287,10 +413,22 @@ export function loadWebFallbackSnapshot(): DownloadManagerSnapshot {
   } catch {
     // ignore
   }
+  const webLimits = loadWebFallbackDownloadLimits();
   return {
     tasks,
     downloadFolder: 'Browser Downloads',
-    maxConcurrent: 3,
+    maxConcurrent: webLimits.maxGlobalConcurrent,
+    downloadLimits: webLimits,
+    queueStats: {
+      ...EMPTY_DOWNLOAD_QUEUE_STATS,
+      effectiveLimits: {
+        primary: Math.min(webLimits.engineLimits.primary, webLimits.maxGlobalConcurrent),
+        aria2: Math.min(webLimits.engineLimits.aria2, webLimits.maxGlobalConcurrent),
+        mediafire: Math.min(webLimits.engineLimits.mediafire, webLimits.maxGlobalConcurrent),
+        mega: Math.min(webLimits.engineLimits.mega, webLimits.maxGlobalConcurrent),
+        qbittorrent: Math.min(webLimits.engineLimits.qbittorrent, webLimits.maxGlobalConcurrent),
+      },
+    },
     torrentConfig,
     torrentConnected: false,
     torrentVersion: null,
@@ -312,6 +450,9 @@ export function loadWebFallbackSnapshot(): DownloadManagerSnapshot {
       lastConnectedAt: null,
     },
     qbitLifecyclePrefs: DEFAULT_QBIT_LIFECYCLE_PREFS,
+    aria2Available: false,
+    aria2RpcReady: false,
+    aria2Version: null,
   };
 }
 

@@ -91,6 +91,8 @@ export interface DesktopSettingsStatePayload {
   startWithComputer: boolean;
   closeBehavior?: 'minimize-to-tray' | 'exit';
   onboardingCompleted?: boolean;
+  setupSchemaVersion?: number;
+  dismissedUpgradeBannerVersion?: string | null;
   lastOnboardedVersion?: string | null;
   lastSeenVersion?: string | null;
   justUpdatedSameVersion?: boolean;
@@ -110,7 +112,7 @@ interface SecretAreaSettingsBridge {
   ) => Promise<DesktopSettingsStatePayload | null>;
   exitApplication?: () => Promise<{ ok: boolean } | null>;
   completeOnboarding?: (
-    payload?: boolean | { completed?: boolean; version?: string }
+    payload?: boolean | { completed?: boolean; version?: string; setupSchemaVersion?: number }
   ) => Promise<DesktopSettingsStatePayload | null>;
   markVersionSeen?: (version?: string) => Promise<DesktopSettingsStatePayload | null>;
   setPerformanceSettings?: (

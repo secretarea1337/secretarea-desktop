@@ -12,7 +12,6 @@ const {
   classifyCpuFamily,
   classifyMemoryChannels,
 } = require('./hardware/displayLaptopAdapter.cjs');
-const { readManagedLhmSensors, parseLhmBridgeOutput } = require('./hardware/lhmLibBridge.cjs');
 const { createWinTelemetryWorker } = require('./hardware/winTelemetryWorker.cjs');
 const {
   buildAppleGpuProfile,
@@ -127,6 +126,137 @@ function isLoopbackIface(name) {
   if (!name) return true;
   const lower = String(name).toLowerCase();
   return lower === 'lo' || lower.includes('loopback');
+}
+
+function isVirtualOrTunnelInterface(ifaceName, displayName, type) {
+  const combined = `${ifaceName || ''} ${displayName || ''} ${type || ''}`.trim().toLowerCase();
+  if (!combined) return false;
+  if (
+    /(^|[\s_-])(tun\d*|tap\d*|utun\d*|wg\d*|ppp\d*|wintun|wireguard|tap-windows|openvpn|nordlynx|tailscale|zerotier|protonvpn|mullvad|windscribe|cloudflare\s*warp|warp)($|[\s_:-])/i.test(
+      combined
+    )
+  ) {
+    return true;
+  }
+  if (
+    /(vethernet|hyper-v|default switch|wsl|docker\d*|veth[a-z0-9]*|br-[a-z0-9]+|virbr\d*|vmnet\d*|vboxnet\d*|vmware virtual|virtualbox host-only)/i.test(
+      combined
+    )
+  ) {
+    return true;
+  }
+  if (
+    /(teredo|6to4|isatap|wan miniport|npcap loopback|microsoft kernel debug|wi-fi direct virtual|bluetooth device|bluetooth network)/i.test(
+      combined
+    )
+  ) {
+    return true;
+  }
+  if (typeof type === 'string' && type.trim().toLowerCase() === 'virtual') {
+    return true;
+  }
+  return false;
+}
+
+function isNetworkInterfaceUp(iface) {
+  if (!iface || typeof iface !== 'object') return false;
+  if (iface.operstate === 'up') return true;
+  if (iface.operstate === 'unknown') {
+    const dl = toFiniteNumber(iface.downloadBytesPerSec);
+    const ul = toFiniteNumber(iface.uploadBytesPerSec);
+    return (dl !== null && dl > 0) || (ul !== null && ul > 0);
+  }
+  return false;
+}
+
+function sanitizeNetworkRateBps(bps) {
+  const num = toFiniteNumber(bps);
+  if (num === null || num < 0) return null;
+  // Reject impossible counter glitches above 100 GB/s
+  if (num > 100 * 1024 * 1024 * 1024) return null;
+  return num;
+}
+
+function aggregateNetworkMetrics(interfaces, netIfaceMap) {
+  const list = Array.isArray(interfaces) ? interfaces.filter(Boolean) : [];
+  if (list.length === 0) {
+    return {
+      activeInterface: null,
+      totalDownloadBytesPerSec: null,
+      totalUploadBytesPerSec: null,
+      scope: 'disconnected',
+      countedInterfaceCount: 0,
+    };
+  }
+
+  const getMeta = (item) => {
+    if (!netIfaceMap || typeof netIfaceMap.get !== 'function') return null;
+    return netIfaceMap.get(item.iface) || null;
+  };
+
+  const upInterfaces = list.filter((item) => isNetworkInterfaceUp(item));
+  if (upInterfaces.length === 0) {
+    return {
+      activeInterface: null,
+      totalDownloadBytesPerSec: null,
+      totalUploadBytesPerSec: null,
+      scope: 'disconnected',
+      countedInterfaceCount: 0,
+    };
+  }
+
+  const physicalUp = upInterfaces.filter(
+    (item) => !isVirtualOrTunnelInterface(item.iface, item.displayName, item.type)
+  );
+  const sortByThroughputDesc = (a, b) =>
+    (b.downloadBytesPerSec || 0) +
+    (b.uploadBytesPerSec || 0) -
+    ((a.downloadBytesPerSec || 0) + (a.uploadBytesPerSec || 0));
+
+  const candidatePool = physicalUp.length > 0 ? physicalUp : upInterfaces;
+  const activeInterface =
+    candidatePool.find((item) => Boolean(getMeta(item)?.default || item.isDefault)) ||
+    [...candidatePool].sort(sortByThroughputDesc)[0] ||
+    null;
+
+  // Prefer all active physical NICs; if only virtual/tunnel adapters are up, pick the single primary active one to avoid tunnel double-counting
+  const countedInterfaces =
+    physicalUp.length > 0 ? physicalUp : activeInterface ? [activeInterface] : [];
+
+  const hasValidDl = countedInterfaces.some(
+    (item) => sanitizeNetworkRateBps(item.downloadBytesPerSec) !== null
+  );
+  const hasValidUl = countedInterfaces.some(
+    (item) => sanitizeNetworkRateBps(item.uploadBytesPerSec) !== null
+  );
+
+  const totalDownloadBytesPerSec = hasValidDl
+    ? countedInterfaces.reduce(
+        (acc, item) => acc + (sanitizeNetworkRateBps(item.downloadBytesPerSec) || 0),
+        0
+      )
+    : null;
+  const totalUploadBytesPerSec = hasValidUl
+    ? countedInterfaces.reduce(
+        (acc, item) => acc + (sanitizeNetworkRateBps(item.uploadBytesPerSec) || 0),
+        0
+      )
+    : null;
+
+  const scope =
+    physicalUp.length > 1
+      ? 'multi_physical'
+      : physicalUp.length === 1
+      ? 'single'
+      : 'virtual_fallback';
+
+  return {
+    activeInterface,
+    totalDownloadBytesPerSec,
+    totalUploadBytesPerSec,
+    scope,
+    countedInterfaceCount: countedInterfaces.length,
+  };
 }
 
 function parseNvidiaSmiCsv(out) {
@@ -643,6 +773,47 @@ async function readLinuxCpuStatsAsync() {
   }
 }
 
+async function readLinuxMemInfoAsync() {
+  try {
+    const raw = await fsp.readFile('/proc/meminfo', 'utf8');
+    let memTotalKb = null;
+    let memAvailableKb = null;
+    let memFreeKb = null;
+    let buffersKb = 0;
+    let cachedKb = 0;
+
+    for (const line of raw.split('\n')) {
+      if (line.startsWith('MemTotal:')) {
+        memTotalKb = toFiniteNumber(line.slice(9).replace(/kB/i, '').trim());
+      } else if (line.startsWith('MemAvailable:')) {
+        memAvailableKb = toFiniteNumber(line.slice(13).replace(/kB/i, '').trim());
+      } else if (line.startsWith('MemFree:')) {
+        memFreeKb = toFiniteNumber(line.slice(8).replace(/kB/i, '').trim());
+      } else if (line.startsWith('Buffers:')) {
+        buffersKb = toFiniteNumber(line.slice(8).replace(/kB/i, '').trim()) || 0;
+      } else if (line.startsWith('Cached:')) {
+        cachedKb = toFiniteNumber(line.slice(7).replace(/kB/i, '').trim()) || 0;
+      }
+      if (memTotalKb !== null && memAvailableKb !== null) break;
+    }
+
+    if (memTotalKb === null || memTotalKb <= 0) return null;
+    const availKb =
+      memAvailableKb !== null
+        ? memAvailableKb
+        : memFreeKb !== null
+        ? memFreeKb + buffersKb + cachedKb
+        : null;
+    return {
+      total: memTotalKb * 1024,
+      available: availKb !== null ? Math.max(0, availKb * 1024) : null,
+      free: memFreeKb !== null ? Math.max(0, memFreeKb * 1024) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function readLinuxCpuClockGhzAsync() {
   // Prefer sysfs live scaling_cur_freq if present, then /proc/cpuinfo cpu MHz
   try {
@@ -931,7 +1102,7 @@ async function readLinuxNetStatsAsync(ifaceNames) {
   return results;
 }
 
-function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } = {}) {
+function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
   let isMonitoring = false;
   let pausedByHide = false;
   let pauseOnMinimize = true;
@@ -956,9 +1127,6 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
   });
   let cachedDisplayLaptop = null;
   let lastDisplayLaptopAt = 0;
-  let cachedManagedLhm = null;
-  let lastManagedLhmAt = 0;
-  let managedLhmInFlight = false;
   let lastWinGpuEngAt = 0;
   let cachedWinGpuEng = null;
   let lastWinThermalAt = 0;
@@ -990,6 +1158,8 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
   let lastLinuxSensorsAt = 0;
 
   let lastSnapshot = null;
+  let lastEmittedSnapshot = null;
+  let lastEmittedAt = 0;
 
   async function detectNvidiaSmiPath() {
     if (nvidiaSmiPath !== undefined) return nvidiaSmiPath;
@@ -1083,8 +1253,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
       '    }',
       '  }',
       '});',
-      '$ns = @(Get-CimInstance -Namespace root -ClassName __NAMESPACE | ForEach-Object { $_.Name });',
-      '@{ mem = $mem; disks = $disks; parts = $parts; dxAdapters = $dxAdapters; hasLhm = ($ns -contains "LibreHardwareMonitor"); hasOhm = ($ns -contains "OpenHardwareMonitor") } | ConvertTo-Json -Depth 4 -Compress',
+      '@{ mem = $mem; disks = $disks; parts = $parts; dxAdapters = $dxAdapters } | ConvertTo-Json -Depth 4 -Compress',
     ].join(' ');
 
     const raw =
@@ -1130,7 +1299,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
       .filter(Boolean);
   }
 
-  async function queryWindowsDynamicPerf(winFeatures) {
+  async function queryWindowsDynamicPerf() {
     if (process.platform !== 'win32') return null;
     const now = Date.now();
     // Sample heavy wildcard GPUEngine & WMI thermal counters at >=2s cadence inside the warm persistent worker
@@ -1140,8 +1309,6 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
     if (winWorker) {
       const workerData = await winWorker
         .queryPerfTick({
-          hasLhmWmi: Boolean(winFeatures?.hasLhm),
-          hasOhmWmi: Boolean(winFeatures?.hasOhm),
           includeGpuEng,
           includeThermal,
           timeoutMs: 5500,
@@ -1185,23 +1352,8 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
       '$thermalAcpi = @(Get-CimInstance -Namespace root/wmi MSAcpi_ThermalZoneTemperature | Select-Object InstanceName,CurrentTemperature);',
       '$thermalPerf = @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Select-Object Name,Temperature,HighPrecisionTemperature);',
       '$powerMeters = @(Get-CimInstance Win32_PerfFormattedData_PowerMeterCounter_PowerMeter | Select-Object Name,Power);',
+      '@{ cpuFreq = $cpuFreq; physDisk = $physDisk; netStats = $netStats; gpuEng = $gpuEng; gpuMem = $gpuMem; thermalAcpi = $thermalAcpi; thermalPerf = $thermalPerf; powerMeters = $powerMeters } | ConvertTo-Json -Depth 4 -Compress',
     ];
-
-    if (winFeatures?.hasLhm) {
-      scriptParts.push(
-        '$hwSensors = @(Get-CimInstance -Namespace root\\LibreHardwareMonitor -ClassName Sensor | Where-Object { $_.SensorType -in @("Temperature","Power","Clock","Load","Fan") } | Select-Object Name,SensorType,Value,Identifier);'
-      );
-    } else if (winFeatures?.hasOhm) {
-      scriptParts.push(
-        '$hwSensors = @(Get-CimInstance -Namespace root\\OpenHardwareMonitor -ClassName Sensor | Where-Object { $_.SensorType -in @("Temperature","Power","Clock","Load","Fan") } | Select-Object Name,SensorType,Value,Identifier);'
-      );
-    } else {
-      scriptParts.push('$hwSensors = @();');
-    }
-
-    scriptParts.push(
-      '@{ cpuFreq = $cpuFreq; physDisk = $physDisk; netStats = $netStats; gpuEng = $gpuEng; gpuMem = $gpuMem; thermalAcpi = $thermalAcpi; thermalPerf = $thermalPerf; powerMeters = $powerMeters; hwSensors = $hwSensors } | ConvertTo-Json -Depth 4 -Compress'
-    );
 
     const raw = await runExecFile(
       'powershell.exe',
@@ -1406,10 +1558,6 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
         winDriveLetterToDisk,
         winDisksByNumber,
         winDxAdapters,
-        winFeatures: {
-          hasLhm: Boolean(winStatic?.hasLhm),
-          hasOhm: Boolean(winStatic?.hasOhm),
-        },
         initialNetIfaces: Array.isArray(netIfaces) ? netIfaces : [],
         initialGraphics,
       };
@@ -1564,20 +1712,20 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
     }
 
     const adaptiveScale = Math.max(1, intervalMs / 1500);
-    const fsIntervalMs = Math.round((isWindows ? 10000 : 3000) * adaptiveScale);
+    const fsIntervalMs = Math.round((isWindows ? 15000 : 8000) * adaptiveScale);
     const shouldRefreshFs = !cachedFsSize || now - lastFsFetchAt >= fsIntervalMs;
     const diskLayoutInterval = Math.round(
-      (isWindows ? 90000 : isDarwin ? 45000 : 12000) * Math.min(2.5, adaptiveScale)
+      (isWindows ? 120000 : isDarwin ? 90000 : 30000) * Math.min(2, adaptiveScale)
     );
     const shouldRefreshDiskLayout = !cachedDiskLayout || now - lastDiskLayoutAt >= diskLayoutInterval;
-    const netIfaceInterval = Math.round((isWindows ? 30000 : 15000) * Math.min(2, adaptiveScale));
+    const netIfaceInterval = Math.round((isWindows ? 30000 : 20000) * Math.min(2, adaptiveScale));
     const shouldRefreshNetIfaces = !cachedNetIfaces || now - lastNetIfacesAt >= netIfaceInterval;
-    const fsStatsIntervalMs = Math.max(1400, intervalMs);
+    const fsStatsIntervalMs = Math.max(2000, intervalMs);
     const shouldRefreshFsStats =
       (isLinux || isDarwin) && (!cachedFsStats || now - lastFsStatsAt >= fsStatsIntervalMs);
     const shouldProbeDarwinTemp = isDarwin && now >= darwinTempBackoffUntil;
 
-    const shouldPollLinuxHwmon = isLinux && now - lastLinuxSensorsAt >= Math.max(1500, intervalMs);
+    const shouldPollLinuxHwmon = isLinux && now - lastLinuxSensorsAt >= Math.max(2000, intervalMs);
 
     const [
       linuxCpuRes,
@@ -1599,7 +1747,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
       isLinux ? resolveLinuxCpuMetrics() : Promise.resolve(null),
       !isLinux && !isWindows ? si.cpuCurrentSpeed().catch(() => null) : Promise.resolve(null),
       shouldProbeDarwinTemp ? si.cpuTemperature().catch(() => null) : Promise.resolve(null),
-      isWindows || isDarwin ? Promise.resolve(null) : si.mem().catch(() => null),
+      isLinux ? readLinuxMemInfoAsync().catch(() => null) : Promise.resolve(null),
       isDarwin ? readMacVmStatAsync(os.totalmem()).catch(() => null) : Promise.resolve(null),
       shouldPollLinuxHwmon ? readLinuxLiveHwmonSensorsAsync().catch(() => cachedLinuxSensors) : Promise.resolve(cachedLinuxSensors),
       nvidiaSmiPath ? queryNvidiaSmi().catch(() => cachedNvidiaRes) : Promise.resolve([]),
@@ -1618,7 +1766,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
       shouldRefreshDiskLayout
         ? si.diskLayout().catch(() => cachedDiskLayout)
         : Promise.resolve(cachedDiskLayout),
-      isWindows ? queryWindowsDynamicPerf(profile.winFeatures).catch(() => null) : Promise.resolve(null),
+      isWindows ? queryWindowsDynamicPerf().catch(() => null) : Promise.resolve(null),
     ]);
 
     const sampleTimestamp = Date.now();
@@ -1643,56 +1791,6 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
       lastNetIfacesAt = sampleTimestamp;
     }
 
-    let activeHwSensors = winPerfRes?.hwSensors;
-    let usedDirectLhm = false;
-    const hasWmiSensors = Array.isArray(activeHwSensors) && activeHwSensors.length > 0;
-    const lhmLibInfo =
-      isWindows && typeof getLhmLibraryInfo === 'function' ? getLhmLibraryInfo() : null;
-
-    if (
-      isWindows &&
-      !hasWmiSensors &&
-      lhmLibInfo?.installed &&
-      lhmLibInfo?.healthy &&
-      lhmLibInfo?.dllPath
-    ) {
-      // With persistent warm LHM Computer instance, $hw.Update() takes ~15ms instead of opening/closing Ring0 every poll
-      const directLhmIntervalMs = Math.round(intervalMs);
-      const shouldPollDirectLhm =
-        !cachedManagedLhm ||
-        sampleTimestamp - lastManagedLhmAt >= directLhmIntervalMs;
-      if (shouldPollDirectLhm && !managedLhmInFlight) {
-        managedLhmInFlight = true;
-        try {
-          let directRes = null;
-          if (winWorker) {
-            const rawWorkerLhm = await winWorker
-              .queryManagedLhm(lhmLibInfo.dllPath, 5500)
-              .catch(() => null);
-            if (rawWorkerLhm) {
-              directRes = parseLhmBridgeOutput(JSON.stringify(rawWorkerLhm));
-            }
-          }
-          if (!directRes || !directRes.ok) {
-            directRes = await readManagedLhmSensors({
-              dllPath: lhmLibInfo.dllPath,
-              timeoutMs: 5500,
-            }).catch(() => null);
-          }
-          if (directRes) {
-            cachedManagedLhm = directRes;
-            lastManagedLhmAt = Date.now();
-          }
-        } finally {
-          managedLhmInFlight = false;
-        }
-      }
-      if (cachedManagedLhm?.ok && Array.isArray(cachedManagedLhm.sensors) && cachedManagedLhm.sensors.length > 0) {
-        activeHwSensors = cachedManagedLhm.sensors;
-        usedDirectLhm = true;
-      }
-    }
-
     // --- 1. CPU Metrics ---
     let cpuUsage = null;
     let coreLoads = [];
@@ -1701,8 +1799,8 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
     let cpuPowerWatts = null;
     let cpuVoltageVolts = null;
     const winSensorsBundle =
-      isWindows && (winPerfRes || usedDirectLhm)
-        ? extractWindowsSensorReadings(activeHwSensors, winPerfRes?.powerMeters)
+      isWindows && winPerfRes
+        ? extractWindowsSensorReadings(null, winPerfRes?.powerMeters)
         : { cpuTempC: null, cpuPowerWatts: null, cpuVoltageVolts: null, gpuSensorsByVendor: {}, fans: [], extraTemps: [] };
 
     if (isLinux && linuxCpuRes) {
@@ -2218,8 +2316,8 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
         if (prev && sampleTimestamp > prev.at) {
           const dtSec = (sampleTimestamp - prev.at) / 1000;
           if (dtSec > 0.05) {
-            if (st.rxBytes >= prev.rxBytes) dl = (st.rxBytes - prev.rxBytes) / dtSec;
-            if (st.txBytes >= prev.txBytes) ul = (st.txBytes - prev.txBytes) / dtSec;
+            if (st.rxBytes >= prev.rxBytes) dl = sanitizeNetworkRateBps((st.rxBytes - prev.rxBytes) / dtSec);
+            if (st.txBytes >= prev.txBytes) ul = sanitizeNetworkRateBps((st.txBytes - prev.txBytes) / dtSec);
           }
         }
         prevNetBytes.set(st.iface, {
@@ -2232,11 +2330,12 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
           displayName: meta?.ifaceName || st.iface,
           type: sanitizeLabel(meta?.type),
           operstate: st.operstate || meta?.operstate || (st.rxBytes > 0 || st.txBytes > 0 ? 'up' : null),
-          downloadBytesPerSec: dl !== null && dl >= 0 ? dl : null,
-          uploadBytesPerSec: ul !== null && ul >= 0 ? ul : null,
+          downloadBytesPerSec: dl,
+          uploadBytesPerSec: ul,
           totalRxBytes: st.rxBytes,
           totalTxBytes: st.txBytes,
           speedMbps: toFiniteNumber(meta?.speed) && meta.speed > 0 ? meta.speed : null,
+          isDefault: Boolean(meta?.default),
           isActive: Boolean(meta?.default) || st.operstate === 'up' || st.rxBytes > 0 || st.txBytes > 0,
         };
       });
@@ -2268,8 +2367,8 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
         if (prev && sampleTimestamp > prev.at) {
           const dtSec = (sampleTimestamp - prev.at) / 1000;
           if (dtSec > 0.05) {
-            if (rxBytes >= prev.rxBytes) dl = (rxBytes - prev.rxBytes) / dtSec;
-            if (txBytes >= prev.txBytes) ul = (txBytes - prev.txBytes) / dtSec;
+            if (rxBytes >= prev.rxBytes) dl = sanitizeNetworkRateBps((rxBytes - prev.rxBytes) / dtSec);
+            if (txBytes >= prev.txBytes) ul = sanitizeNetworkRateBps((txBytes - prev.txBytes) / dtSec);
           }
         }
         prevNetBytes.set(name, { rxBytes, txBytes, at: sampleTimestamp });
@@ -2280,11 +2379,12 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
           displayName: sanitizeLabel(st?.InterfaceDescription) || meta?.ifaceName || name,
           type: meta?.type ? String(meta.type) : null,
           operstate,
-          downloadBytesPerSec: dl !== null && dl >= 0 ? dl : null,
-          uploadBytesPerSec: ul !== null && ul >= 0 ? ul : null,
+          downloadBytesPerSec: dl,
+          uploadBytesPerSec: ul,
           totalRxBytes: rxBytes,
           totalTxBytes: txBytes,
           speedMbps: toFiniteNumber(meta?.speed) && meta.speed > 0 ? meta.speed : null,
+          isDefault: Boolean(meta?.default),
           isActive: Boolean(meta?.default) || operstate === 'up',
         });
       }
@@ -2294,50 +2394,31 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
         .filter((st) => st?.iface && !isLoopbackIface(st.iface))
         .map((st) => {
           const meta = netIfaceMap.get(st.iface);
-          const dl = toFiniteNumber(st.rx_sec);
-          const ul = toFiniteNumber(st.tx_sec);
+          const dl = sanitizeNetworkRateBps(st.rx_sec);
+          const ul = sanitizeNetworkRateBps(st.tx_sec);
           return {
             iface: st.iface,
             displayName: meta?.ifaceName || st.iface,
             type: meta?.type ? String(meta.type) : null,
             operstate: st.operstate || meta?.operstate || null,
-            downloadBytesPerSec: dl !== null && dl >= 0 ? dl : null,
-            uploadBytesPerSec: ul !== null && ul >= 0 ? ul : null,
+            downloadBytesPerSec: dl,
+            uploadBytesPerSec: ul,
             totalRxBytes: toFiniteNumber(st.rx_bytes),
             totalTxBytes: toFiniteNumber(st.tx_bytes),
             speedMbps: toFiniteNumber(meta?.speed) && meta.speed > 0 ? meta.speed : null,
+            isDefault: Boolean(meta?.default),
             isActive: Boolean(meta?.default) || st.operstate === 'up',
           };
         });
     }
 
-    let activeInterface = null;
-    if (interfaces.length > 0) {
-      activeInterface =
-        interfaces.find((item) => {
-          const meta = netIfaceMap.get(item.iface);
-          return Boolean(meta?.default);
-        }) ||
-        interfaces
-          .filter((item) => item.operstate === 'up')
-          .sort(
-            (a, b) =>
-              (b.downloadBytesPerSec || 0) +
-              (b.uploadBytesPerSec || 0) -
-              ((a.downloadBytesPerSec || 0) + (a.uploadBytesPerSec || 0))
-          )[0] ||
-        interfaces[0];
-    }
-
-    const totalDownloadBytesPerSec = interfaces.some((i) => i.downloadBytesPerSec !== null)
-      ? interfaces.reduce((acc, i) => acc + (i.downloadBytesPerSec || 0), 0)
-      : null;
-    const totalUploadBytesPerSec = interfaces.some((i) => i.uploadBytesPerSec !== null)
-      ? interfaces.reduce((acc, i) => acc + (i.uploadBytesPerSec || 0), 0)
-      : null;
+    const netAggregation = aggregateNetworkMetrics(interfaces, netIfaceMap);
+    const activeInterface = netAggregation.activeInterface;
+    const totalDownloadBytesPerSec = netAggregation.totalDownloadBytesPerSec;
+    const totalUploadBytesPerSec = netAggregation.totalUploadBytesPerSec;
 
     // --- 6. Universal Tech Adapters, Display/Gaming Quality & Laptop Battery/Power (Throttled cache) ---
-    const displayLaptopTtlMs = isWindows ? 30000 : 12000;
+    const displayLaptopTtlMs = isWindows ? 60000 : 30000;
     if (!cachedDisplayLaptop || sampleTimestamp - lastDisplayLaptopAt >= displayLaptopTtlMs) {
       cachedDisplayLaptop = await displayLaptopAdapter
         .collectDisplayAndLaptopInfo({ gpus })
@@ -2445,19 +2526,13 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
         interfaces,
         totalDownloadBytesPerSec,
         totalUploadBytesPerSec,
+        scope: netAggregation.scope,
+        countedInterfaceCount: netAggregation.countedInterfaceCount,
       },
       liveSensors: {
         fans: isLinux ? cachedLinuxSensors.fans || [] : winSensorsBundle.fans || [],
         extraTemps: isLinux ? cachedLinuxSensors.extraTemps || [] : winSensorsBundle.extraTemps || [],
-        source: isLinux
-          ? cachedLinuxSensors.source
-          : profile.winFeatures?.hasLhm
-          ? 'LibreHardwareMonitor WMI'
-          : usedDirectLhm
-          ? 'LibreHardwareMonitorLib (Direct)'
-          : profile.winFeatures?.hasOhm
-          ? 'OpenHardwareMonitor WMI'
-          : null,
+        source: isLinux ? cachedLinuxSensors.source : null,
       },
       capabilities: {
         gpuTechnologies,
@@ -2507,11 +2582,25 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
     return snapshot;
   }
 
-  function emitSnapshot(snapshot) {
+  function emitSnapshot(snapshot, { force = false } = {}) {
+    const nowTs = Date.now();
+    if (
+      !force &&
+      !snapshotsHaveMeaningfulDelta(lastEmittedSnapshot, snapshot, {
+        prevEmittedAt: lastEmittedAt,
+        nowTs,
+      })
+    ) {
+      return false;
+    }
     const win = getMainWindow();
     if (win && !win.isDestroyed()) {
       win.webContents.send('hardware:update', snapshot);
+      lastEmittedSnapshot = snapshot;
+      lastEmittedAt = nowTs;
+      return true;
     }
+    return false;
   }
 
   async function sampleAndEmit(expectedToken = sessionToken) {
@@ -2520,7 +2609,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
     try {
       const snap = await collectSnapshot();
       if (isMonitoring && expectedToken === sessionToken) {
-        emitSnapshot(snap);
+        emitSnapshot(snap, { force: false });
       }
     } catch {
       // Ignore transient telemetry read errors safely
@@ -2567,7 +2656,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
       try {
         const snap = await collectSnapshot();
         if (isMonitoring && myToken === sessionToken) {
-          emitSnapshot(snap);
+          emitSnapshot(snap, { force: true });
           return snap;
         }
         return lastSnapshot ? { ...lastSnapshot, isMonitoring, intervalMs } : null;
@@ -2589,6 +2678,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
     isMonitoring = false;
     pausedByHide = false;
     pendingImmediateSample = false;
+    lastEmittedSnapshot = null;
     clearPollTimer();
     if (winWorker) winWorker.suspend();
     if (lastSnapshot) {
@@ -2603,6 +2693,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
     isMonitoring = false;
     pausedByHide = true;
     pendingImmediateSample = false;
+    lastEmittedSnapshot = null;
     clearPollTimer();
     if (winWorker) winWorker.suspend();
   }
@@ -2703,6 +2794,58 @@ function createHardwareMonitor({ getMainWindow, onSnapshot, getLhmLibraryInfo } 
   };
 }
 
+function metricChanged(prevVal, nextVal, threshold) {
+  if (prevVal === nextVal) return false;
+  if (prevVal === null || nextVal === null || prevVal === undefined || nextVal === undefined) {
+    return prevVal !== nextVal;
+  }
+  return Math.abs(Number(nextVal) - Number(prevVal)) >= threshold;
+}
+
+function snapshotsHaveMeaningfulDelta(prev, next, { prevEmittedAt = 0, nowTs = Date.now() } = {}) {
+  if (!prev || !next) return true;
+  if (prev.isMonitoring !== next.isMonitoring || prev.intervalMs !== next.intervalMs) return true;
+  if (nowTs - prevEmittedAt >= 15000) return true;
+
+  if (
+    metricChanged(prev.cpu?.usagePercent, next.cpu?.usagePercent, 0.5) ||
+    metricChanged(prev.cpu?.temperatureCelsius, next.cpu?.temperatureCelsius, 0.5) ||
+    metricChanged(prev.cpu?.clockSpeedGhz, next.cpu?.clockSpeedGhz, 0.05) ||
+    metricChanged(prev.ram?.usagePercent, next.ram?.usagePercent, 0.3)
+  ) {
+    return true;
+  }
+
+  const prevGpu0 = prev.gpus?.[0] || null;
+  const nextGpu0 = next.gpus?.[0] || null;
+  if ((prev.gpus?.length || 0) !== (next.gpus?.length || 0)) return true;
+  if (
+    metricChanged(prevGpu0?.utilizationPercent, nextGpu0?.utilizationPercent, 0.5) ||
+    metricChanged(prevGpu0?.temperatureCelsius, nextGpu0?.temperatureCelsius, 0.5) ||
+    metricChanged(prevGpu0?.vramUsedMB, nextGpu0?.vramUsedMB, 16)
+  ) {
+    return true;
+  }
+
+  if (
+    metricChanged(prev.network?.totalDownloadBytesPerSec, next.network?.totalDownloadBytesPerSec, 1024) ||
+    metricChanged(prev.network?.totalUploadBytesPerSec, next.network?.totalUploadBytesPerSec, 1024) ||
+    prev.network?.activeInterface?.iface !== next.network?.activeInterface?.iface
+  ) {
+    return true;
+  }
+
+  if (
+    metricChanged(prev.storageTotals?.usagePercent, next.storageTotals?.usagePercent, 0.2) ||
+    metricChanged(prev.storageTotals?.readBytesPerSec, next.storageTotals?.readBytesPerSec, 16384) ||
+    metricChanged(prev.storageTotals?.writeBytesPerSec, next.storageTotals?.writeBytesPerSec, 16384)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 module.exports = {
   createHardwareMonitor,
   // Pure helpers exported for automated verification & unit testing
@@ -2718,4 +2861,7 @@ module.exports = {
   scoreGpuForOrdering,
   parseLinuxDiskstats,
   computeCpuLoadFromOsCpus,
+  snapshotsHaveMeaningfulDelta,
+  isVirtualOrTunnelInterface,
+  aggregateNetworkMetrics,
 };

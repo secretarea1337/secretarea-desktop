@@ -173,46 +173,24 @@ test('GitHub Actions workflow builds Windows, Linux, and macOS (x64 & arm64) and
   assert.equal(yml.includes('actions/cache@v4'), true);
 });
 
-test('Linux and macOS platform guards prevent Windows-only startup network calls in OSS/PresentMon managers', async () => {
-  const { createPresentMonManager } = require(path.join(ROOT, 'electron/hardware/presentMonManager.cjs'));
-  const { createOpenSourceToolsManager } = require(path.join(ROOT, 'electron/hardware/openSourceToolsManager.cjs'));
-
-  for (const platformOverride of ['linux', 'darwin']) {
-    let presentMonFetched = false;
-    const pm = createPresentMonManager({
-      platformOverride,
-      getMainWindow: () => null,
-      getUserDataPath: () => `/tmp/sa-test-pm-${platformOverride}`,
-      readSettings: () => ({}),
-      writeSettings: () => {},
-      fetchReleaseOverride: async () => {
-        presentMonFetched = true;
-        return null;
-      },
-    });
-    pm.initStartupCheck();
-    assert.equal(pm.getState().actionNeeded, 'unsupported_os');
-    assert.equal(pm.getState().shouldPrompt, false);
-    assert.equal(presentMonFetched, false);
-    pm.shutdown();
-
-    let lhmFetched = false;
-    const oss = createOpenSourceToolsManager({
-      platformOverride,
-      getMainWindow: () => null,
-      getUserDataPath: () => `/tmp/sa-test-oss-${platformOverride}`,
-      readSettings: () => ({}),
-      writeSettings: () => {},
-      fetchGithubReleaseOverride: async () => {
-        lhmFetched = true;
-        return null;
-      },
-    });
-    await oss.initStartupCheck();
-    assert.equal(oss.getSnapshot().platformSupported, false);
-    assert.equal(lhmFetched, false);
-    oss.shutdown();
+test('Heavy unused monitoring/cleaner modules are removed while cross-platform core managers stay platform-guarded', () => {
+  for (const removedRel of [
+    'electron/hardware/presentMonManager.cjs',
+    'electron/hardware/openSourceToolsManager.cjs',
+    'electron/hardware/lhmLibBridge.cjs',
+    'electron/hardware/pcCleaner.cjs',
+    'electron/hardware/gamingSessionManager.cjs',
+    'electron/hardware/benchmarkRunner.cjs',
+    'electron/hardware/bottleneckAnalyzer.cjs',
+    'electron/hardware/hardwareDbManager.cjs',
+    'electron/hardware/deepInventoryCollector.cjs',
+    'electron/hardware/hardwareIntelligenceIpc.cjs',
+  ]) {
+    assert.equal(fs.existsSync(path.join(ROOT, removedRel)), false, `Removed heavy module still exists: ${removedRel}`);
   }
+
+  const { createAria2Manager } = require(path.join(ROOT, 'electron/aria2Manager.cjs'));
+  assert.equal(typeof createAria2Manager, 'function');
 });
 
 test('electron/main.cjs & preload.cjs support macOS Cocoa menu, open-url, arch exposure, and updater fallbacks', () => {
@@ -233,10 +211,7 @@ test('electron/main.cjs & preload.cjs support macOS Cocoa menu, open-url, arch e
   assert.match(preloadSrc, /arch:\s*process\.arch/);
 });
 
-test('macOS platform adaptations cover ping timeout, Apple Silicon hardware, TCC-safe cleaner, and qBittorrent bundle detection', () => {
-  const gsmSrc = fs.readFileSync(path.join(ROOT, 'electron/hardware/gamingSessionManager.cjs'), 'utf8');
-  assert.match(gsmSrc, /process\.platform === 'darwin'[\s\S]*\['-c', '4', '-W', '1000', pingTarget\]/);
-
+test('macOS platform adaptations cover Apple Silicon hardware and qBittorrent bundle detection', () => {
   const dlaSrc = fs.readFileSync(path.join(ROOT, 'electron/hardware/displayLaptopAdapter.cjs'), 'utf8');
   const { classifyCpuFamily } = require(path.join(ROOT, 'electron/hardware/displayLaptopAdapter.cjs'));
   assert.deepEqual(classifyCpuFamily('Apple M3 Max', 'Apple'), {
@@ -246,11 +221,6 @@ test('macOS platform adaptations cover ping timeout, Apple Silicon hardware, TCC
   });
   assert.match(dlaSrc, /AppleSmartBattery/);
   assert.match(dlaSrc, /Apple Silicon Unified Memory/);
-
-  const cleanerSrc = fs.readFileSync(path.join(ROOT, 'electron/hardware/pcCleaner.cjs'), 'utf8');
-  assert.match(cleanerSrc, /process\.platform === 'darwin'/);
-  assert.match(cleanerSrc, /DiagnosticReports/);
-  assert.match(cleanerSrc, /disabled on macOS so TCC privacy prompt never triggers on ~\/\.Trash/);
 
   const qbitSetupSrc = fs.readFileSync(path.join(ROOT, 'electron/qbitSetupManager.cjs'), 'utf8');
   const dlMgrSrc = fs.readFileSync(path.join(ROOT, 'electron/downloadManager.cjs'), 'utf8');
