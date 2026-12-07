@@ -198,6 +198,15 @@ jobs:
             }
           }
 
+      - name: Prune removed obsolete legacy files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          node scripts/pruneLegacyFiles.cjs
+          if ($LASTEXITCODE -ne 0) {
+            throw "Legacy file cleanup failed with exit code $LASTEXITCODE"
+          }
+
       - name: Run TypeScript check
         shell: pwsh
         run: |
@@ -362,6 +371,9 @@ jobs:
             npm install --no-audit --no-fund
           fi
 
+      - name: Prune removed obsolete legacy files
+        run: node scripts/pruneLegacyFiles.cjs
+
       - name: Run TypeScript check
         run: npm run lint
 
@@ -516,6 +528,9 @@ jobs:
             echo "Resolving macOS x64 optional native binaries..."
             npm install --no-audit --no-fund
           fi
+
+      - name: Prune removed obsolete legacy files
+        run: node scripts/pruneLegacyFiles.cjs
 
       - name: Run TypeScript check
         run: npm run lint
@@ -710,6 +725,9 @@ jobs:
             echo "Resolving macOS arm64 optional native binaries..."
             npm install --no-audit --no-fund
           fi
+
+      - name: Prune removed obsolete legacy files
+        run: node scripts/pruneLegacyFiles.cjs
 
       - name: Run TypeScript check
         run: npm run lint

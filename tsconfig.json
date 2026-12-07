@@ -25,5 +25,20 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist"]
+  "exclude": [
+    "dist",
+    "release",
+    "src/components/PresentMonSetupModal.tsx",
+    "src/components/hardware/BenchmarksAndDatabasePanel.tsx",
+    "src/components/hardware/CompatibilityUpgradeAdvisorPanel.tsx",
+    "src/components/hardware/GamingPerformancePanel.tsx",
+    "src/components/hardware/HealthDiagnosticsPanel.tsx",
+    "src/components/hardware/OpenSourceToolsPanel.tsx",
+    "src/components/hardware/PcCleanerPanel.tsx",
+    "src/components/hardware/SharedIntelligenceUi.tsx",
+    "src/components/hardware/SystemInventoryPortsPanel.tsx",
+    "src/data/hardwareDatabase.ts",
+    "src/services/hardwareIntelligence.ts",
+    "src/services/presentMonSetup.ts"
+  ]
 }
