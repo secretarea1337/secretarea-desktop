@@ -637,6 +637,15 @@ test('simultaneous 8-task mixed-engine scenario runs concurrently under raised l
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    envOverride: {
+      ...process.env,
+      APPDATA: env.userDataDir,
+      LOCALAPPDATA: env.userDataDir,
+      HOME: env.userDataDir,
+      USERPROFILE: env.userDataDir,
+    },
+    execFileFn: (_cmd, _args, _opts, cb) => cb(new Error('mock qBittorrent CLI unavailable'), '', ''),
+    backoffDelaysMs: [25, 50, 100],
     fetchFn: (url, opts) => {
       if (String(url).includes(`127.0.0.1:${qbitPort}`)) {
         return globalThis.fetch(url, opts);
@@ -1254,7 +1263,16 @@ test('qBittorrent counts only downloading/resolving tasks plus unmatched active 
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
-    execFilePromise: async () => ({ ok: false, code: 1, stdout: '', stderr: '' }),
+    envOverride: {
+      ...process.env,
+      APPDATA: env.userDataDir,
+      LOCALAPPDATA: env.userDataDir,
+      HOME: env.userDataDir,
+      USERPROFILE: env.userDataDir,
+    },
+    fetchFn: (url, opts) => globalThis.fetch(url, opts),
+    execFileFn: (_cmd, _args, _opts, cb) => cb(new Error('mock qBittorrent CLI unavailable'), '', ''),
+    backoffDelaysMs: [25, 50, 100],
   });
 
   try {

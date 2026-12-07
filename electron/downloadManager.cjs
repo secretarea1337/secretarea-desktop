@@ -6213,14 +6213,17 @@ function createDownloadManager({
 
             if (!installInfo.installed) {
               const probe = await probeOpenQbitWebUiPorts([
+                torrentConfig.port,
                 iniInfo.port || 8080,
                 8080,
                 8081,
                 8085,
                 9090,
               ]);
-              if (probe.verifiedPort && probe.verifiedPort !== torrentConfig.port) {
-                if (autoEnableWebUi) {
+              if (probe.verifiedPort) {
+                if (probe.verifiedPort === torrentConfig.port) {
+                  qbitWebUiReady = true;
+                } else if (autoEnableWebUi) {
                   syncTorrentPortIfChanged(probe.verifiedPort);
                   qbitWebUiReady = true;
                 } else {
@@ -6239,7 +6242,7 @@ function createDownloadManager({
                 }
               }
 
-              if (!qbitWebUiReady) {
+              if (!qbitWebUiReady && !portAlreadyOpen) {
                 lastAutoRecoveryFailedAt = Date.now();
                 setQbitConnectionState('not_installed', 'qBittorrent is not installed on this system.', {
                   reasonCode: 'not_installed',
