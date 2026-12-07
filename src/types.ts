@@ -196,7 +196,9 @@ export type SortOption =
   | 'size-desc'
   | 'mirrors';
 
-export type DownloadSourceType = 'direct' | 'mediafire' | 'mega' | 'qbittorrent' | 'browser';
+export type DownloadSourceType = 'direct' | 'ftp' | 'mediafire' | 'mega' | 'qbittorrent' | 'browser';
+
+export type DownloadEngineType = 'primary' | 'aria2' | 'qbittorrent' | 'mega' | 'browser';
 
 export type DownloadStatus =
   | 'queued'
@@ -214,6 +216,7 @@ export interface DownloadTask {
   url: string;
   resolvedUrl?: string;
   source: DownloadSourceType;
+  engine?: DownloadEngineType;
   channelGroup: string;
   coverImage?: string;
   gameId?: string;
@@ -238,6 +241,7 @@ export interface DownloadTask {
   createdAt: number;
   updatedAt: number;
   completedAt?: number | null;
+  activeTransferMs?: number;
 }
 
 export interface TorrentIntegrationConfig {
@@ -306,10 +310,42 @@ export interface QbitLifecyclePreferences {
   autoReconnect: boolean;
 }
 
+export type DownloadEngineBucket =
+  | 'primary'
+  | 'aria2'
+  | 'mediafire'
+  | 'mega'
+  | 'qbittorrent';
+
+export interface DownloadEngineLimits {
+  primary: number;
+  aria2: number;
+  mediafire: number;
+  mega: number;
+  qbittorrent: number;
+}
+
+export interface DownloadLimitsConfig {
+  maxGlobalConcurrent: number;
+  engineLimits: DownloadEngineLimits;
+  aria2ConnectionsPerDownload: number;
+}
+
+export interface DownloadQueueStats {
+  activeTotal: number;
+  queuedTotal: number;
+  effectiveLimits: DownloadEngineLimits;
+  activeByBucket: DownloadEngineLimits;
+  queuedByBucket: DownloadEngineLimits;
+  externalActiveRemoteTorrents: number;
+}
+
 export interface DownloadManagerSnapshot {
   tasks: DownloadTask[];
   downloadFolder: string;
   maxConcurrent: number;
+  downloadLimits?: DownloadLimitsConfig;
+  queueStats?: DownloadQueueStats;
   torrentConfig: TorrentIntegrationConfig;
   torrentConnected: boolean;
   torrentVersion?: string | null;
@@ -318,6 +354,67 @@ export interface DownloadManagerSnapshot {
   torrentConnectionState?: QbitConnectionState;
   torrentConnectionDetail?: QbitConnectionDetail;
   qbitLifecyclePrefs?: QbitLifecyclePreferences;
+  aria2Available?: boolean;
+  aria2RpcReady?: boolean;
+  aria2Version?: string | null;
+  historyCount?: number;
+}
+
+export type DownloadHistoryStatus = 'completed' | 'failed' | 'cancelled';
+
+export interface DownloadHistoryRecord {
+  id: string;
+  taskId: string;
+  title: string;
+  fileName: string;
+  source: DownloadSourceType;
+  engine: DownloadEngineType;
+  channelGroup: string;
+  status: DownloadHistoryStatus;
+  totalBytes: number;
+  downloadedBytes: number;
+  averageSpeedBytesPerSec: number | null;
+  durationMs: number | null;
+  destinationFolder?: string | null;
+  savePath?: string | null;
+  fileAvailable?: boolean;
+  errorSummary?: string | null;
+  startedAt: number | null;
+  completedAt: number;
+  createdAt: number;
+}
+
+export interface DownloadHistoryFilter {
+  search?: string;
+  status?: 'all' | DownloadHistoryStatus;
+  engine?: 'all' | DownloadEngineType;
+}
+
+export interface DownloadStatisticsEngineBreakdown {
+  engine: DownloadEngineType;
+  completedCount: number;
+  failedCount: number;
+  cancelledCount: number;
+  totalCompletedBytes: number;
+}
+
+export interface DownloadDailyActivityPoint {
+  dateKey: string;
+  label: string;
+  completedCount: number;
+  totalBytes: number;
+}
+
+export interface DownloadStatisticsSummary {
+  totalDownloads: number;
+  completedCount: number;
+  failedCount: number;
+  cancelledCount: number;
+  totalCompletedBytes: number;
+  totalRecordedBytes: number;
+  overallAverageSpeedBytesPerSec: number | null;
+  byEngine: DownloadStatisticsEngineBreakdown[];
+  recentDailyActivity: DownloadDailyActivityPoint[];
 }
 
 export type QbitSetupStage =
@@ -399,92 +496,6 @@ export interface QbitSetupState {
   officialDownloadUrl: string;
   shouldPromptOnFirstLaunch: boolean;
   firstLaunchDismissed: boolean;
-  lastCheckedAt: number | null;
-}
-
-export type PresentMonSetupStage =
-  | 'idle'
-  | 'checking'
-  | 'ready'
-  | 'downloading'
-  | 'verifying'
-  | 'installing'
-  | 'waiting_for_close'
-  | 'completed'
-  | 'error'
-  | 'cancelled';
-
-export type PresentMonSetupActionNeeded =
-  | 'install_required'
-  | 'update_available'
-  | 'repair_required'
-  | 'up_to_date'
-  | 'newer_installed'
-  | 'close_required_for_update';
-
-export interface PresentMonReleaseInfo {
-  version: string;
-  tagName: string;
-  publishedAt: string | null;
-  releaseUrl: string;
-  assetName: string;
-  assetUrl: string;
-  assetKind: 'exe' | 'zip' | 'msi';
-  assetSizeBytes: number;
-  expectedSha256: string | null;
-  releaseNotes?: string;
-  source: 'github_api' | 'unavailable';
-}
-
-export interface PresentMonVerificationInfo {
-  sha256Actual: string | null;
-  sha256Expected: string | null;
-  sha256Verified: boolean;
-  signatureStatus: string;
-  publisher: string | null;
-  signatureVerified: boolean;
-}
-
-export interface PresentMonCliCapabilities {
-  functional: boolean;
-  doubleDash: boolean;
-  supportsProcessId: boolean;
-  supportsOutputStdout: boolean;
-  supportsNoTop: boolean;
-  supportsTerminateOnExit: boolean;
-  supportsV1Metrics: boolean;
-}
-
-export interface PresentMonSetupState {
-  stage: PresentMonSetupStage;
-  actionNeeded: PresentMonSetupActionNeeded | null;
-  platformSupported: boolean;
-  installed: boolean;
-  healthy: boolean;
-  healthIssue: string | null;
-  installSource: 'managed' | 'bundled' | 'system_msi' | 'system_path' | null;
-  installedVersion: string | null;
-  executablePath: string | null;
-  installDirectory: string | null;
-  cliCapabilities: PresentMonCliCapabilities | null;
-  isRunning: boolean;
-  latestRelease: PresentMonReleaseInfo | null;
-  releaseError: string | null;
-  releaseErrorCode: 'offline' | 'rate_limited' | 'asset_missing' | 'http_error' | null;
-  downloadProgress: {
-    percent: number;
-    downloadedBytes: number;
-    totalBytes: number;
-    speedBytesPerSec: number;
-    etaSeconds: number | null;
-  } | null;
-  verification: PresentMonVerificationInfo | null;
-  error: string | null;
-  statusMessage: string;
-  officialReleasesUrl: string;
-  shouldPrompt: boolean;
-  declinedForVersion: string | null;
-  dismissedForVersion: string | null;
   lastCheckedAt: number | null;
 }
 
@@ -678,6 +689,8 @@ export interface HardwareMonitorSnapshot {
     interfaces: HardwareNetworkInterfaceMetrics[];
     totalDownloadBytesPerSec: number | null;
     totalUploadBytesPerSec: number | null;
+    scope?: 'single' | 'multi_physical' | 'virtual_fallback' | 'disconnected';
+    countedInterfaceCount?: number;
   };
   liveSensors?: {
     fans: LiveFanTelemetryItem[];
@@ -690,766 +703,6 @@ export interface HardwareMonitorSnapshot {
     laptop: LaptopCapabilitiesProfile | null;
   } | null;
   metricAvailability?: Record<string, MetricAvailabilityItem> | null;
-}
-
-export interface GamingProcessCandidate {
-  pid: number;
-  name: string;
-  windowTitle: string | null;
-  memoryMB: number | null;
-}
-
-export interface GamingFpsSummary {
-  currentFps: number | null;
-  averageFps: number | null;
-  low1PercentFps: number | null;
-  low01PercentFps: number | null;
-  maxFps: number | null;
-  currentFrameTimeMs: number | null;
-  avgFrameTimeMs: number | null;
-  minFrameTimeMs: number | null;
-  maxFrameTimeMs: number | null;
-  p95FrameTimeMs: number | null;
-  spikeCount: number;
-  stutterCount: number;
-  framePacingStabilityPercent: number | null;
-  droppedFrames: number;
-}
-
-export interface GamingBottleneckFinding {
-  id: string;
-  severity: 'info' | 'warning' | 'critical';
-  confidence: 'high' | 'medium';
-  title: string;
-  cause: string;
-  recommendations: string[];
-}
-
-export interface GamingBottleneckAnalysis {
-  ready: boolean;
-  sampleCount: number;
-  requiredSamples: number;
-  thermalThrottlingDetected: boolean;
-  findings: GamingBottleneckFinding[];
-}
-
-export interface GamingSessionState {
-  isActive: boolean;
-  sessionId: string | null;
-  processName: string | null;
-  pid: number | null;
-  startedAt: number | null;
-  durationSeconds: number;
-  presentMonAvailable: boolean;
-  presentMonPath: string | null;
-  fpsTelemetryStatus: 'ready' | 'waiting_frames' | 'active' | 'requires_presentmon' | 'unavailable_on_os';
-  fps: GamingFpsSummary;
-  frameTimeHistory: number[];
-  inputLatencyMs: number | null;
-  inputLatencyNote: string;
-  pingMs: number | null;
-  packetLossPercent: number | null;
-  pingHost: string;
-  thermalThrottlingDetected: boolean;
-  bottleneckAnalysis: GamingBottleneckAnalysis;
-  sessionAverages: {
-    avgCpuPercent: number | null;
-    avgGpuPercent: number | null;
-    avgRamPercent: number | null;
-    peakCpuTempC: number | null;
-    peakGpuTempC: number | null;
-    peakVramUsedMB: number | null;
-  };
-}
-
-export interface GamingSessionHistoryItem {
-  sessionId: string;
-  processName: string | null;
-  startedAt: number | null;
-  endedAt: number;
-  durationSeconds: number;
-  averageFps: number | null;
-  low1PercentFps: number | null;
-  low01PercentFps: number | null;
-  maxFps: number | null;
-  avgFrameTimeMs: number | null;
-  stutterCount: number;
-  avgCpuPercent: number | null;
-  avgGpuPercent: number | null;
-  avgRamPercent: number | null;
-  peakCpuTempC: number | null;
-  peakGpuTempC: number | null;
-  pingMs: number | null;
-  packetLossPercent: number | null;
-  bottleneckIds: string[];
-  thermalThrottlingDetected: boolean;
-}
-
-export interface CleanerCategoryScan {
-  id:
-    | 'old_temp'
-    | 'user_temp'
-    | 'app_cache'
-    | 'secretarea_cache'
-    | 'thumbnail_cache'
-    | 'dx_shader_cache'
-    | 'recycle_bin'
-    | 'browser_cache';
-  defaultSelected: boolean;
-  optInWarning: boolean;
-  supported: boolean;
-  paths: string[];
-  fileCount: number;
-  estimatedBytes: number;
-}
-
-export interface CleanerScanResult {
-  confirmationToken: string;
-  scannedAt: number;
-  totalEstimatedBytes: number;
-  categories: CleanerCategoryScan[];
-}
-
-export interface CleanerCleanResult {
-  cleanedAt: number;
-  cleanedBytes: number;
-  cleanedFiles: number;
-  skippedLockedCount: number;
-  cancelled: boolean;
-  categoryResults: Array<{
-    id: string;
-    cleanedBytes: number;
-    cleanedFiles: number;
-    skippedLockedCount: number;
-  }>;
-}
-
-export interface CleanerProgressEvent {
-  phase: 'scanning' | 'scan_complete' | 'cleaning' | 'clean_complete';
-  categoryId: string | null;
-  percent: number;
-  currentPath: string | null;
-}
-
-// --- Deep Hardware Inspection, Intelligence, Database, Benchmarks & 2030+ Advisors ---
-
-export type DataProvenance =
-  | 'detected'
-  | 'measured'
-  | 'manufacturer_spec'
-  | 'estimated'
-  | 'not_supported'
-  | 'not_detected'
-  | 'sensor_unavailable'
-  | 'requires_admin'
-  | 'unknown';
-
-export type WorkloadProfileId =
-  | 'gaming'
-  | 'office'
-  | 'programming'
-  | '3d_rendering'
-  | 'video_editing'
-  | 'graphic_design'
-  | 'ai_ml'
-  | 'professional'
-  | 'mixed';
-
-export type FanStatus =
-  | 'running'
-  | 'stopped_confirmed'
-  | 'abnormal_rpm'
-  | 'not_detected'
-  | 'sensor_unavailable'
-  | 'unknown';
-
-export interface SensorReadingItem {
-  id: string;
-  name: string;
-  category:
-    | 'cpu'
-    | 'gpu'
-    | 'gpu_hotspot'
-    | 'vram'
-    | 'motherboard'
-    | 'chipset'
-    | 'storage'
-    | 'ambient'
-    | 'voltage'
-    | 'other';
-  value: number | null;
-  unit: 'C' | 'V' | 'RPM' | 'W' | '%';
-  minValue: number | null;
-  maxValue: number | null;
-  source: string;
-  provenance: DataProvenance;
-}
-
-export interface PcieSlotInfo {
-  designation: string;
-  slotType: string | null;
-  laneWidth: string | null;
-  currentUsage: 'In Use' | 'Available' | 'Unknown';
-  supportsHotPlug: boolean | null;
-  provenance: DataProvenance;
-}
-
-export interface MemoryDimmInfo {
-  bankLabel: string | null;
-  deviceLocator: string | null;
-  manufacturer: string | null;
-  partNumber: string | null;
-  serialMasked: string | null;
-  capacityBytes: number | null;
-  configuredSpeedMhz: number | null;
-  ratedSpeedMhz: number | null;
-  memoryType: string | null;
-  formFactor: string | null;
-  voltageMv: number | null;
-  isSolderedHint: boolean;
-  provenance: DataProvenance;
-}
-
-export interface DeepStorageDriveInfo {
-  id: string;
-  index: number | null;
-  friendlyName: string;
-  model: string | null;
-  vendor: string | null;
-  serialMasked: string | null;
-  mediaType: 'NVMe SSD' | 'SATA SSD' | 'HDD' | 'External / USB' | 'SSD' | 'Unknown';
-  busType: string | null;
-  interfaceDetail: string | null;
-  sizeBytes: number | null;
-  temperatureC: number | null;
-  smartSupported: boolean | null;
-  smartAvailable: boolean;
-  smartHealthStatus: 'healthy' | 'warning' | 'critical' | 'unavailable';
-  smartSource: string | null;
-  powerOnHours: number | null;
-  powerCycles: number | null;
-  wearPercent: number | null;
-  remainingLifePercent: number | null;
-  tbwBytes: number | null;
-  tbrBytes: number | null;
-  reallocatedSectors: number | null;
-  pendingSectors: number | null;
-  mediaErrors: number | null;
-  unsafeShutdowns: number | null;
-  readErrorsUncorrected: number | null;
-  writeErrorsUncorrected: number | null;
-  warnings: string[];
-  provenance: DataProvenance;
-}
-
-export interface FanSensorInfo {
-  id: string;
-  name: string;
-  role: 'cpu' | 'gpu' | 'case' | 'aio_pump' | 'laptop' | 'other';
-  rpm: number | null;
-  percent: number | null;
-  minRpm: number | null;
-  maxRpm: number | null;
-  status: FanStatus;
-  linkedTempSensor: string | null;
-  source: string;
-  provenance: DataProvenance;
-}
-
-export interface PortEntry {
-  id: string;
-  category: 'confirmed_physical' | 'controller' | 'connected_device' | 'unconfirmed_physical';
-  kind: 'usb' | 'video' | 'network' | 'audio' | 'storage' | 'pcie' | 'expansion' | 'other';
-  name: string;
-  connectorType: string | null;
-  versionOrSpec: string | null;
-  theoreticalBandwidth: string | null;
-  status: 'connected' | 'available' | 'active' | 'unknown';
-  connectedDeviceName: string | null;
-  capabilities: string[];
-  confidence: 'high' | 'medium' | 'low';
-  source: string;
-  provenance: DataProvenance;
-}
-
-export interface DeepDisplayInfo {
-  id: string;
-  name: string;
-  manufacturer: string | null;
-  serialMasked: string | null;
-  diagonalInches: number | null;
-  physicalWidthMm: number | null;
-  physicalHeightMm: number | null;
-  nativeResolution: string | null;
-  currentResolution: string | null;
-  refreshRateHz: number | null;
-  maxRefreshRateHz: number | null;
-  colorDepthBits: number | null;
-  connectionType: string | null;
-  isInternal: boolean;
-  isPrimary: boolean;
-  hdrCapable: boolean | null;
-  vrrCapable: boolean | null;
-  gpuPnpDeviceId?: string | null;
-  provenance: DataProvenance;
-}
-
-export interface NetworkAdapterDeepInfo {
-  id: string;
-  name: string;
-  interfaceName: string | null;
-  kind: 'ethernet' | 'wifi' | 'bluetooth' | 'virtual' | 'other';
-  status: string | null;
-  macMasked: string | null;
-  linkSpeedMbps: number | null;
-  wifiGeneration: string | null;
-  ssid: string | null;
-  signalQualityPercent: number | null;
-  rssiDbm: number | null;
-  driverVersion: string | null;
-  driverDate: string | null;
-  provenance: DataProvenance;
-}
-
-export interface PeripheralDeviceEntry {
-  id: string;
-  name: string;
-  category:
-    | 'keyboard'
-    | 'mouse'
-    | 'audio'
-    | 'camera'
-    | 'printer'
-    | 'storage_usb'
-    | 'controller'
-    | 'bluetooth'
-    | 'dock_hub'
-    | 'other';
-  manufacturer: string | null;
-  status: string | null;
-  connectionBus: string | null;
-  driverVersion: string | null;
-  provenance: DataProvenance;
-}
-
-export interface SystemComponentEntry {
-  id: string;
-  name: string;
-  category:
-    | 'tpm_security'
-    | 'audio_controller'
-    | 'usb_controller'
-    | 'pci_bridge'
-    | 'optical'
-    | 'card_reader'
-    | 'acceleration_npu'
-    | 'capture'
-    | 'other';
-  manufacturer: string | null;
-  driverVersion: string | null;
-  status: string | null;
-  errorCode: number | null;
-  provenance: DataProvenance;
-}
-
-export interface SignedDriverInfo {
-  deviceName: string;
-  deviceClass: string | null;
-  manufacturer: string | null;
-  driverVersion: string | null;
-  driverDate: string | null;
-  isSigned: boolean | null;
-  signer: string | null;
-}
-
-export interface PnpErrorDeviceInfo {
-  name: string;
-  deviceId: string | null;
-  deviceClass: string | null;
-  errorCode: number | null;
-  status: string | null;
-}
-
-export interface SystemEventLogItem {
-  id: string;
-  timestamp: string;
-  level: 'Error' | 'Critical' | 'Warning' | 'Information';
-  providerName: string;
-  eventId: number;
-  category: 'whea' | 'disk' | 'display' | 'power' | 'thermal' | 'other';
-  message: string;
-}
-
-export interface DeepHardwareInventory {
-  collectedAt: number;
-  sourceMode: 'desktop_ipc' | 'web_browser';
-  platform: string;
-  isElevated: boolean | null;
-  detectionLimitations: string[];
-  system: {
-    formFactor: 'desktop' | 'laptop' | 'tablet_convertible' | 'unknown';
-    chassisTypeLabel: string | null;
-    manufacturer: string | null;
-    model: string | null;
-    sku: string | null;
-    family: string | null;
-    serialMasked: string | null;
-    uuidMasked: string | null;
-    architecture: string;
-    osName: string | null;
-    osVersion: string | null;
-    osBuild: string | null;
-    bootMode: 'UEFI' | 'Legacy BIOS' | 'Unknown';
-    secureBoot: boolean | null;
-    tpm: {
-      present: boolean | null;
-      enabled: boolean | null;
-      specVersion: string | null;
-      manufacturer: string | null;
-      status?: 'detected' | 'not_detected' | 'unknown' | 'requires_admin' | 'not_supported';
-      provenance?: DataProvenance;
-    };
-    sensorBackends: {
-      lhmRunning: boolean;
-      lhmDirectInstalled?: boolean;
-      lhmDirectVersion?: string | null;
-      lhmRequiresAdmin?: boolean;
-      ohmRunning: boolean;
-      nvidiaSmiAvailable: boolean;
-      smartctlAvailable: boolean;
-    };
-    provenance: DataProvenance;
-  };
-  motherboard: {
-    manufacturer: string | null;
-    model: string | null;
-    version: string | null;
-    serialMasked: string | null;
-    chipset: string | null;
-    socket: string | null;
-    biosVendor: string | null;
-    biosVersion: string | null;
-    biosReleaseDate: string | null;
-    memorySlotsTotal: number | null;
-    memorySlotsUsed: number | null;
-    maxRamGB: number | null;
-    ramGenSupported: string | null;
-    pcieSlots: PcieSlotInfo[];
-    voltages: SensorReadingItem[];
-    boardTemps: SensorReadingItem[];
-    provenance: DataProvenance;
-  };
-  cpu: {
-    model: string | null;
-    manufacturer: string | null;
-    architecture: string | null;
-    socket: string | null;
-    physicalCores: number | null;
-    logicalThreads: number | null;
-    baseClockGhz: number | null;
-    maxBoostClockGhz: number | null;
-    l2CacheKB: number | null;
-    l3CacheKB: number | null;
-    stepping: string | null;
-    virtualizationFirmwareEnabled: boolean | null;
-    hypervisorPresent: boolean | null;
-    instructionSets: string[];
-    throttlingState: 'none' | 'thermal' | 'power_limit' | 'unknown';
-    provenance: DataProvenance;
-  };
-  gpus: Array<{
-    id: string;
-    model: string | null;
-    vendor: string | null;
-    isIntegrated: boolean;
-    workloadRole: string;
-    driverVersion: string | null;
-    driverDate: string | null;
-    vramMB: number | null;
-    directXFeatureLevel: string | null;
-    pnpDeviceId: string | null;
-    provenance: DataProvenance;
-  }>;
-  memory: {
-    totalBytes: number | null;
-    slotsTotal: number | null;
-    slotsUsed: number | null;
-    maxCapacityBytes: number | null;
-    channelMode: string | null;
-    eccStatus: string | null;
-    pageFileTotalMB: number | null;
-    pageFileUsedMB: number | null;
-    modules: MemoryDimmInfo[];
-    provenance: DataProvenance;
-  };
-  storage: DeepStorageDriveInfo[];
-  fans: {
-    items: FanSensorInfo[];
-    totalDetectedCount: number;
-    runningCount: number;
-    stoppedCount: number;
-    sensorSource: string | null;
-    provenance: DataProvenance;
-  };
-  thermals: {
-    sensors: SensorReadingItem[];
-    inspectionNote: string;
-  };
-  ports: {
-    confirmedPhysical: PortEntry[];
-    controllers: PortEntry[];
-    connectedDevices: PortEntry[];
-    unconfirmedPhysical: PortEntry[];
-    summaryNotes: string[];
-    provenance?: DataProvenance;
-  };
-  power: {
-    psuTelemetryExposed: boolean;
-    psuNote: string;
-    acAdapterConnected: boolean | null;
-    powerPlan: string | null;
-    battery: {
-      present: boolean;
-      manufacturer: string | null;
-      chemistry: string | null;
-      chargePercent: number | null;
-      isCharging: boolean | null;
-      designCapacityMwh: number | null;
-      fullChargeCapacityMwh: number | null;
-      wearPercent: number | null;
-      healthPercent: number | null;
-      cycleCount: number | null;
-      chargeRateWatts: number | null;
-      voltageMv: number | null;
-      provenance: DataProvenance;
-    } | null;
-  };
-  displays: DeepDisplayInfo[];
-  network: {
-    adapters: NetworkAdapterDeepInfo[];
-    bluetoothAdapters: Array<{ name: string; status: string | null; driverVersion: string | null }>;
-  };
-  peripherals: PeripheralDeviceEntry[];
-  otherComponents: SystemComponentEntry[];
-  drivers: SignedDriverInfo[];
-  diagnosticEvents: {
-    pnpErrors: PnpErrorDeviceInfo[];
-    eventLogWarnings: SystemEventLogItem[];
-    eventLogErrorNote: string | null;
-  };
-}
-
-export type HardwareDbCategory =
-  | 'cpu'
-  | 'gpu'
-  | 'ram'
-  | 'storage'
-  | 'chipset_platform'
-  | 'network';
-
-export interface HardwareDbEntry {
-  id: string;
-  category: HardwareDbCategory;
-  vendor: string;
-  family: string;
-  generation: string;
-  architecture: string;
-  matchPatterns: string[];
-  releaseYear: number;
-  tierScore: number;
-  specsSummary: string;
-  supportedTechnologies: string[];
-  driverSupportStatus: 'active' | 'legacy_security' | 'eol';
-  limitations: string[];
-  recommendedSuccessor: string | null;
-  suitability2030Score: number;
-}
-
-export interface HardwareDbPayload {
-  schemaVersion: number;
-  dbVersion: string;
-  lastUpdatedAt: string;
-  sourceLabel: string;
-  entries: HardwareDbEntry[];
-}
-
-export interface HardwareDbState {
-  dbVersion: string;
-  lastUpdatedAt: string;
-  lastCheckedAt: string | null;
-  updateFeedUrl: string;
-  entryCount: number;
-  hasBackup: boolean;
-  lastError: string | null;
-  sourceLabel: string;
-  customEntriesCount: number;
-}
-
-export type FutureTargetYear = 2027 | 2028 | 2029 | 2030 | 2032;
-
-export interface HealthComponentScore {
-  id: 'cpu' | 'gpu' | 'ram' | 'storage' | 'thermals' | 'cooling' | 'battery' | 'stability';
-  label: string;
-  score: number | null;
-  status: 'healthy' | 'fair' | 'warning' | 'critical' | 'unavailable';
-  summary: string;
-  provenance: DataProvenance;
-}
-
-export interface HealthAssessmentReport {
-  overallPhysicalHealthScore: number | null;
-  performanceCapabilityScore: number | null;
-  measuredComponentsCount: number;
-  totalComponentsCount: number;
-  hardwareAgeLabel: string;
-  oldestDetectedComponentYear: number | null;
-  estimatedUsefulLifeRange: string;
-  componentScores: HealthComponentScore[];
-  bottleneckSummary: {
-    primaryLimitingFactor: string;
-    explanation: string;
-    provenance: DataProvenance;
-  };
-  gamingSuitability: {
-    resolutions: Array<{
-      resolution: '720p' | '1080p' | '1440p' | '4K';
-      verdict: 'Strong' | 'Playable' | 'Entry / Upscaled' | 'Not Ideal' | 'Unknown';
-      recommendedPreset: string;
-      notes: string;
-    }>;
-    featureMatrix: Array<{ name: string; status: string; provenance: DataProvenance }>;
-  };
-  proCompatibility: Array<{
-    workload: string;
-    verdict: 'Excellent' | 'Good' | 'Basic' | 'Limited' | 'Unknown';
-    reason: string;
-    limitingFactor: string | null;
-  }>;
-  upgradeRecommendations: Array<{
-    id: string;
-    priority: 'High' | 'Medium' | 'Optional';
-    component: string;
-    currentItem: string;
-    recommendedUpgrade: string;
-    whyRecommended: string;
-    compatibilityVerified: boolean;
-    compatibilityNotes: string;
-    expectedBenefit: string;
-    prerequisites: string[];
-  }>;
-  maintenanceAdvisories: Array<{
-    id: string;
-    priority: 'Critical' | 'High' | 'Medium' | 'Low';
-    title: string;
-    whyItMatters: string;
-    steps: string[];
-    requiresPhysicalInspection: boolean;
-  }>;
-}
-
-export interface BenchmarkMetricResult {
-  id: 'cpu_single' | 'cpu_multi' | 'ram_throughput' | 'storage_seq' | 'storage_4k' | 'network_latency' | 'webgl_frame';
-  label: string;
-  value: number | null;
-  unit: string;
-  durationMs: number;
-  peakTempC: number | null;
-  abortedForSafety: boolean;
-  cancelled?: boolean;
-  note: string;
-  completedAt: number;
-}
-
-export interface BenchmarkRunProgress {
-  running: boolean;
-  activeTestId: string | null;
-  progressPercent: number;
-  statusMessage: string;
-  currentTempC: number | null;
-  abortedReason: string | null;
-}
-
-export interface OpenSourceToolReleaseInfo {
-  sourceType: 'github_release' | 'nuget';
-  version: string;
-  rawVersion: string;
-  tagName: string;
-  releaseName: string;
-  releaseDate: string | null;
-  releaseNotes: string | null;
-  releaseUrl: string;
-  assetName: string;
-  assetSizeBytes: number | null;
-  assetKind: 'zip' | 'nupkg';
-  downloadUrl: string;
-  expectedSha256: string | null;
-  checksumAssetUrl: string | null;
-}
-
-export interface OpenSourceToolProgressInfo {
-  percent: number;
-  downloadedBytes: number;
-  totalBytes: number;
-  speedBytesPerSec: number;
-  etaSeconds: number | null;
-}
-
-export interface OpenSourceToolVerificationInfo {
-  sha256Expected: string | null;
-  sha256Actual: string | null;
-  sha256Verified: boolean;
-  binaryValidPe: boolean;
-  fileVersion: string | null;
-  sourceHost: string;
-  verifiedAt: string;
-}
-
-export interface OpenSourceToolItemState {
-  id: string;
-  name: string;
-  displayName: string;
-  category: string;
-  licenseId: string;
-  licenseName: string;
-  licenseUrl: string;
-  repositoryUrl: string;
-  websiteUrl: string;
-  sourceCodeUrl: string;
-  nugetUrl: string;
-  officialReleasesUrl: string;
-  supportsDirectLibrary: boolean;
-  requiresStandaloneGui: boolean;
-  requiresPermanentAdmin: boolean;
-  description: string;
-  adminNote: string;
-  stage: 'idle' | 'checking' | 'ready' | 'downloading' | 'verifying' | 'installing' | 'completed' | 'error' | 'cancelled';
-  statusBadge: 'not_installed' | 'update_available' | 'up_to_date' | 'newer_installed' | 'repair_required';
-  actionNeeded: 'install_required' | 'update_available' | 'up_to_date' | 'newer_installed' | 'repair_required';
-  installed: boolean;
-  healthy: boolean;
-  healthIssue: string | null;
-  installedVersion: string | null;
-  installedSource: string | null;
-  installDirectory: string | null;
-  libraryPath: string | null;
-  hasBackup: boolean;
-  backupVersion: string | null;
-  latestRelease: OpenSourceToolReleaseInfo | null;
-  updateAvailable: boolean;
-  lastCheckedAt: string | null;
-  lastRateLimitRemaining: number | null;
-  progress: OpenSourceToolProgressInfo | null;
-  verification: OpenSourceToolVerificationInfo | null;
-  error: string | null;
-}
-
-export interface OpenSourceToolsManagerState {
-  platform: string;
-  platformSupported: boolean;
-  isElevated: boolean | null;
-  approvedCount: number;
-  policySummary: string;
-  tools: OpenSourceToolItemState[];
 }
 
 export type PerformanceMode = 'eco' | 'balanced' | 'performance';
@@ -1507,6 +760,153 @@ export interface InternalPerfMetricsSnapshot {
     torrentPollerActive: boolean;
     torrentPollIntervalMs: number | null;
     activeDownloadsCount: number;
-    gamingSessionActive: boolean;
+    gamingSessionActive?: boolean;
   };
 }
+
+export type Aria2SetupStage =
+  | 'idle'
+  | 'checking'
+  | 'ready'
+  | 'downloading'
+  | 'verifying'
+  | 'installing'
+  | 'configuring'
+  | 'cancelled'
+  | 'error';
+
+export type Aria2ActionNeeded =
+  | 'up_to_date'
+  | 'newer_installed'
+  | 'update_available'
+  | 'install_required'
+  | 'repair_required'
+  | 'manual_required'
+  | 'unknown';
+
+export interface Aria2ReleaseInfo {
+  version: string;
+  tagName: string;
+  assetName: string | null;
+  downloadUrl: string | null;
+  size: number;
+  checksumUrl: string | null;
+  expectedSha256: string | null;
+  publishedAt: string | null;
+  releaseUrl: string;
+  packageKind: 'zip' | 'package_manager';
+  platformSupportedAsset: boolean;
+}
+
+export interface Aria2SetupState {
+  stage: Aria2SetupStage;
+  installed: boolean;
+  healthy: boolean;
+  verified: boolean;
+  executablePath: string | null;
+  installSource: 'managed' | 'system' | null;
+  installedVersion: string | null;
+  latestRelease: Aria2ReleaseInfo | null;
+  actionNeeded: Aria2ActionNeeded;
+  updateAvailable: boolean;
+  newerInstalled: boolean;
+  platform: string;
+  arch: string;
+  licenseId: string;
+  officialReleasesUrl: string;
+  officialDocsUrl: string;
+  progressPercent: number | null;
+  downloadedBytes: number;
+  totalBytes: number;
+  speedBytesPerSec: number;
+  statusMessage: string | null;
+  error: string | null;
+  lastCheckedAt: number | null;
+  lastVerifiedAt: number | null;
+  rpcReady: boolean;
+  processRunning: boolean;
+  recentlyInstalled: boolean;
+  recentlyUpdated: boolean;
+  checksumVerified: boolean;
+  sha256Actual: string | null;
+  backupAvailable: boolean;
+  platformNote: string | null;
+}
+
+export type ComponentId = 'qbittorrent' | 'aria2';
+
+export type ComponentStatusBadge =
+  | 'Ready'
+  | 'Installed'
+  | 'Updated'
+  | 'Optional'
+  | 'Limited'
+  | 'Unsupported'
+  | 'Failed';
+
+export type ComponentActionNeeded =
+  | 'none'
+  | 'install'
+  | 'update'
+  | 'repair'
+  | 'verify'
+  | 'configure'
+  | 'manual'
+  | 'unsupported';
+
+export interface ManagedComponentInfo {
+  id: ComponentId;
+  name: string;
+  category: 'download_engine';
+  required: boolean;
+  optional: boolean;
+  skipped: boolean;
+  status: ComponentStatusBadge;
+  rawStage: string;
+  installed: boolean;
+  healthy: boolean;
+  verified: boolean;
+  executablePath: string | null;
+  installedVersion: string | null;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  newerInstalled: boolean;
+  actionNeeded: ComponentActionNeeded;
+  busy: boolean;
+  progress: number | null;
+  error: string | null;
+  statusMessage: string | null;
+  limitations: string[];
+  privilegesNote: string | null;
+  licenseId: string;
+  officialUrl: string;
+  lastCheckedAt: number | null;
+  verifiedAt: number | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ComponentMigrationState {
+  onboardingCompleted: boolean;
+  setupSchemaVersion: number;
+  targetSchemaVersion: number;
+  isExistingUserUpgrade: boolean;
+  shouldShowBanner: boolean;
+  pendingComponentIds: ComponentId[];
+}
+
+export interface ComponentManagerSnapshot {
+  schemaVersion: number;
+  platform: string;
+  components: ManagedComponentInfo[];
+  summary: {
+    total: number;
+    readyCount: number;
+    limitedCount: number;
+    optionalCount: number;
+    failedCount: number;
+    unsupportedCount: number;
+    updatesAvailableCount: number;
+  };
+  migration: ComponentMigrationState;
+}
+

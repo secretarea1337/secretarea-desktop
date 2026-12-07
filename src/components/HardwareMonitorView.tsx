@@ -3,55 +3,28 @@ import {
   ArrowClockwise,
   ArrowDown,
   ArrowUp,
-  CalendarCheck,
   Cpu,
-  Database,
   Desktop,
   Fan,
-  GameController,
   Gauge,
   GraphicsCard,
   HardDrive,
-  Heartbeat,
   Lightning,
   Memory,
   Pause,
   Play,
-  Plug,
   Pulse,
-  Sparkle,
   Thermometer,
   WifiHigh,
-  Wrench,
 } from '@phosphor-icons/react';
 import type {
-  DataProvenance,
-  DeepHardwareInventory,
   EffectivePerformanceConfig,
-  GameItem,
-  HardwareDbEntry,
-  HardwareDbState,
   HardwareMonitorSnapshot,
-  PresentMonSetupState,
-  WorkloadProfileId,
 } from '../types';
 import type { AppLanguage } from '../services/launcherSettings';
 import { getTranslations } from '../i18n/translations';
-import { GamingPerformancePanel } from './hardware/GamingPerformancePanel';
 import { GpuCapabilitiesPanel } from './hardware/GpuCapabilitiesPanel';
-import { PcCleanerPanel } from './hardware/PcCleanerPanel';
-import { HealthDiagnosticsPanel } from './hardware/HealthDiagnosticsPanel';
-import { SystemInventoryPortsPanel } from './hardware/SystemInventoryPortsPanel';
-import { CompatibilityUpgradeAdvisorPanel } from './hardware/CompatibilityUpgradeAdvisorPanel';
-import { BenchmarksAndDatabasePanel } from './hardware/BenchmarksAndDatabasePanel';
-import { OpenSourceToolsPanel } from './hardware/OpenSourceToolsPanel';
 import {
-  BUNDLED_HARDWARE_DATABASE,
-  BUNDLED_HARDWARE_DB_UPDATED_AT,
-  BUNDLED_HARDWARE_DB_VERSION,
-} from '../data/hardwareDatabase';
-import {
-  collectBrowserDeepInventory,
   EMPTY_HARDWARE_SNAPSHOT,
   formatClockGhz,
   formatClockMhz,
@@ -64,26 +37,15 @@ import {
   formatTemperatureC,
   formatUptime,
   formatVramMB,
-  getDesktopHardwareIntelligenceBridge,
   getDesktopHardwareMonitorBridge,
   isValidMetric,
   selectPrimaryGpu,
 } from '../services/hardwareMonitor';
-import {
-  computeHealthAssessment,
-  loadUserPsuWatts,
-  loadWorkloadProfile,
-  mergeHardwareDatabases,
-  saveUserPsuWatts,
-  saveWorkloadProfile,
-} from '../services/hardwareIntelligence';
 
 interface HardwareMonitorViewProps {
   isDesktopApp: boolean;
   language?: AppLanguage;
-  presentMonSetupState?: PresentMonSetupState;
-  onOpenPresentMonManager?: () => void;
-  catalogGames?: GameItem[];
+  snapshot?: HardwareMonitorSnapshot | null;
   effectivePerformance?: EffectivePerformanceConfig;
 }
 
@@ -99,7 +61,6 @@ interface TelemetrySample {
 }
 
 const MAX_HISTORY_SAMPLES = 75;
-const INTERVAL_OPTIONS = [1000, 1500, 2000, 3000, 5000] as const;
 
 function getUsageTone(percent: number | null) {
   if (!isValidMetric(percent)) {
@@ -507,9 +468,7 @@ const MetricRow = memo(function MetricRow({
 export function HardwareMonitorView({
   isDesktopApp,
   language = 'en',
-  presentMonSetupState,
-  onOpenPresentMonManager,
-  catalogGames = [],
+  snapshot: snapshotProp = null,
   effectivePerformance,
 }: HardwareMonitorViewProps) {
   const tr = getTranslations(language);
@@ -517,14 +476,15 @@ export function HardwareMonitorView({
   const naLabel = t.naValue;
 
   const bridge = useMemo(() => getDesktopHardwareMonitorBridge(), []);
-  const intelBridge = useMemo(() => getDesktopHardwareIntelligenceBridge(), []);
   const hasDesktopTelemetry = Boolean(isDesktopApp && bridge);
 
-  const [activeTab, setActiveTab] = useState<
-    'overview' | 'health' | 'inventory' | 'advisors' | 'benchmarks' | 'gaming' | 'technologies' | 'cleaner' | 'tools'
-  >('overview');
-  const [snapshot, setSnapshot] = useState<HardwareMonitorSnapshot>(EMPTY_HARDWARE_SNAPSHOT);
-  const [isMonitoring, setIsMonitoring] = useState<boolean>(hasDesktopTelemetry);
+  const [activeTab, setActiveTab] = useState<'overview' | 'technologies'>('overview');
+  const [snapshot, setSnapshot] = useState<HardwareMonitorSnapshot>(
+    () => snapshotProp || EMPTY_HARDWARE_SNAPSHOT
+  );
+  const [isMonitoring, setIsMonitoring] = useState<boolean>(
+    () => snapshotProp?.isMonitoring ?? hasDesktopTelemetry
+  );
   const [intervalMs, setIntervalMs] = useState<number>(
     () => effectivePerformance?.hardwarePollIntervalMs ?? 1500
   );
@@ -533,117 +493,12 @@ export function HardwareMonitorView({
   const [history, setHistory] = useState<TelemetrySample[]>([]);
   const lastSampleTsRef = useRef<number>(0);
 
-  const [workload, setWorkload] = useState<WorkloadProfileId>(() => loadWorkloadProfile());
-  const [userPsuWatts, setUserPsuWatts] = useState<number | null>(() => loadUserPsuWatts());
-  const [deepInventory, setDeepInventory] = useState<DeepHardwareInventory | null>(null);
-  const [isLoadingDeepInventory, setIsLoadingDeepInventory] = useState<boolean>(false);
-  const [dbState, setDbState] = useState<HardwareDbState>({
-    dbVersion: BUNDLED_HARDWARE_DB_VERSION,
-    lastUpdatedAt: BUNDLED_HARDWARE_DB_UPDATED_AT,
-    lastCheckedAt: null,
-    updateFeedUrl: 'https://raw.githubusercontent.com/secretarea1337/secretarea-desktop/main/hardware-db.json',
-    entryCount: BUNDLED_HARDWARE_DATABASE.length,
-    hasBackup: false,
-    lastError: null,
-    sourceLabel: 'Bundled Offline Hardware Database',
-    customEntriesCount: 0,
-  });
-  const [customDbEntries, setCustomDbEntries] = useState<HardwareDbEntry[]>([]);
-
-  const hasRequestedDeepRef = useRef<boolean>(false);
-  const hasRequestedDbRef = useRef<boolean>(false);
-
-  const loadDeepInventory = useCallback(
-    async (forceRefresh = false) => {
-      setIsLoadingDeepInventory(true);
-      try {
-        if (hasDesktopTelemetry && intelBridge) {
-          const inv = await intelBridge.getDeepInventory(forceRefresh);
-          if (inv) {
-            setDeepInventory(inv);
-            return;
-          }
-        }
-        const browserInv = await collectBrowserDeepInventory();
-        setDeepInventory(browserInv);
-      } finally {
-        setIsLoadingDeepInventory(false);
-      }
-    },
-    [hasDesktopTelemetry, intelBridge]
-  );
-
-  // Lazy-load heavy 35-query deep inventory ONLY when entering deep diagnostics/inventory/advisor tabs
-  useEffect(() => {
-    const needsDeepInventory =
-      activeTab === 'health' || activeTab === 'inventory' || activeTab === 'advisors';
-    if (needsDeepInventory && !hasRequestedDeepRef.current) {
-      hasRequestedDeepRef.current = true;
-      void loadDeepInventory(false);
-    }
-  }, [activeTab, loadDeepInventory]);
-
-  // Lazy-load hardware DB metadata/entries only when entering tabs that inspect/update DB
-  useEffect(() => {
-    const needsDb =
-      activeTab === 'benchmarks' || activeTab === 'health' || activeTab === 'advisors';
-    if (needsDb && !hasRequestedDbRef.current && hasDesktopTelemetry && intelBridge) {
-      hasRequestedDbRef.current = true;
-      void intelBridge.getDbState().then((st) => {
-        if (st) setDbState(st);
-      });
-      void intelBridge.getDbEntries().then((entries) => {
-        if (Array.isArray(entries)) setCustomDbEntries(entries);
-      });
-    }
-  }, [activeTab, hasDesktopTelemetry, intelBridge]);
-
-  const mergedDbEntries = useMemo(
-    () => mergeHardwareDatabases(customDbEntries),
-    [customDbEntries]
-  );
-
-  const activeInventory = deepInventory;
-
-  const assessment = useMemo(() => {
-    if (!activeInventory) return null;
-    return computeHealthAssessment({
-      snapshot,
-      inventory: activeInventory,
-      workload,
-      dbEntries: mergedDbEntries,
-      userPsuWatts,
-    });
-  }, [snapshot, activeInventory, workload, mergedDbEntries, userPsuWatts]);
-
-  const provenanceLabels = useMemo<Record<DataProvenance, string>>(
-    () => ({
-      detected: t.provDetected,
-      measured: t.provMeasured,
-      manufacturer_spec: t.provSpec,
-      estimated: t.provEstimated,
-      not_supported: t.provNotSupported,
-      not_detected: t.provNotDetected,
-      sensor_unavailable: t.provSensorUnavailable,
-      unknown: t.provUnknown,
-      requires_admin: t.provRequiresAdmin,
-    }),
-    [t]
-  );
-
-  const handleChangeWorkload = useCallback((next: WorkloadProfileId) => {
-    setWorkload(next);
-    saveWorkloadProfile(next);
-  }, []);
-
-  const handleChangeUserPsuWatts = useCallback((next: number | null) => {
-    setUserPsuWatts(next);
-    saveUserPsuWatts(next);
-  }, []);
-
   const appendSnapshot = useCallback((next: HardwareMonitorSnapshot | null) => {
     if (!next) return;
     setSnapshot(next);
+    if (typeof next.isMonitoring === 'boolean') {
+      setIsMonitoring(next.isMonitoring);
+    }
     if (next.timestamp && next.timestamp !== lastSampleTsRef.current) {
       lastSampleTsRef.current = next.timestamp;
       const primaryGpu = selectPrimaryGpu(next.gpus);
@@ -670,67 +525,47 @@ export function HardwareMonitorView({
     }
   }, []);
 
-  const intervalMsRef = useRef<number>(intervalMs);
-  intervalMsRef.current = intervalMs;
-  const pauseWhenHiddenRef = useRef<boolean>(
-    effectivePerformance?.pauseBackgroundWhenMinimized !== false
-  );
-  pauseWhenHiddenRef.current = effectivePerformance?.pauseBackgroundWhenMinimized !== false;
+  // Consume centralized telemetry stream passed down from App.tsx (no duplicate pollers)
+  useEffect(() => {
+    if (snapshotProp) {
+      appendSnapshot(snapshotProp);
+    }
+  }, [snapshotProp, appendSnapshot]);
+
+  // Seed initial snapshot once if view opens before first delta tick arrives
+  useEffect(() => {
+    if (!bridge || snapshotProp?.timestamp) return;
+    let mounted = true;
+    void bridge.getSnapshot().then((snap) => {
+      if (mounted && snap) {
+        appendSnapshot(snap);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [bridge, snapshotProp?.timestamp, appendSnapshot]);
 
   // Live-sync sampling interval from Performance Settings unless overridden locally in this view
   useEffect(() => {
     const nextPerfInterval = effectivePerformance?.hardwarePollIntervalMs;
     if (!nextPerfInterval || hasManualIntervalRef.current) return;
     setIntervalMs(nextPerfInterval);
-    if (bridge && isMonitoring) {
-      void bridge.setInterval(nextPerfInterval);
-    }
-  }, [effectivePerformance?.hardwarePollIntervalMs, bridge, isMonitoring]);
+  }, [effectivePerformance?.hardwarePollIntervalMs]);
 
-  // Subscribe and start polling ONLY while Hardware Monitor view is mounted and monitoring is active
-  useEffect(() => {
-    if (!bridge) {
-      setIsMonitoring(false);
-      return;
-    }
-
-    let mounted = true;
-    const unsubscribe = bridge.onUpdate((incoming) => {
-      if (!mounted) return;
-      if (pauseWhenHiddenRef.current && typeof document !== 'undefined' && document.hidden) {
-        return;
-      }
-      appendSnapshot(incoming);
-    });
-
-    if (isMonitoring) {
-      void bridge.start(intervalMsRef.current).then((initial) => {
-        if (mounted && initial) {
-          appendSnapshot(initial);
-        }
-      });
-    } else {
-      void bridge.stop();
-      if (lastSampleTsRef.current === 0) {
-        void bridge.getSnapshot().then((snap) => {
-          if (mounted && snap && lastSampleTsRef.current === 0) {
-            appendSnapshot(snap);
-          }
-        });
-      }
-    }
-
-    return () => {
-      mounted = false;
-      unsubscribe();
-      void bridge.stop();
-    };
-  }, [bridge, isMonitoring, appendSnapshot]);
-
-  const handleToggleMonitoring = useCallback(() => {
+  const handleToggleMonitoring = useCallback(async () => {
     if (!bridge) return;
-    setIsMonitoring((prev) => !prev);
-  }, [bridge]);
+    if (isMonitoring) {
+      await bridge.stop();
+      setIsMonitoring(false);
+    } else {
+      const initial = await bridge.start(intervalMs);
+      if (initial) {
+        appendSnapshot(initial);
+      }
+      setIsMonitoring(true);
+    }
+  }, [bridge, isMonitoring, intervalMs, appendSnapshot]);
 
   const handleChangeInterval = useCallback(
     (nextMs: number) => {
@@ -887,7 +722,7 @@ export function HardwareMonitorView({
               <button
                 type="button"
                 disabled={!hasDesktopTelemetry}
-                onClick={handleToggleMonitoring}
+                onClick={() => void handleToggleMonitoring()}
                 className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 text-[12.5px] font-semibold transition-colors disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer ${
                   isMonitoring
                     ? 'rounded-[var(--sa-btn-radius)] bg-rose-600 hover:bg-rose-700 text-white'
@@ -959,7 +794,7 @@ export function HardwareMonitorView({
           )}
         </section>
 
-        {/* Sub-Navigation Tabs for Live Telemetry, Health Diagnostics, Inventory/Ports, Advisors/2030, Benchmarks/DB, Gaming, GPU Tech, and PC Cleaner */}
+        {/* Sub-Navigation Tabs: Overview & GPU Capabilities */}
         <nav
           aria-label={t.pageTitle}
           className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-white/[0.08] pb-3"
@@ -967,14 +802,7 @@ export function HardwareMonitorView({
           {(
             [
               { id: 'overview', label: t.tabOverview, Icon: Pulse },
-              { id: 'health', label: t.tabHealth, Icon: Heartbeat },
-              { id: 'inventory', label: t.tabInventoryPorts, Icon: Plug },
-              { id: 'advisors', label: t.tabAdvisors2030, Icon: CalendarCheck },
-              { id: 'benchmarks', label: t.tabBenchmarksDb, Icon: Database },
-              { id: 'gaming', label: t.tabGaming, Icon: GameController },
               { id: 'technologies', label: t.tabTechnologies, Icon: GraphicsCard },
-              { id: 'cleaner', label: t.tabCleaner, Icon: Sparkle },
-              { id: 'tools', label: t.tabOpenSourceTools, Icon: Wrench },
             ] as const
           ).map(({ id, label, Icon }) => {
             const active = activeTab === id;
@@ -996,88 +824,8 @@ export function HardwareMonitorView({
           })}
         </nav>
 
-        {(activeTab === 'health' || activeTab === 'inventory' || activeTab === 'advisors') &&
-          !activeInventory && (
-            <div className="sa-ps5-panel rounded-[var(--sa-card-radius)] bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-8 flex items-center justify-center gap-3 text-[13px] font-medium text-slate-600 dark:text-[#9cb0c9]">
-              <ArrowClockwise className="w-4.5 h-4.5 motion-safe:animate-spin text-[var(--sa-accent)]" />
-              <span>{t.intelRefreshDeepScan}...</span>
-            </div>
-          )}
-
-        {activeTab === 'health' && activeInventory && assessment && (
-          <HealthDiagnosticsPanel
-            isDesktopApp={hasDesktopTelemetry}
-            snapshot={snapshot}
-            inventory={activeInventory}
-            isLoadingInventory={isLoadingDeepInventory}
-            onRefreshInventory={() => void loadDeepInventory(true)}
-            assessment={assessment}
-            workload={workload}
-            onChangeWorkload={handleChangeWorkload}
-            provenanceLabels={provenanceLabels}
-            t={t as unknown as Record<string, string>}
-          />
-        )}
-
-        {activeTab === 'inventory' && activeInventory && (
-          <SystemInventoryPortsPanel
-            snapshot={snapshot}
-            inventory={activeInventory}
-            provenanceLabels={provenanceLabels}
-            t={t as unknown as Record<string, string>}
-          />
-        )}
-
-        {activeTab === 'advisors' && activeInventory && assessment && (
-          <CompatibilityUpgradeAdvisorPanel
-            snapshot={snapshot}
-            inventory={activeInventory}
-            assessment={assessment}
-            dbEntries={mergedDbEntries}
-            catalogGames={catalogGames}
-            userPsuWatts={userPsuWatts}
-            onChangeUserPsuWatts={handleChangeUserPsuWatts}
-            provenanceLabels={provenanceLabels}
-            t={t as unknown as Record<string, string>}
-          />
-        )}
-
-        {activeTab === 'benchmarks' && (
-          <BenchmarksAndDatabasePanel
-            isDesktopApp={hasDesktopTelemetry}
-            dbState={dbState}
-            dbEntries={mergedDbEntries}
-            onDbUpdated={(nextState, nextEntries) => {
-              setDbState(nextState);
-              setCustomDbEntries(nextEntries);
-            }}
-            t={t as unknown as Record<string, string>}
-          />
-        )}
-
-        {activeTab === 'gaming' && (
-          <GamingPerformancePanel
-            isDesktopApp={hasDesktopTelemetry}
-            language={language}
-            snapshot={snapshot}
-            presentMonSetupState={presentMonSetupState}
-            onOpenPresentMonManager={onOpenPresentMonManager}
-          />
-        )}
-
         {activeTab === 'technologies' && (
           <GpuCapabilitiesPanel language={language} snapshot={snapshot} />
-        )}
-
-        {activeTab === 'cleaner' && (
-          <PcCleanerPanel isDesktopApp={hasDesktopTelemetry} language={language} />
-        )}
-
-        {activeTab === 'tools' && (
-          <OpenSourceToolsPanel
-            isDesktopApp={hasDesktopTelemetry}
-            t={t as unknown as Record<string, string>}
-          />
         )}
 
         {activeTab === 'overview' && (
@@ -1095,7 +843,6 @@ export function HardwareMonitorView({
                   ram: t.ramTitle,
                   storage: t.storageTitle,
                   network: t.networkTitle,
-                  presentMonFps: 'PresentMon FPS',
                   windowsGraphics: t.displayDirectXLabel,
                 };
                 return (

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { memo, type ComponentType } from 'react';
 import {
   ArrowSquareOut,
   ArrowsIn,
@@ -19,7 +19,7 @@ import type { HardwareMonitorSnapshot, PrimarySection } from '../types';
 import type { AppLanguage, AppThemeMode, ResolvedOsTheme } from '../services/launcherSettings';
 import {
   formatStorageBytes,
-  getDesktopHardwareMonitorBridge,
+  formatVramMB,
   isValidMetric,
   selectPrimaryGpu,
 } from '../services/hardwareMonitor';
@@ -44,7 +44,6 @@ interface TopUtilityBarProps {
   isNotificationCenterOpen?: boolean;
   onOpenNotifications?: () => void;
   hardwareSnapshot?: HardwareMonitorSnapshot | null;
-  telemetryIntervalMs?: number;
   language?: AppLanguage;
 }
 
@@ -56,100 +55,41 @@ function formatCompactPercent(value: number | null | undefined): string {
 
 function formatCompactNetSpeed(bytesPerSec: number | null | undefined): string {
   if (!isValidMetric(bytesPerSec) || bytesPerSec < 0) return '--';
+  if (bytesPerSec === 0) return '0 KB/s';
+  if (bytesPerSec < 1024) return `${Math.round(bytesPerSec)} B/s`;
+  const gb = bytesPerSec / (1024 * 1024 * 1024);
+  if (gb >= 1) {
+    return `${gb.toFixed(2)} GB/s`;
+  }
   const mb = bytesPerSec / (1024 * 1024);
   if (mb >= 1) {
-    return `${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB/s`;
+    return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)} MB/s`;
   }
   const kb = bytesPerSec / 1024;
-  return `${Math.round(kb)} KB/s`;
+  return `${kb >= 100 ? Math.round(kb) : kb.toFixed(1)} KB/s`;
 }
 
 function formatCompactTemp(celsius: number | null | undefined): string {
-  if (!isValidMetric(celsius) || celsius <= 0) return '--';
+  if (!isValidMetric(celsius) || celsius <= 0) return 'N/A';
   return `${Math.round(celsius)}°C`;
 }
 
 const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
   activeTheme,
   activeOsTheme = 'windows',
-  activeSection,
   onSelectSection,
   hasConsoleAudio,
   externalSnapshot,
-  telemetryIntervalMs = 4000,
   label,
 }: {
   activeTheme: AppThemeMode;
   activeOsTheme?: ResolvedOsTheme;
-  activeSection: PrimarySection;
   onSelectSection: (section: PrimarySection) => void;
   hasConsoleAudio: boolean;
   externalSnapshot?: HardwareMonitorSnapshot | null;
-  telemetryIntervalMs?: number;
   label: string;
 }) {
-  const hardwareBridge = useMemo(() => getDesktopHardwareMonitorBridge(), []);
-  const [liveSnapshot, setLiveSnapshot] = useState<HardwareMonitorSnapshot | null>(null);
-  const lastPushAtRef = useRef<number>(0);
-  const pollIntervalMs = Math.max(2000, Math.min(30000, Number(telemetryIntervalMs) || 4000));
-
-  useEffect(() => {
-    if (!hardwareBridge) return;
-    let active = true;
-
-    const unsubscribe = hardwareBridge.onUpdate((snap) => {
-      if (active && snap) {
-        lastPushAtRef.current = Date.now();
-        setLiveSnapshot(snap);
-      }
-    });
-
-    const fetchOnce = (force = false) => {
-      if (!active || document.hidden || !document.hasFocus()) return;
-      if (!force && Date.now() - lastPushAtRef.current < pollIntervalMs) return;
-      void hardwareBridge.getSnapshot().then((snap) => {
-        if (active && snap) {
-          lastPushAtRef.current = Date.now();
-          setLiveSnapshot(snap);
-        }
-      });
-    };
-
-    if (!document.hidden) {
-      void hardwareBridge.getSnapshot().then((snap) => {
-        if (active && snap) {
-          lastPushAtRef.current = Date.now();
-          setLiveSnapshot(snap);
-        }
-      });
-    }
-
-    if (activeSection === 'hardware') {
-      return () => {
-        active = false;
-        unsubscribe();
-      };
-    }
-
-    const timer = window.setInterval(() => fetchOnce(false), pollIntervalMs);
-    const handleRestore = () => {
-      if (!document.hidden && document.hasFocus()) {
-        fetchOnce(false);
-      }
-    };
-    document.addEventListener('visibilitychange', handleRestore);
-    window.addEventListener('focus', handleRestore);
-
-    return () => {
-      active = false;
-      unsubscribe();
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', handleRestore);
-      window.removeEventListener('focus', handleRestore);
-    };
-  }, [hardwareBridge, activeSection, pollIntervalMs]);
-
-  const hardwareSnapshot = externalSnapshot ?? liveSnapshot;
+  const hardwareSnapshot = externalSnapshot ?? null;
   const isPs5Theme = activeTheme === 'ps5';
   const isXboxTheme = activeTheme === 'xbox';
   const isLinuxDefault = !isPs5Theme && !isXboxTheme && activeOsTheme === 'linux';
@@ -164,6 +104,10 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
     hardwareSnapshot?.network?.totalDownloadBytesPerSec ??
     hardwareSnapshot?.network?.activeInterface?.downloadBytesPerSec ??
     null;
+  const netUpBytes =
+    hardwareSnapshot?.network?.totalUploadBytesPerSec ??
+    hardwareSnapshot?.network?.activeInterface?.uploadBytesPerSec ??
+    null;
   const cpuTemp = hardwareSnapshot?.cpu?.temperatureCelsius ?? null;
   const gpuTemps = (hardwareSnapshot?.gpus || [])
     .map((g) => g?.temperatureCelsius)
@@ -174,10 +118,12 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
       : gpuTemps.length > 0
       ? Math.max(...gpuTemps)
       : null;
-  const validTemps = [cpuTemp, ...gpuTemps].filter(
-    (temp): temp is number => isValidMetric(temp) && temp > 0
-  );
-  const pcTemp = validTemps.length > 0 ? Math.max(...validTemps) : null;
+  const pcTemp =
+    isValidMetric(cpuTemp) && cpuTemp > 0
+      ? cpuTemp
+      : isValidMetric(gpuTemp) && gpuTemp > 0
+      ? gpuTemp
+      : null;
 
   const getLoadColorClass = (pct: number | null | undefined) => {
     if (!isValidMetric(pct)) {
@@ -215,12 +161,30 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
     return isXboxTheme ? 'text-[#6ee755]' : 'text-emerald-600 dark:text-[#34d399]';
   };
 
-  const gpuTooltip = primaryGpu?.model
-    ? `GPU (${primaryGpu.model}): ${formatCompactPercent(gpuUtil)}`
-    : `GPU: ${formatCompactPercent(gpuUtil)}`;
-  const cpuTooltip = hardwareSnapshot?.cpu?.model
-    ? `CPU (${hardwareSnapshot.cpu.model}): ${formatCompactPercent(cpuUtil)}`
-    : `CPU: ${formatCompactPercent(cpuUtil)}`;
+  const gpuTooltipParts = [
+    primaryGpu?.model ? `GPU (${primaryGpu.model}): ${formatCompactPercent(gpuUtil)}` : `GPU: ${formatCompactPercent(gpuUtil)}`,
+    isValidMetric(primaryGpu?.temperatureCelsius) && (primaryGpu?.temperatureCelsius ?? 0) > 0
+      ? `${Math.round(primaryGpu!.temperatureCelsius!)}°C`
+      : null,
+    isValidMetric(primaryGpu?.vramUsedMB) && isValidMetric(primaryGpu?.vramTotalMB)
+      ? `VRAM ${formatVramMB(primaryGpu?.vramUsedMB)} / ${formatVramMB(primaryGpu?.vramTotalMB)}`
+      : isValidMetric(primaryGpu?.vramTotalMB)
+      ? `VRAM ${formatVramMB(primaryGpu?.vramTotalMB)}`
+      : null,
+  ].filter(Boolean);
+  const gpuTooltip = gpuTooltipParts.join(' · ');
+
+  const cpuTooltipParts = [
+    hardwareSnapshot?.cpu?.model
+      ? `CPU (${hardwareSnapshot.cpu.model}): ${formatCompactPercent(cpuUtil)}`
+      : `CPU: ${formatCompactPercent(cpuUtil)}`,
+    isValidMetric(hardwareSnapshot?.cpu?.clockSpeedGhz) && (hardwareSnapshot?.cpu?.clockSpeedGhz ?? 0) > 0
+      ? `${hardwareSnapshot!.cpu.clockSpeedGhz!.toFixed(2)} GHz`
+      : null,
+    isValidMetric(cpuTemp) && cpuTemp > 0 ? `${Math.round(cpuTemp)}°C` : null,
+  ].filter(Boolean);
+  const cpuTooltip = cpuTooltipParts.join(' · ');
+
   const ramTooltip =
     isValidMetric(hardwareSnapshot?.ram?.usedBytes) &&
     isValidMetric(hardwareSnapshot?.ram?.totalBytes)
@@ -228,21 +192,40 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
           hardwareSnapshot.ram.totalBytes
         )} (${formatCompactPercent(ramUtil)})`
       : `RAM: ${formatCompactPercent(ramUtil)}`;
-  const wifiTooltip = hardwareSnapshot?.network?.activeInterface
-    ? `${hardwareSnapshot.network.activeInterface.displayName}: ↓ ${formatCompactNetSpeed(
-        netDownBytes
-      )}${
-        isValidMetric(hardwareSnapshot.network.activeInterface.speedMbps)
-          ? ` (${hardwareSnapshot.network.activeInterface.speedMbps} Mbps)`
-          : ''
-      }`
-    : `Wi-Fi Speed: ${formatCompactNetSpeed(netDownBytes)}`;
-  const tempTooltip = [
+
+  const activeIface = hardwareSnapshot?.network?.activeInterface;
+  const networkScope = hardwareSnapshot?.network?.scope;
+  const countedIfaceCount = hardwareSnapshot?.network?.countedInterfaceCount ?? 0;
+  const wifiTooltip =
+    networkScope === 'disconnected'
+      ? 'Network: Disconnected'
+      : networkScope === 'multi_physical' && countedIfaceCount > 1
+      ? `Network (${countedIfaceCount} active adapters): ↓ ${formatCompactNetSpeed(netDownBytes)} · ↑ ${formatCompactNetSpeed(netUpBytes)}`
+      : activeIface
+      ? `${activeIface.displayName}${
+          networkScope === 'virtual_fallback' ? ' (Virtual)' : ''
+        }: ↓ ${formatCompactNetSpeed(netDownBytes)} · ↑ ${formatCompactNetSpeed(netUpBytes)}${
+          isValidMetric(activeIface.speedMbps) ? ` (${activeIface.speedMbps} Mbps)` : ''
+        }`
+      : netDownBytes === null && netUpBytes === null
+      ? 'Network: Unavailable'
+      : `Network: ↓ ${formatCompactNetSpeed(netDownBytes)} · ↑ ${formatCompactNetSpeed(netUpBytes)}`;
+
+  const tempAvailabilityReason = hardwareSnapshot?.metricAvailability?.cpuTemp?.reason;
+  const tempTooltipParts = [
     isValidMetric(cpuTemp) && cpuTemp > 0 ? `CPU: ${Math.round(cpuTemp)}°C` : null,
     isValidMetric(gpuTemp) && gpuTemp > 0 ? `GPU: ${Math.round(gpuTemp)}°C` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ') || `PC Temperature: ${formatCompactTemp(pcTemp)}`;
+  ].filter(Boolean);
+  const tempTooltip =
+    tempTooltipParts.length > 0
+      ? tempTooltipParts.join(' · ')
+      : tempAvailabilityReason
+      ? `Temperature: N/A (${tempAvailabilityReason})`
+      : 'Temperature: N/A (No OS thermal sensor exposed without elevated drivers)';
+
+  const valueTextClass = `font-semibold transition-colors duration-200 ${
+    hasConsoleAudio ? 'text-white/95' : 'text-slate-800 dark:text-[#e2e8f0]'
+  }`;
 
   return (
     <div dir="ltr" className="flex items-center min-w-0 flex-1 overflow-x-auto no-scrollbar">
@@ -251,94 +234,77 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
         onClick={() => onSelectSection('hardware')}
         title={label}
         aria-label={label}
-        className="inline-flex items-center gap-2 sm:gap-3 w-fit max-w-full shrink-0 font-mono-tabular text-start cursor-pointer hover:opacity-90 transition-opacity"
+        className="inline-flex items-center gap-2 sm:gap-2.5 lg:gap-3 w-fit max-w-full shrink-0 font-mono-tabular text-start cursor-pointer hover:opacity-90 transition-opacity"
       >
-      {/* GPU */}
-      <span
-        title={gpuTooltip}
-        className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-      >
-        <GraphicsCard className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(gpuUtil)}`} />
+        {/* 1. GPU Usage */}
         <span
-          className={`font-semibold ${
-            hasConsoleAudio ? 'text-white/95' : 'text-slate-800 dark:text-[#e2e8f0]'
-          }`}
+          title={gpuTooltip}
+          className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
-          {formatCompactPercent(gpuUtil)}
+          <GraphicsCard className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(gpuUtil)}`} />
+          <span className={valueTextClass}>{formatCompactPercent(gpuUtil)}</span>
         </span>
-      </span>
 
-      {/* CPU */}
-      <span
-        title={cpuTooltip}
-        className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-      >
-        <Cpu className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(cpuUtil)}`} />
+        {/* 2. CPU Usage */}
         <span
-          className={`font-semibold ${
-            hasConsoleAudio ? 'text-white/95' : 'text-slate-800 dark:text-[#e2e8f0]'
-          }`}
+          title={cpuTooltip}
+          className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
-          {formatCompactPercent(cpuUtil)}
+          <Cpu className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(cpuUtil)}`} />
+          <span className={valueTextClass}>{formatCompactPercent(cpuUtil)}</span>
         </span>
-      </span>
 
-      {/* RAM */}
-      <span
-        title={ramTooltip}
-        className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-      >
-        <Memory className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(ramUtil)}`} />
+        {/* 3. RAM Usage */}
         <span
-          className={`font-semibold ${
-            hasConsoleAudio ? 'text-white/95' : 'text-slate-800 dark:text-[#e2e8f0]'
-          }`}
+          title={ramTooltip}
+          className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
-          {formatCompactPercent(ramUtil)}
+          <Memory className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(ramUtil)}`} />
+          <span className={valueTextClass}>{formatCompactPercent(ramUtil)}</span>
         </span>
-      </span>
 
-      {/* Wi-Fi / Network Speed */}
-      <span
-        title={wifiTooltip}
-        className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-      >
-        <WifiHigh
-          className={`w-3.5 h-3.5 shrink-0 ${
-            isPs5Theme
-              ? 'text-[#7cc4ff]'
-              : isXboxTheme
-              ? 'text-[#6ee755]'
-              : isLinuxDefault
-              ? 'text-[#4c6f9c] dark:text-[#88c0d0]'
-              : isMacDefault
-              ? 'text-[#0066cc] dark:text-[#38bdf8]'
-              : 'text-[#0284c7] dark:text-[#38bdf8]'
-          }`}
-        />
+        {/* 4. Wi-Fi / Network Speed (Download RX ↓ & Upload TX ↑) */}
         <span
-          className={`font-semibold ${
-            hasConsoleAudio ? 'text-white/95' : 'text-slate-800 dark:text-[#e2e8f0]'
-          }`}
+          title={wifiTooltip}
+          className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
-          {formatCompactNetSpeed(netDownBytes)}
+          <WifiHigh
+            className={`w-3.5 h-3.5 shrink-0 ${
+              isPs5Theme
+                ? 'text-[#7cc4ff]'
+                : isXboxTheme
+                ? 'text-[#6ee755]'
+                : isLinuxDefault
+                ? 'text-[#4c6f9c] dark:text-[#88c0d0]'
+                : isMacDefault
+                ? 'text-[#0066cc] dark:text-[#38bdf8]'
+                : 'text-[#0284c7] dark:text-[#38bdf8]'
+            }`}
+          />
+          <span className={`${valueTextClass} inline-flex items-center gap-1`}>
+            <span>↓{formatCompactNetSpeed(netDownBytes)}</span>
+            <span className="hidden lg:inline opacity-80">↑{formatCompactNetSpeed(netUpBytes)}</span>
+          </span>
         </span>
-      </span>
 
-      {/* PC Temperature */}
-      <span
-        title={tempTooltip}
-        className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-      >
-        <Thermometer className={`w-3.5 h-3.5 shrink-0 ${getTempColorClass(pcTemp)}`} />
+        {/* 5. Temperature */}
         <span
-          className={`font-semibold ${
-            hasConsoleAudio ? 'text-white/95' : 'text-slate-800 dark:text-[#e2e8f0]'
-          }`}
+          title={tempTooltip}
+          className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
-          {formatCompactTemp(pcTemp)}
+          <Thermometer className={`w-3.5 h-3.5 shrink-0 ${getTempColorClass(pcTemp)}`} />
+          <span
+            className={
+              pcTemp === null
+                ? `font-medium ${
+                    hasConsoleAudio ? 'text-white/60' : 'text-slate-400 dark:text-[#7c8da6]'
+                  }`
+                : valueTextClass
+            }
+          >
+            {formatCompactTemp(pcTemp)}
+          </span>
         </span>
-      </span>
       </button>
     </div>
   );
@@ -363,7 +329,6 @@ export const TopUtilityBar = memo(function TopUtilityBar({
   isNotificationCenterOpen = false,
   onOpenNotifications,
   hardwareSnapshot = null,
-  telemetryIntervalMs = 4000,
   language = 'en',
 }: TopUtilityBarProps) {
   const t = getTranslations(language);
@@ -417,15 +382,13 @@ export const TopUtilityBar = memo(function TopUtilityBar({
       }`}
     >
       <div className="w-full max-w-[1600px] mx-auto h-full px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2 text-[11.5px]">
-      {/* Left Zone: Live Desktop Hardware Telemetry (GPU, CPU, RAM, Wi-Fi Speed, PC Temp — Icon & Value Only) */}
+      {/* Left Zone: Live Desktop Hardware Telemetry (GPU, CPU, RAM, Wi-Fi RX/TX Speed, PC Temp) */}
       <TopHardwareTelemetryStrip
         activeTheme={activeTheme}
         activeOsTheme={activeOsTheme}
-        activeSection={activeSection}
         onSelectSection={onSelectSection}
         hasConsoleAudio={hasConsoleAudio}
         externalSnapshot={hardwareSnapshot}
-        telemetryIntervalMs={telemetryIntervalMs}
         label={t.nav.hardwareMonitor}
       />
 

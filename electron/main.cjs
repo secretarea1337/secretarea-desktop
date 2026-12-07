@@ -8,12 +8,9 @@ const { fileURLToPath } = require('url');
 const { execFile } = require('child_process');
 const { createDownloadManager, isPrivateOrLoopbackHostname } = require('./downloadManager.cjs');
 const { createQbitSetupManager } = require('./qbitSetupManager.cjs');
+const { createAria2Manager } = require('./aria2Manager.cjs');
+const { createComponentManager, SETUP_SCHEMA_VERSION } = require('./componentManager.cjs');
 const { createHardwareMonitor } = require('./hardwareMonitor.cjs');
-const { createGamingSessionManager } = require('./hardware/gamingSessionManager.cjs');
-const { createPresentMonManager } = require('./hardware/presentMonManager.cjs');
-const { createPcCleaner } = require('./hardware/pcCleaner.cjs');
-const { createHardwareIntelligenceManager } = require('./hardware/hardwareIntelligenceIpc.cjs');
-const { createOpenSourceToolsManager } = require('./hardware/openSourceToolsManager.cjs');
 const { registerDealsNetworkBridge } = require('./deals/dealsNetworkBridge.cjs');
 const { createDealsCredentialsManager } = require('./deals/dealsCredentialsManager.cjs');
 const {
@@ -47,12 +44,9 @@ let appTray = null;
 let isQuitting = false;
 let downloadManager = null;
 let qbitSetupManager = null;
-let presentMonManager = null;
+let aria2Manager = null;
+let componentManager = null;
 let hardwareMonitor = null;
-let hardwareIntelligenceManager = null;
-let openSourceToolsManager = null;
-let gamingSessionManager = null;
-let pcCleaner = null;
 
 function readPackageVersion() {
   if (app.isPackaged) {
@@ -849,13 +843,21 @@ function registerUpdaterIpc() {
     const version = /^[0-9A-Za-z._-]{1,32}$/.test(rawVersion)
       ? rawVersion
       : readPackageVersion();
+    const rawSetupSchema =
+      typeof payload === 'object' && payload !== null && Number.isFinite(Number(payload.setupSchemaVersion))
+        ? Number(payload.setupSchemaVersion)
+        : SETUP_SCHEMA_VERSION;
     writeDesktopLauncherSettings({
       onboardingCompleted: completed,
+      setupSchemaVersion: completed ? rawSetupSchema : 0,
       lastOnboardedVersion: completed ? version : null,
       lastSeenVersion: completed ? version : null,
       justUpdatedBuildNotice: false,
       updateHistoryEpoch: UPDATE_HISTORY_RESET_EPOCH,
     });
+    if (componentManager) {
+      componentManager.emitSnapshot();
+    }
     return getDesktopSettingsPayload();
   });
 
@@ -1183,32 +1185,12 @@ function stopNonDownloadSubsystemsSync() {
     // ignore
   }
   try {
-    if (hardwareIntelligenceManager) hardwareIntelligenceManager.shutdown();
-  } catch {
-    // ignore
-  }
-  try {
-    if (gamingSessionManager) gamingSessionManager.shutdown();
-  } catch {
-    // ignore
-  }
-  try {
-    if (pcCleaner) pcCleaner.cancel();
-  } catch {
-    // ignore
-  }
-  try {
     if (qbitSetupManager) qbitSetupManager.shutdown();
   } catch {
     // ignore
   }
   try {
-    if (presentMonManager) presentMonManager.shutdown();
-  } catch {
-    // ignore
-  }
-  try {
-    if (openSourceToolsManager) openSourceToolsManager.shutdown();
+    if (aria2Manager) aria2Manager.cancelOperation();
   } catch {
     // ignore
   }
@@ -1233,6 +1215,21 @@ async function runGracefulAppShutdown(timeoutMs = 3500) {
         // ignore download shutdown error
       } finally {
         if (timeoutHandle) clearTimeout(timeoutHandle);
+      }
+    }
+    if (aria2Manager) {
+      let ariaTimeout = null;
+      try {
+        await Promise.race([
+          Promise.resolve(aria2Manager.shutdown()),
+          new Promise((resolve) => {
+            ariaTimeout = setTimeout(resolve, 2000);
+          }),
+        ]);
+      } catch {
+        // ignore aria2 shutdown error
+      } finally {
+        if (ariaTimeout) clearTimeout(ariaTimeout);
       }
     }
     gracefulShutdownCompleted = true;
@@ -1377,6 +1374,15 @@ function getDesktopSettingsPayload() {
     startWithComputer,
     closeBehavior: persisted.closeBehavior === 'minimize-to-tray' ? 'minimize-to-tray' : 'exit',
     onboardingCompleted: Boolean(persisted.onboardingCompleted),
+    setupSchemaVersion: Number.isFinite(Number(persisted.setupSchemaVersion))
+      ? Number(persisted.setupSchemaVersion)
+      : persisted.onboardingCompleted
+      ? 1
+      : 0,
+    dismissedUpgradeBannerVersion:
+      typeof persisted.dismissedUpgradeBannerVersion === 'string'
+        ? persisted.dismissedUpgradeBannerVersion
+        : null,
     lastOnboardedVersion:
       typeof persisted.lastOnboardedVersion === 'string' && persisted.lastOnboardedVersion.trim()
         ? persisted.lastOnboardedVersion.trim()
@@ -1522,13 +1528,9 @@ function collectDesktopPerformanceMetrics() {
       torrentPollIntervalMs: dlStats?.torrentPollIntervalMs ?? null,
       activeDownloadsCount:
         Number(dlStats?.activeHttpCount || 0) +
+        Number(dlStats?.activeAria2Count || 0) +
         Number(dlStats?.activeMegaCount || 0) +
         Number(dlStats?.activeElectronCount || 0),
-      gamingSessionActive: Boolean(
-        gamingSessionManager &&
-          typeof gamingSessionManager.isActiveSession === 'function' &&
-          gamingSessionManager.isActiveSession()
-      ),
     },
   };
 }
@@ -2005,6 +2007,21 @@ function createWindow(options = {}) {
       if (downloadManager && typeof downloadManager.onWindowShown === 'function') {
         downloadManager.onWindowShown();
       }
+      if (hardwareMonitor) {
+        const hwStartupTimer = setTimeout(() => {
+          if (
+            !isQuitting &&
+            hardwareMonitor &&
+            mainWindow &&
+            !mainWindow.isDestroyed() &&
+            !mainWindow.isMinimized() &&
+            mainWindow.isVisible()
+          ) {
+            void hardwareMonitor.start(activePerfConfig.hardwarePollIntervalMs);
+          }
+        }, 150);
+        startupDeferredTimers.push(hwStartupTimer);
+      }
     }
     emitUpdateState();
 
@@ -2022,9 +2039,6 @@ function createWindow(options = {}) {
     if (hardwareMonitor) {
       hardwareMonitor.pauseForHidden();
     }
-    if (gamingSessionManager && typeof gamingSessionManager.pauseForHidden === 'function') {
-      gamingSessionManager.pauseForHidden();
-    }
     if (downloadManager && typeof downloadManager.onWindowHidden === 'function') {
       downloadManager.onWindowHidden();
     }
@@ -2032,10 +2046,12 @@ function createWindow(options = {}) {
 
   const handleWindowForegrounded = () => {
     if (hardwareMonitor) {
-      hardwareMonitor.resumeFromHidden();
-    }
-    if (gamingSessionManager && typeof gamingSessionManager.resumeFromHidden === 'function') {
-      gamingSessionManager.resumeFromHidden();
+      const hwStats = hardwareMonitor.getRuntimeStats();
+      if (hwStats?.pausedByHide) {
+        hardwareMonitor.resumeFromHidden();
+      } else if (!hwStats?.isMonitoring) {
+        void hardwareMonitor.start(activePerfConfig.hardwarePollIntervalMs);
+      }
     }
     if (downloadManager && typeof downloadManager.onWindowShown === 'function') {
       downloadManager.onWindowShown();
@@ -2297,10 +2313,24 @@ app.whenReady().then(async () => {
   configureAutoUpdater();
   registerUpdaterIpc();
 
+  aria2Manager = createAria2Manager({
+    getMainWindow: () => mainWindow,
+    getUserDataPath: () => app.getPath('userData'),
+    readSettings: readDesktopLauncherSettings,
+    writeSettings: writeDesktopLauncherSettings,
+    onStateChange: () => {
+      if (componentManager) {
+        componentManager.emitSnapshot();
+      }
+    },
+  });
+  aria2Manager.registerIpc(ipcMain, isTrustedSender);
+
   downloadManager = createDownloadManager({
     getMainWindow: () => mainWindow,
     readSettings: readDesktopLauncherSettings,
     writeSettings: writeDesktopLauncherSettings,
+    aria2Manager,
   });
   downloadManager.init();
   downloadManager.registerIpc(ipcMain, isTrustedSender);
@@ -2326,74 +2356,26 @@ app.whenReady().then(async () => {
   });
   qbitSetupManager.registerIpc(ipcMain, isTrustedSender);
 
-  presentMonManager = createPresentMonManager({
-    getMainWindow: () => mainWindow,
-    getUserDataPath: () => app.getPath('userData'),
-    readSettings: readDesktopLauncherSettings,
-    writeSettings: writeDesktopLauncherSettings,
-    stopActiveGamingCapture: () => {
-      if (gamingSessionManager) {
-        gamingSessionManager.stopPresentMon();
-      }
-    },
-    onDependencyUpdated: () => {
-      if (gamingSessionManager) {
-        gamingSessionManager.refreshPresentMonAvailability();
-      }
-    },
-  });
-  presentMonManager.registerIpc(ipcMain, isTrustedSender);
-
-  gamingSessionManager = createGamingSessionManager({
-    getMainWindow: () => mainWindow,
-    getUserDataPath: () => app.getPath('userData'),
-    getPresentMonInfo: () => (presentMonManager ? presentMonManager.getActiveExecutableInfo() : null),
-  });
-  gamingSessionManager.registerIpc(ipcMain, isTrustedSender);
-
-  pcCleaner = createPcCleaner({
-    getMainWindow: () => mainWindow,
-    getUserDataPath: () => app.getPath('userData'),
-  });
-  pcCleaner.registerIpc(ipcMain, isTrustedSender);
-
-  openSourceToolsManager = createOpenSourceToolsManager({
-    getMainWindow: () => mainWindow,
-    getUserDataPath: () => app.getPath('userData'),
-    readSettings: readDesktopLauncherSettings,
-    writeSettings: writeDesktopLauncherSettings,
-  });
-  openSourceToolsManager.registerIpc(ipcMain, isTrustedSender);
-
   hardwareMonitor = createHardwareMonitor({
     getMainWindow: () => mainWindow,
-    getLhmLibraryInfo: () =>
-      openSourceToolsManager ? openSourceToolsManager.getInstalledLibraryInfo('librehardwaremonitor') : null,
-    onSnapshot: (snap) => {
-      if (gamingSessionManager) {
-        gamingSessionManager.ingestHardwareSnapshot(snap);
-      }
-    },
   });
   hardwareMonitor.registerIpc(ipcMain, isTrustedSender);
-
-  hardwareIntelligenceManager = createHardwareIntelligenceManager({
-    getMainWindow: () => mainWindow,
-    getUserDataPath: () => app.getPath('userData'),
-    getLatestSnapshot: () => (hardwareMonitor ? hardwareMonitor.getLastSnapshot() : null),
-    getFreshSnapshot: () => (hardwareMonitor ? hardwareMonitor.getSnapshot() : null),
-    getLhmLibraryInfo: () =>
-      openSourceToolsManager ? openSourceToolsManager.getInstalledLibraryInfo('librehardwaremonitor') : null,
-    onElevationDetected: (isElevated) => {
-      if (openSourceToolsManager) openSourceToolsManager.setElevationHint(isElevated);
-    },
-  });
-  hardwareIntelligenceManager.registerIpc(ipcMain, isTrustedSender);
 
   const dealsCredentialsManager = createDealsCredentialsManager({
     getUserDataPath: () => app.getPath('userData'),
   });
   registerDealsNetworkBridge(ipcMain, isTrustedSender, readPackageVersion, dealsCredentialsManager);
+
+  componentManager = createComponentManager({
+    getMainWindow: () => mainWindow,
+    readSettings: readDesktopLauncherSettings,
+    writeSettings: writeDesktopLauncherSettings,
+    qbitSetupManager,
+    aria2Manager,
+    getDownloadSnapshot: () => downloadManager?.getSnapshot?.() || null,
+    appVersionProvider: readPackageVersion,
+  });
+  componentManager.registerIpc(ipcMain, isTrustedSender);
 
   const persisted = readDesktopLauncherSettings();
   if (persisted.performanceSettings) {
@@ -2404,8 +2386,7 @@ app.whenReady().then(async () => {
 
   // Stagger background dependency/release checks cleanly so startup avoids concurrent subprocess + network spikes
   const qbitDelayMs = activePerfConfig.deferBackgroundChecks ? 3500 : 800;
-  const toolsDelayMs = activePerfConfig.deferBackgroundChecks ? 6500 : 1500;
-  const presentMonDelayMs = activePerfConfig.deferBackgroundChecks ? 9500 : 2200;
+  const aria2DelayMs = activePerfConfig.deferBackgroundChecks ? 5000 : 1150;
 
   startupDeferredTimers.push(
     setTimeout(() => {
@@ -2414,15 +2395,10 @@ app.whenReady().then(async () => {
       }
     }, qbitDelayMs),
     setTimeout(() => {
-      if (!isQuitting && openSourceToolsManager) {
-        void openSourceToolsManager.initStartupCheck();
+      if (!isQuitting && aria2Manager) {
+        void aria2Manager.initStartupCheck();
       }
-    }, toolsDelayMs),
-    setTimeout(() => {
-      if (!isQuitting && presentMonManager) {
-        void presentMonManager.initStartupCheck();
-      }
-    }, presentMonDelayMs)
+    }, aria2DelayMs)
   );
 
   const launchInTray = isTrayLaunchRequested();
@@ -2451,11 +2427,21 @@ app.on('before-quit', (event) => {
       downloadManager &&
         typeof downloadManager.needsAsyncShutdown === 'function' &&
         downloadManager.needsAsyncShutdown()
+    ) ||
+    Boolean(
+      aria2Manager &&
+        typeof aria2Manager.isRpcReady === 'function' &&
+        aria2Manager.isRpcReady()
     );
   if (!requiresAsync) {
     stopNonDownloadSubsystemsSync();
     try {
       if (downloadManager) void downloadManager.shutdown();
+    } catch {
+      // ignore
+    }
+    try {
+      if (aria2Manager) void aria2Manager.shutdown();
     } catch {
       // ignore
     }

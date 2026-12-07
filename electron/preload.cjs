@@ -101,8 +101,28 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
     quitQbit: () => ipcRenderer.invoke('downloads:quit-qbit'),
     applyDetectedPort: (port) => ipcRenderer.invoke('downloads:apply-detected-port', port),
     saveQbitLifecyclePrefs: (prefs) => ipcRenderer.invoke('downloads:save-qbit-lifecycle-prefs', prefs),
+    getLimits: () => ipcRenderer.invoke('downloads:get-limits'),
+    saveLimits: (limits) => ipcRenderer.invoke('downloads:save-limits', limits),
+    restoreDefaultLimits: () => ipcRenderer.invoke('downloads:restore-default-limits'),
     ensureConnected: () => ipcRenderer.invoke('downloads:ensure-connected'),
     notifyNetworkOnline: () => ipcRenderer.invoke('downloads:network-online'),
+    getHistory: () => ipcRenderer.invoke('downloads:get-history'),
+    removeHistoryItems: (ids) => ipcRenderer.invoke('downloads:remove-history', Array.isArray(ids) ? ids : []),
+    clearHistory: () => ipcRenderer.invoke('downloads:clear-history'),
+    openHistoryFile: (historyId) => ipcRenderer.invoke('downloads:open-history-file', historyId),
+    openHistoryFolder: (historyId) => ipcRenderer.invoke('downloads:open-history-folder', historyId),
+    onHistoryUpdated: (callback) => {
+      if (typeof callback !== 'function') {
+        return () => {};
+      }
+      const listener = (_event, records) => {
+        callback(Array.isArray(records) ? records : []);
+      };
+      ipcRenderer.on('downloads:history-updated', listener);
+      return () => {
+        ipcRenderer.removeListener('downloads:history-updated', listener);
+      };
+    },
     onUpdated: (callback) => {
       if (typeof callback !== 'function') {
         return () => {};
@@ -157,115 +177,65 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
       };
     },
   },
-  hardwareIntelligence: {
-    getDeepInventory: (forceRefresh) =>
-      ipcRenderer.invoke('hardware:get-deep-inventory', Boolean(forceRefresh)),
-    getDbState: () => ipcRenderer.invoke('hardware:db-get-state'),
-    getDbEntries: () => ipcRenderer.invoke('hardware:db-get-entries'),
-    checkDbUpdate: (customUrl, options) =>
-      ipcRenderer.invoke('hardware:db-check-update', customUrl, options),
-    importDbFile: () => ipcRenderer.invoke('hardware:db-import-file'),
-    rollbackDb: () => ipcRenderer.invoke('hardware:db-rollback'),
-    runBenchmark: (testIds) => ipcRenderer.invoke('hardware:benchmark-run', testIds),
-    cancelBenchmark: () => ipcRenderer.invoke('hardware:benchmark-cancel'),
-    onBenchmarkProgress: (callback) => {
-      if (typeof callback !== 'function') {
-        return () => {};
-      }
-      const listener = (_event, progress) => {
-        callback(progress);
-      };
-      ipcRenderer.on('hardware:benchmark-progress', listener);
-      return () => {
-        ipcRenderer.removeListener('hardware:benchmark-progress', listener);
-      };
-    },
-    exportReportJson: (payload) => ipcRenderer.invoke('hardware:export-report-json', payload),
-    exportReportPdf: (payload) => ipcRenderer.invoke('hardware:export-report-pdf', payload),
-  },
-  gamingMonitor: {
-    listProcesses: () => ipcRenderer.invoke('gaming:list-processes'),
-    checkPresentMon: () => ipcRenderer.invoke('gaming:check-presentmon'),
-    getState: () => ipcRenderer.invoke('gaming:get-state'),
-    startSession: (opts) => ipcRenderer.invoke('gaming:start-session', opts),
-    stopSession: () => ipcRenderer.invoke('gaming:stop-session'),
-    getHistory: () => ipcRenderer.invoke('gaming:get-history'),
-    clearHistory: () => ipcRenderer.invoke('gaming:clear-history'),
-    setPingHost: (host) => ipcRenderer.invoke('gaming:set-ping-host', host),
-    onUpdate: (callback) => {
-      if (typeof callback !== 'function') {
-        return () => {};
-      }
-      const listener = (_event, state) => {
-        callback(state);
-      };
-      ipcRenderer.on('gaming:update', listener);
-      return () => {
-        ipcRenderer.removeListener('gaming:update', listener);
-      };
-    },
-  },
-  presentMonSetup: {
-    getState: () => ipcRenderer.invoke('presentmon-setup:get-state'),
-    checkStatus: (opts) => ipcRenderer.invoke('presentmon-setup:check', opts || {}),
+  aria2Setup: {
+    getState: () => ipcRenderer.invoke('aria2-setup:get-state'),
+    checkStatus: (opts) => ipcRenderer.invoke('aria2-setup:check', opts || {}),
     startInstall: (userConfirmed, mode) =>
-      ipcRenderer.invoke('presentmon-setup:install', {
+      ipcRenderer.invoke('aria2-setup:install', {
         userConfirmed: Boolean(userConfirmed),
         mode: mode || 'auto',
       }),
-    cancel: () => ipcRenderer.invoke('presentmon-setup:cancel'),
-    dismiss: (declinePermanently) =>
-      ipcRenderer.invoke('presentmon-setup:dismiss', {
-        declinePermanently: Boolean(declinePermanently),
+    verify: () => ipcRenderer.invoke('aria2-setup:verify'),
+    cancel: () => ipcRenderer.invoke('aria2-setup:cancel'),
+    openOfficialReleases: () => ipcRenderer.invoke('aria2-setup:open-official'),
+    onStateChange: (callback) => {
+      if (typeof callback !== 'function') {
+        return () => {};
+      }
+      const listener = (_event, state) => {
+        callback(state);
+      };
+      ipcRenderer.on('aria2-setup:status', listener);
+      return () => {
+        ipcRenderer.removeListener('aria2-setup:status', listener);
+      };
+    },
+  },
+  components: {
+    getState: () => ipcRenderer.invoke('component-manager:get-state'),
+    checkAll: (opts) => ipcRenderer.invoke('component-manager:check-all', opts || {}),
+    checkOne: (id, opts) =>
+      ipcRenderer.invoke('component-manager:check-one', { id, ...(opts || {}) }),
+    installOrUpdate: (id, userConfirmed, mode) =>
+      ipcRenderer.invoke('component-manager:install-or-update', {
+        id,
+        userConfirmed: Boolean(userConfirmed),
+        mode: mode || 'auto',
       }),
-    openOfficialReleases: () => ipcRenderer.invoke('presentmon-setup:open-official'),
-    onStateChange: (callback) => {
+    repair: (id, userConfirmed) =>
+      ipcRenderer.invoke('component-manager:repair', {
+        id,
+        userConfirmed: Boolean(userConfirmed),
+      }),
+    verify: (id) => ipcRenderer.invoke('component-manager:verify', { id }),
+    skip: (id, skipped = true) =>
+      ipcRenderer.invoke('component-manager:skip', { id, skipped: Boolean(skipped) }),
+    cancel: (id) => ipcRenderer.invoke('component-manager:cancel', { id }),
+    dismissMigration: (completeSchema = true) =>
+      ipcRenderer.invoke('component-manager:dismiss-migration', {
+        completeSchema: Boolean(completeSchema),
+      }),
+    openOfficial: (id) => ipcRenderer.invoke('component-manager:open-official', { id }),
+    onUpdated: (callback) => {
       if (typeof callback !== 'function') {
         return () => {};
       }
-      const listener = (_event, state) => {
-        callback(state);
+      const listener = (_event, snapshot) => {
+        callback(snapshot);
       };
-      ipcRenderer.on('presentmon-setup:status', listener);
+      ipcRenderer.on('component-manager:updated', listener);
       return () => {
-        ipcRenderer.removeListener('presentmon-setup:status', listener);
-      };
-    },
-  },
-  pcCleaner: {
-    scan: () => ipcRenderer.invoke('cleaner:scan'),
-    clean: (payload) => ipcRenderer.invoke('cleaner:clean', payload),
-    cancel: () => ipcRenderer.invoke('cleaner:cancel'),
-    onProgress: (callback) => {
-      if (typeof callback !== 'function') {
-        return () => {};
-      }
-      const listener = (_event, progress) => {
-        callback(progress);
-      };
-      ipcRenderer.on('cleaner:progress', listener);
-      return () => {
-        ipcRenderer.removeListener('cleaner:progress', listener);
-      };
-    },
-  },
-  openSourceTools: {
-    getState: () => ipcRenderer.invoke('oss-tools:get-state'),
-    checkUpdates: (payload) => ipcRenderer.invoke('oss-tools:check-updates', payload || {}),
-    installOrUpdate: (payload) => ipcRenderer.invoke('oss-tools:install-or-update', payload || {}),
-    cancel: (payload) => ipcRenderer.invoke('oss-tools:cancel', payload || {}),
-    rollback: (payload) => ipcRenderer.invoke('oss-tools:rollback', payload || {}),
-    openExternalLink: (payload) => ipcRenderer.invoke('oss-tools:open-link', payload || {}),
-    onStateChange: (callback) => {
-      if (typeof callback !== 'function') {
-        return () => {};
-      }
-      const listener = (_event, state) => {
-        callback(state);
-      };
-      ipcRenderer.on('oss-tools:status', listener);
-      return () => {
-        ipcRenderer.removeListener('oss-tools:status', listener);
+        ipcRenderer.removeListener('component-manager:updated', listener);
       };
     },
   },

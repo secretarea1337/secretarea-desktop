@@ -1304,7 +1304,7 @@ test('15. HTTP .torrent URL fetches bencode metadata + uploads multipart file to
           url: 'http://127.0.0.1:9000/secret.torrent',
           channelGroup: 'Torrent',
         }),
-      /valid http:\/\/, https:\/\/, or magnet:/i
+      /valid http:\/\/, https:\/\/, ftp:\/\/, or magnet:/i
     );
 
     await dm.shutdown();
@@ -1739,3 +1739,6 @@ test('19. Zero-human self-heal: qBittorrent running stuck on missing LegalNotice
     envFixture.cleanup();
   }
 });
+
+
+

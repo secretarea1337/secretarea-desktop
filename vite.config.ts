@@ -123,9 +123,6 @@ export default defineConfig(() => {
             if (norm.includes('/src/data/gamesBatch')) {
               return 'data-games-batches';
             }
-            if (norm.includes('/src/data/hardwareDatabase.ts')) {
-              return 'data-hardware-db';
-            }
             if (norm.includes('/src/data/releaseChangelog.ts')) {
               return 'data-release-notes';
             }

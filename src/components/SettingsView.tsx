@@ -23,8 +23,10 @@ import {
   Leaf,
   Lightning,
   MagnifyingGlass,
+  Minus,
   Moon,
   MusicNotes,
+  Plus,
   Power,
   Scales,
   SlidersHorizontal,
@@ -51,11 +53,15 @@ import {
 } from '../services/launcherSettings';
 import type {
   CloseBehaviorMode,
+  ComponentId,
+  ComponentManagerSnapshot,
+  DownloadEngineBucket,
+  DownloadLimitsConfig,
+  DownloadQueueStats,
   EffectivePerformanceConfig,
   InternalPerfMetricsSnapshot,
   PerformanceAdvancedSettings,
   PerformanceMode,
-  PresentMonSetupState,
   PrimarySection,
   QbitConnectionDetail,
   QbitConnectionState,
@@ -70,8 +76,12 @@ import {
   getDesktopSettingsBridge,
   type DesktopUpdateState,
 } from '../services/desktopUpdater';
-import { getDesktopOpenSourceToolsBridge } from '../services/hardwareMonitor';
-import { DEFAULT_TORRENT_CONFIG } from '../services/downloadManager';
+import {
+  DEFAULT_DOWNLOAD_LIMITS,
+  DEFAULT_TORRENT_CONFIG,
+  DOWNLOAD_LIMIT_BOUNDS,
+  EMPTY_DOWNLOAD_QUEUE_STATS,
+} from '../services/downloadManager';
 import { IMAGE_CACHE_NAME } from '../services/imageCache';
 import { clearDealsMemoryCache } from '../deals/httpClient';
 import { getTranslations, LANGUAGE_OPTIONS } from '../i18n/translations';
@@ -110,6 +120,7 @@ interface SettingsViewProps {
   onChangeCloseBehavior?: (behavior: CloseBehaviorMode) => void;
   onExitApplication?: () => void;
   onToggleEnableCanRunIt: (enabled: boolean) => void;
+  onToggleDownloadNotifications?: (enabled: boolean) => void;
   onToggleCompactNavbar: (enabled: boolean) => void;
   onToggleCustomCursor: (enabled: boolean) => void;
   onToggleLightMode: (enabled: boolean) => void;
@@ -142,15 +153,28 @@ interface SettingsViewProps {
   onQuitQbit?: () => Promise<void>;
   onApplyDetectedPort?: (port: number) => Promise<void>;
   onSaveQbitLifecyclePrefs?: (prefs: Partial<QbitLifecyclePreferences>) => Promise<void>;
+  downloadLimits?: DownloadLimitsConfig;
+  queueStats?: DownloadQueueStats;
+  onSaveDownloadLimits?: (
+    patch: Partial<DownloadLimitsConfig>,
+    opts?: { silent?: boolean }
+  ) => Promise<void> | void;
+  onRestoreDefaultDownloadLimits?: () => Promise<void> | void;
   qbitSetupState?: QbitSetupState;
   onOpenQbitSetupWizard?: () => void;
-  presentMonSetupState?: PresentMonSetupState;
-  onOpenPresentMonManager?: () => void;
-  onCheckPresentMonUpdates?: () => Promise<void> | void;
-  onStartPresentMonInstallOrUpdate?: (
+  componentSnapshot?: ComponentManagerSnapshot;
+  isCheckingAllComponents?: boolean;
+  onCheckAllComponents?: () => Promise<void> | void;
+  onCheckComponent?: (id: ComponentId, opts?: { force?: boolean }) => Promise<void> | void;
+  onInstallComponent?: (
+    id: ComponentId,
     userConfirmed: boolean,
     mode?: 'auto' | 'install' | 'update' | 'repair' | 'reinstall'
   ) => Promise<void> | void;
+  onRepairComponent?: (id: ComponentId, userConfirmed: boolean) => Promise<void> | void;
+  onVerifyComponent?: (id: ComponentId) => Promise<void> | void;
+  onCancelComponent?: (id: ComponentId) => Promise<void> | void;
+  onOpenComponentOfficial?: (id: ComponentId) => void;
   onOpenUpdateHistory?: () => void;
   onOpenNotifications?: () => void;
   onReplayOnboarding?: () => void;
@@ -261,6 +285,7 @@ export function SettingsView({
   onChangeCloseBehavior,
   onExitApplication,
   onToggleEnableCanRunIt,
+  onToggleDownloadNotifications,
   onToggleCompactNavbar,
   onToggleCustomCursor,
   onToggleLightMode,
@@ -291,12 +316,21 @@ export function SettingsView({
   onQuitQbit,
   onApplyDetectedPort,
   onSaveQbitLifecyclePrefs,
+  downloadLimits = DEFAULT_DOWNLOAD_LIMITS,
+  queueStats = EMPTY_DOWNLOAD_QUEUE_STATS,
+  onSaveDownloadLimits,
+  onRestoreDefaultDownloadLimits,
   qbitSetupState,
   onOpenQbitSetupWizard,
-  presentMonSetupState,
-  onOpenPresentMonManager,
-  onCheckPresentMonUpdates,
-  onStartPresentMonInstallOrUpdate,
+  componentSnapshot,
+  isCheckingAllComponents = false,
+  onCheckAllComponents,
+  onCheckComponent,
+  onInstallComponent,
+  onRepairComponent,
+  onVerifyComponent,
+  onCancelComponent,
+  onOpenComponentOfficial,
   onOpenUpdateHistory,
   onOpenNotifications,
   onReplayOnboarding,
@@ -338,7 +372,6 @@ export function SettingsView({
     sampledAt: number;
   } | null>(null);
   const [isSamplingPerf, setIsSamplingPerf] = useState(false);
-  const [lhmInstalledReady, setLhmInstalledReady] = useState(false);
   const [clearingImageCache, setClearingImageCache] = useState(false);
 
   useEffect(() => {
@@ -354,30 +387,6 @@ export function SettingsView({
     }, 90);
     return () => window.clearTimeout(timer);
   }, [focusToolRequest]);
-
-  useEffect(() => {
-    if (!isDesktopApp) return;
-    const bridge = getDesktopOpenSourceToolsBridge();
-    if (!bridge?.getState) return;
-    let active = true;
-    void bridge
-      .getState()
-      .then((state) => {
-        if (!active || !state?.tools) return;
-        const lhm = state.tools.find(
-          (item) =>
-            item.id === 'librehardwaremonitor' ||
-            item.name.toLowerCase().includes('libre')
-        );
-        setLhmInstalledReady(Boolean(lhm?.installed && lhm?.healthy));
-      })
-      .catch(() => {
-        // Ignore non-fatal open-source tool probe error
-      });
-    return () => {
-      active = false;
-    };
-  }, [isDesktopApp]);
 
   const sampleRuntimeFootprint = useCallback(async () => {
     setIsSamplingPerf(true);
@@ -469,21 +478,13 @@ export function SettingsView({
   };
 
   const readyToolsCount = useMemo(() => {
-    let count = 5; // deals_api, bench_db, hypervisor, spinwheel, updater are always built-in
+    let count = 4; // deals_api, hypervisor, spinwheel, updater are built-in
     if (torrentConnected) count += 1;
-    if (presentMonSetupState?.installed && presentMonSetupState.healthy) count += 1;
+    const aria2Comp = componentSnapshot?.components.find((c) => c.id === 'aria2');
+    if (aria2Comp && (aria2Comp.status === 'Ready' || aria2Comp.status === 'Updated')) count += 1;
     if (settings.enableCanRunIt) count += 1;
-    if (isDesktopApp) count += 1; // PC Cleaner native utility ready on desktop
-    if (lhmInstalledReady) count += 1;
     return count;
-  }, [
-    torrentConnected,
-    presentMonSetupState?.installed,
-    presentMonSetupState?.healthy,
-    settings.enableCanRunIt,
-    isDesktopApp,
-    lhmInstalledReady,
-  ]);
+  }, [torrentConnected, componentSnapshot, settings.enableCanRunIt]);
 
   const VolumeIcon =
     settings.soundVolume <= 0
@@ -506,25 +507,19 @@ export function SettingsView({
         th.hubSubtitle,
         th.toolQbitName,
         th.toolQbitPurpose,
-        th.toolPresentMonName,
-        th.toolPresentMonPurpose,
-        th.toolLhmName,
-        th.toolLhmPurpose,
-        th.toolCleanerName,
-        th.toolCleanerPurpose,
+        th.toolAria2Name,
+        th.toolAria2Purpose,
         th.toolDealsApiName,
         th.toolDealsApiPurpose,
         th.toolCanRunItName,
         th.toolCanRunItPurpose,
-        th.toolBenchDbName,
-        th.toolBenchDbPurpose,
         th.toolHypervisorName,
         th.toolHypervisorPurpose,
         th.toolSpinWheelName,
         th.toolSpinWheelPurpose,
         th.toolUpdaterName,
         th.toolUpdaterPurpose,
-        'qbittorrent torrent webui presentmon fps librehardwaremonitor sensors cleaner junk deals api credentials key steam opencritic metacritic can run it specs vram gpu ram benchmark hardware database hypervisor spin wheel updater',
+        'qbittorrent aria2 ftp download engine torrent webui deals api credentials key steam opencritic metacritic can run it specs vram gpu ram hypervisor spin wheel updater',
       ]
         .join(' ')
         .toLowerCase(),
@@ -597,11 +592,21 @@ export function SettingsView({
       storage: [
         t.downloadSectionTitle,
         t.downloadFolderTitle,
+        t.downloadLimitsTitle,
+        t.downloadLimitsDesc,
+        t.downloadLimitsGlobalTitle,
+        t.downloadLimitsEnginesHeading,
+        t.downloadLimitsEnginePrimary,
+        t.downloadLimitsEngineAria2,
+        t.downloadLimitsEngineMediafire,
+        t.downloadLimitsEngineMega,
+        t.downloadLimitsEngineQbit,
+        t.downloadLimitsAria2ConnTitle,
         th.cacheSectionTitle,
         th.cacheSectionDesc,
         th.clearDealsCacheBtn,
         th.clearImageCacheBtn,
-        'download folder path disk space free storage cache artwork images deals',
+        'download folder path disk space free storage cache artwork images deals limits concurrent queue aria2 connections parallel multi-engine primary mediafire mega qbittorrent',
       ]
         .join(' ')
         .toLowerCase(),
@@ -644,7 +649,7 @@ export function SettingsView({
     badge?: string;
   }[] = [
     { id: 'all', label: th.catAll, icon: SlidersHorizontal },
-    { id: 'tools', label: th.catTools, icon: Wrench, badge: `${readyToolsCount}/10` },
+    { id: 'tools', label: th.catTools, icon: Wrench, badge: `${readyToolsCount}/7` },
     { id: 'language', label: th.catLanguage, icon: Globe, badge: activeLanguageOption.shortLabel },
     { id: 'startup', label: th.catStartup, icon: Power },
     { id: 'appearance', label: th.catAppearance, icon: Swatches },
@@ -701,7 +706,7 @@ export function SettingsView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {!isDesktopApp && onReplayOnboarding && (
+              {onReplayOnboarding && (
                 <button
                   type="button"
                   onClick={onReplayOnboarding}
@@ -817,12 +822,12 @@ export function SettingsView({
             </div>
             <div className="text-[14px] font-bold text-slate-900 dark:text-white truncate">
               <span dir="ltr" className="font-mono-tabular text-[#0284c7] dark:text-[#38bdf8]">
-                {readyToolsCount}/10
+                {readyToolsCount}/7
               </span>{' '}
               {th.toolsReadySuffix}
             </div>
             <div className="text-[11.5px] text-slate-500 dark:text-[#8b9bb4] truncate">
-              qBittorrent · PresentMon · LHM · Cleaner
+              qBittorrent · aria2 · Deals API · Can Run It
             </div>
           </button>
 
@@ -1002,10 +1007,15 @@ export function SettingsView({
                 onSaveQbitLifecyclePrefs={onSaveQbitLifecyclePrefs}
                 qbitSetupState={qbitSetupState}
                 onOpenQbitSetupWizard={onOpenQbitSetupWizard}
-                presentMonSetupState={presentMonSetupState}
-                onOpenPresentMonManager={onOpenPresentMonManager}
-                onCheckPresentMonUpdates={onCheckPresentMonUpdates}
-                onStartPresentMonInstallOrUpdate={onStartPresentMonInstallOrUpdate}
+                componentSnapshot={componentSnapshot}
+                isCheckingAllComponents={isCheckingAllComponents}
+                onCheckAllComponents={onCheckAllComponents}
+                onCheckComponent={onCheckComponent}
+                onInstallComponent={onInstallComponent}
+                onRepairComponent={onRepairComponent}
+                onVerifyComponent={onVerifyComponent}
+                onCancelComponent={onCancelComponent}
+                onOpenComponentOfficial={onOpenComponentOfficial}
                 desktopUpdateState={desktopUpdateState}
                 onOpenUpdater={onOpenUpdater}
                 onCheckForUpdates={onCheckForUpdates}
@@ -1274,6 +1284,24 @@ export function SettingsView({
                     />
                   }
                 />
+
+                {onToggleDownloadNotifications && (
+                  <SettingsRow
+                    icon={<Bell className="w-4 h-4" />}
+                    title={t.downloadNotificationsTitle}
+                    titleId="setting-download-notifications"
+                    description={t.downloadNotificationsDesc}
+                    control={
+                      <ToggleSwitch
+                        checked={settings.downloadNotificationsEnabled !== false}
+                        labelId="setting-download-notifications"
+                        onLabel={t.activeLabel}
+                        offLabel={t.inactiveLabel}
+                        onChange={onToggleDownloadNotifications}
+                      />
+                    }
+                  />
+                )}
               </section>
             )}
 
@@ -2347,6 +2375,375 @@ export function SettingsView({
                       )}
                     </div>
                   )}
+                </div>
+
+                {/* Download Limits & Multi-Engine Performance */}
+                <div className="sa-ps5-subpanel p-3.5 sm:p-4 rounded-lg bg-slate-50 dark:bg-[#12171f] border border-slate-200 dark:border-white/[0.07] space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span className="sa-icon-badge w-8 h-8 flex items-center justify-center shrink-0 mt-0.5">
+                        <SlidersHorizontal className="w-4 h-4" />
+                      </span>
+                      <div className="space-y-0.5 min-w-0">
+                        <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+                          {t.downloadLimitsTitle}
+                        </h3>
+                        <p className="text-[12px] text-slate-600 dark:text-[#8b9bb4] leading-relaxed">
+                          {t.downloadLimitsDesc}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div
+                        dir="ltr"
+                        className="inline-flex items-center gap-2.5 px-2.5 py-1.5 rounded-md bg-white dark:bg-[#0d1117] border border-slate-200 dark:border-white/[0.08] text-[11.5px] font-mono-tabular"
+                      >
+                        <span className="text-slate-600 dark:text-[#8b9bb4]">
+                          {t.downloadLimitsActiveNow}:{' '}
+                          <strong className="text-slate-900 dark:text-white">
+                            {queueStats.activeTotal}
+                          </strong>
+                        </span>
+                        <span className="text-slate-300 dark:text-white/15">|</span>
+                        <span className="text-slate-600 dark:text-[#8b9bb4]">
+                          {t.downloadLimitsQueuedNow}:{' '}
+                          <strong className="text-slate-900 dark:text-white">
+                            {queueStats.queuedTotal}
+                          </strong>
+                        </span>
+                      </div>
+
+                      {onRestoreDefaultDownloadLimits && (
+                        <button
+                          type="button"
+                          onClick={() => void onRestoreDefaultDownloadLimits()}
+                          className="sa-btn-secondary min-h-[34px] px-2.5 py-1.5 text-[11.5px]"
+                        >
+                          <ArrowCounterClockwise className="w-3.5 h-3.5" />
+                          <span>{t.downloadLimitsRestoreBtn}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Global Max Concurrent Downloads */}
+                  <div className="p-3 rounded-lg bg-white dark:bg-[#0d1117]/80 border border-slate-200/80 dark:border-white/[0.06] space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-[12.5px] font-semibold text-slate-900 dark:text-white">
+                          {t.downloadLimitsGlobalTitle}
+                        </div>
+                        <p className="text-[11.5px] text-slate-600 dark:text-[#8b9bb4]">
+                          {t.downloadLimitsGlobalDesc}
+                        </p>
+                      </div>
+                      <div dir="ltr" className="inline-flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`${t.downloadLimitsGlobalTitle} -`}
+                          disabled={
+                            !onSaveDownloadLimits ||
+                            downloadLimits.maxGlobalConcurrent <=
+                              DOWNLOAD_LIMIT_BOUNDS.maxGlobalConcurrent.min
+                          }
+                          onClick={() =>
+                            void onSaveDownloadLimits?.(
+                              {
+                                maxGlobalConcurrent: Math.max(
+                                  DOWNLOAD_LIMIT_BOUNDS.maxGlobalConcurrent.min,
+                                  downloadLimits.maxGlobalConcurrent - 1
+                                ),
+                              },
+                              { silent: true }
+                            )
+                          }
+                          className="w-8 h-8 rounded-md bg-slate-100 dark:bg-[#171d25] hover:bg-slate-200 dark:hover:bg-[#1e2633] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center text-slate-700 dark:text-[#cbd5e1] disabled:opacity-40 transition-colors cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="min-w-[42px] text-center text-[13px] font-bold font-mono-tabular text-slate-900 dark:text-white">
+                          {downloadLimits.maxGlobalConcurrent}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`${t.downloadLimitsGlobalTitle} +`}
+                          disabled={
+                            !onSaveDownloadLimits ||
+                            downloadLimits.maxGlobalConcurrent >=
+                              DOWNLOAD_LIMIT_BOUNDS.maxGlobalConcurrent.max
+                          }
+                          onClick={() =>
+                            void onSaveDownloadLimits?.(
+                              {
+                                maxGlobalConcurrent: Math.min(
+                                  DOWNLOAD_LIMIT_BOUNDS.maxGlobalConcurrent.max,
+                                  downloadLimits.maxGlobalConcurrent + 1
+                                ),
+                              },
+                              { silent: true }
+                            )
+                          }
+                          className="w-8 h-8 rounded-md bg-slate-100 dark:bg-[#171d25] hover:bg-slate-200 dark:hover:bg-[#1e2633] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center text-slate-700 dark:text-[#cbd5e1] disabled:opacity-40 transition-colors cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div dir="ltr" className="flex items-center gap-3">
+                      <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-[#8b9bb4]">
+                        {DOWNLOAD_LIMIT_BOUNDS.maxGlobalConcurrent.min}
+                      </span>
+                      <input
+                        type="range"
+                        aria-label={t.downloadLimitsGlobalTitle}
+                        min={DOWNLOAD_LIMIT_BOUNDS.maxGlobalConcurrent.min}
+                        max={DOWNLOAD_LIMIT_BOUNDS.maxGlobalConcurrent.max}
+                        value={downloadLimits.maxGlobalConcurrent}
+                        onChange={(e) =>
+                          void onSaveDownloadLimits?.(
+                            { maxGlobalConcurrent: Number(e.target.value) },
+                            { silent: true }
+                          )
+                        }
+                        className="w-full accent-[var(--sa-accent)] cursor-pointer"
+                      />
+                      <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-[#8b9bb4]">
+                        {DOWNLOAD_LIMIT_BOUNDS.maxGlobalConcurrent.max}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Per-Engine Simultaneous Limits */}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="text-[12.5px] font-semibold text-slate-900 dark:text-white">
+                        {t.downloadLimitsEnginesHeading}
+                      </div>
+                      <span className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">
+                        {t.downloadLimitsBoundedHint}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {(
+                        [
+                          {
+                            id: 'primary',
+                            label: t.downloadLimitsEnginePrimary,
+                            desc: t.downloadLimitsEnginePrimaryDesc,
+                          },
+                          {
+                            id: 'aria2',
+                            label: t.downloadLimitsEngineAria2,
+                            desc: t.downloadLimitsEngineAria2Desc,
+                          },
+                          {
+                            id: 'mediafire',
+                            label: t.downloadLimitsEngineMediafire,
+                            desc: t.downloadLimitsEngineMediafireDesc,
+                          },
+                          {
+                            id: 'mega',
+                            label: t.downloadLimitsEngineMega,
+                            desc: t.downloadLimitsEngineMegaDesc,
+                          },
+                          {
+                            id: 'qbittorrent',
+                            label: t.downloadLimitsEngineQbit,
+                            desc: t.downloadLimitsEngineQbitDesc,
+                          },
+                        ] as { id: DownloadEngineBucket; label: string; desc: string }[]
+                      ).map((engine) => {
+                        const configured = downloadLimits.engineLimits[engine.id];
+                        const effective = Math.min(
+                          configured,
+                          downloadLimits.maxGlobalConcurrent
+                        );
+                        const activeCount = queueStats.activeByBucket?.[engine.id] ?? 0;
+                        const queuedCount = queueStats.queuedByBucket?.[engine.id] ?? 0;
+                        const isBounded = effective < configured;
+                        return (
+                          <div
+                            key={engine.id}
+                            className="p-2.5 rounded-lg bg-white dark:bg-[#0d1117]/80 border border-slate-200/80 dark:border-white/[0.06] flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span className="text-[12.5px] font-semibold text-slate-900 dark:text-white">
+                                  {engine.label}
+                                </span>
+                                <span
+                                  dir="ltr"
+                                  className="text-[11px] font-mono-tabular text-slate-500 dark:text-[#8b9bb4]"
+                                >
+                                  {activeCount}/{effective}
+                                  {queuedCount > 0 ? ` (+${queuedCount})` : ''}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-[#8b9bb4] truncate">
+                                {engine.desc}
+                              </p>
+                              {isBounded && (
+                                <p className="text-[10.5px] font-mono-tabular text-amber-600 dark:text-amber-400">
+                                  {t.downloadLimitsEffectiveLabel}: {effective}
+                                </p>
+                              )}
+                            </div>
+
+                            <div dir="ltr" className="inline-flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                aria-label={`${engine.label} -`}
+                                disabled={
+                                  !onSaveDownloadLimits ||
+                                  configured <= DOWNLOAD_LIMIT_BOUNDS.engineLimit.min
+                                }
+                                onClick={() =>
+                                  void onSaveDownloadLimits?.(
+                                    {
+                                      engineLimits: {
+                                        ...downloadLimits.engineLimits,
+                                        [engine.id]: Math.max(
+                                          DOWNLOAD_LIMIT_BOUNDS.engineLimit.min,
+                                          configured - 1
+                                        ),
+                                      },
+                                    },
+                                    { silent: true }
+                                  )
+                                }
+                                className="w-7 h-7 rounded-md bg-slate-100 dark:bg-[#171d25] hover:bg-slate-200 dark:hover:bg-[#1e2633] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center text-slate-700 dark:text-[#cbd5e1] disabled:opacity-40 transition-colors cursor-pointer"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="min-w-[26px] text-center text-[12.5px] font-bold font-mono-tabular text-slate-900 dark:text-white">
+                                {configured}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`${engine.label} +`}
+                                disabled={
+                                  !onSaveDownloadLimits ||
+                                  configured >= DOWNLOAD_LIMIT_BOUNDS.engineLimit.max
+                                }
+                                onClick={() =>
+                                  void onSaveDownloadLimits?.(
+                                    {
+                                      engineLimits: {
+                                        ...downloadLimits.engineLimits,
+                                        [engine.id]: Math.min(
+                                          DOWNLOAD_LIMIT_BOUNDS.engineLimit.max,
+                                          configured + 1
+                                        ),
+                                      },
+                                    },
+                                    { silent: true }
+                                  )
+                                }
+                                className="w-7 h-7 rounded-md bg-slate-100 dark:bg-[#171d25] hover:bg-slate-200 dark:hover:bg-[#1e2633] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center text-slate-700 dark:text-[#cbd5e1] disabled:opacity-40 transition-colors cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* aria2 Max Connections per Download */}
+                  <div className="p-3 rounded-lg bg-white dark:bg-[#0d1117]/80 border border-slate-200/80 dark:border-white/[0.06] space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="text-[12.5px] font-semibold text-slate-900 dark:text-white">
+                        {t.downloadLimitsAria2ConnTitle}
+                      </div>
+
+                      <div dir="ltr" className="flex flex-wrap items-center gap-2 shrink-0">
+                        <div className="inline-flex rounded-md border border-slate-200 dark:border-white/[0.08] overflow-hidden">
+                          {([1, 4, 8, 16] as const).map((preset) => {
+                            const selected =
+                              downloadLimits.aria2ConnectionsPerDownload === preset;
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() =>
+                                  void onSaveDownloadLimits?.({
+                                    aria2ConnectionsPerDownload: preset,
+                                  })
+                                }
+                                className={`px-2.5 py-1 text-[12px] font-mono-tabular font-semibold transition-colors cursor-pointer border-e last:border-e-0 border-slate-200 dark:border-white/[0.08] ${
+                                  selected
+                                    ? 'bg-[var(--sa-accent)] text-white'
+                                    : 'bg-slate-50 dark:bg-[#171d25] text-slate-700 dark:text-[#cbd5e1] hover:bg-slate-100 dark:hover:bg-[#1e2633]'
+                                }`}
+                              >
+                                {preset}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label={`${t.downloadLimitsAria2ConnTitle} -`}
+                            disabled={
+                              !onSaveDownloadLimits ||
+                              downloadLimits.aria2ConnectionsPerDownload <=
+                                DOWNLOAD_LIMIT_BOUNDS.aria2ConnectionsPerDownload.min
+                            }
+                            onClick={() =>
+                              void onSaveDownloadLimits?.(
+                                {
+                                  aria2ConnectionsPerDownload: Math.max(
+                                    DOWNLOAD_LIMIT_BOUNDS.aria2ConnectionsPerDownload.min,
+                                    downloadLimits.aria2ConnectionsPerDownload - 1
+                                  ),
+                                },
+                                { silent: true }
+                              )
+                            }
+                            className="w-7 h-7 rounded-md bg-slate-100 dark:bg-[#171d25] hover:bg-slate-200 dark:hover:bg-[#1e2633] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center text-slate-700 dark:text-[#cbd5e1] disabled:opacity-40 transition-colors cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="min-w-[26px] text-center text-[12.5px] font-bold font-mono-tabular text-slate-900 dark:text-white">
+                            {downloadLimits.aria2ConnectionsPerDownload}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`${t.downloadLimitsAria2ConnTitle} +`}
+                            disabled={
+                              !onSaveDownloadLimits ||
+                              downloadLimits.aria2ConnectionsPerDownload >=
+                                DOWNLOAD_LIMIT_BOUNDS.aria2ConnectionsPerDownload.max
+                            }
+                            onClick={() =>
+                              void onSaveDownloadLimits?.(
+                                {
+                                  aria2ConnectionsPerDownload: Math.min(
+                                    DOWNLOAD_LIMIT_BOUNDS.aria2ConnectionsPerDownload.max,
+                                    downloadLimits.aria2ConnectionsPerDownload + 1
+                                  ),
+                                },
+                                { silent: true }
+                              )
+                            }
+                            className="w-7 h-7 rounded-md bg-slate-100 dark:bg-[#171d25] hover:bg-slate-200 dark:hover:bg-[#1e2633] border border-slate-200 dark:border-white/[0.08] flex items-center justify-center text-slate-700 dark:text-[#cbd5e1] disabled:opacity-40 transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="text-[11.5px] text-slate-600 dark:text-[#8b9bb4] leading-relaxed">
+                      {t.downloadLimitsAria2ConnNote}
+                    </p>
+                  </div>
                 </div>
 
                 {/* Cache Maintenance */}

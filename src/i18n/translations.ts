@@ -90,6 +90,8 @@ export interface LauncherTranslations {
     trayActiveHint: string;
     canRunItTitle: string;
     canRunItDesc: string;
+    downloadNotificationsTitle: string;
+    downloadNotificationsDesc: string;
     windowSectionTitle: string;
     compactNavbarTitle: string;
     compactNavbarDesc: string;
@@ -204,6 +206,30 @@ export interface LauncherTranslations {
     animationReducedLabel: string;
     restoreThemeDefaultsBtn: string;
     themeRestoredToast: string;
+    downloadLimitsTitle: string;
+    downloadLimitsDesc: string;
+    downloadLimitsGlobalTitle: string;
+    downloadLimitsGlobalDesc: string;
+    downloadLimitsActiveNow: string;
+    downloadLimitsQueuedNow: string;
+    downloadLimitsEnginesHeading: string;
+    downloadLimitsBoundedHint: string;
+    downloadLimitsEnginePrimary: string;
+    downloadLimitsEnginePrimaryDesc: string;
+    downloadLimitsEngineAria2: string;
+    downloadLimitsEngineAria2Desc: string;
+    downloadLimitsEngineMediafire: string;
+    downloadLimitsEngineMediafireDesc: string;
+    downloadLimitsEngineMega: string;
+    downloadLimitsEngineMegaDesc: string;
+    downloadLimitsEngineQbit: string;
+    downloadLimitsEngineQbitDesc: string;
+    downloadLimitsEffectiveLabel: string;
+    downloadLimitsAria2ConnTitle: string;
+    downloadLimitsAria2ConnNote: string;
+    downloadLimitsRestoreBtn: string;
+    downloadLimitsSavedToast: string;
+    downloadLimitsRestoredToast: string;
   };
   performance: {
     sectionTitle: string;
@@ -306,6 +332,8 @@ export interface LauncherTranslations {
     tabFailed: string;
     searchPlaceholder: string;
     metricActive: string;
+    metricQueuedSuffix: string;
+    metricRunningLabel: string;
     metricSpeed: string;
     metricCompleted: string;
     metricFreeDisk: string;
@@ -317,6 +345,7 @@ export interface LauncherTranslations {
     statusFailed: string;
     statusCancelled: string;
     sourceDirect: string;
+    sourceFtp: string;
     sourceMediafire: string;
     sourceMega: string;
     sourceQbittorrent: string;
@@ -381,6 +410,47 @@ export interface LauncherTranslations {
     detailManageBtn: string;
     detailOpenExternal: string;
     detailStartInApp: string;
+    sectionQueue: string;
+    sectionHistory: string;
+    sectionStatistics: string;
+    historyTitle: string;
+    historyEmptyTitle: string;
+    historyEmptyDesc: string;
+    historySearchPlaceholder: string;
+    historyFilterStatusAll: string;
+    historyFilterEngineAll: string;
+    historyClearSelected: string;
+    historyClearAll: string;
+    historySelectAll: string;
+    historyClearConfirmTitle: string;
+    historyClearConfirmDesc: string;
+    historyConfirmClearBtn: string;
+    historyCancelBtn: string;
+    historyColFile: string;
+    historyColEngine: string;
+    historyColStatus: string;
+    historyColSize: string;
+    historyColAvgSpeed: string;
+    historyColDuration: string;
+    historyColDate: string;
+    historyColActions: string;
+    historyPageLabel: string;
+    historySelectedSuffix: string;
+    enginePrimary: string;
+    engineAria2: string;
+    engineQbittorrent: string;
+    engineMega: string;
+    engineBrowser: string;
+    notAvailable: string;
+    statsTotalDownloads: string;
+    statsCompleted: string;
+    statsFailedOrCancelled: string;
+    statsTotalData: string;
+    statsAvgSpeed: string;
+    statsEngineBreakdown: string;
+    statsActivity7Days: string;
+    statsDownloadsUnit: string;
+    statsNoActivity: string;
   };
   store: {
     featuredSpotlight: string;
@@ -797,6 +867,64 @@ export interface LauncherTranslations {
     step4Guide: string;
     step5Guide: string;
     platformHint: string;
+    stepAria2Setup: string;
+    stepPresentMonSetup: string;
+    stepLhmSetup: string;
+    whyNeedBtn: string;
+    hideWhyBtn: string;
+    statusReady: string;
+    statusInstalled: string;
+    statusUpdated: string;
+    statusOptional: string;
+    statusLimited: string;
+    statusUnsupported: string;
+    statusFailed: string;
+    checkStatusBtn: string;
+    installNowBtn: string;
+    updateNowBtn: string;
+    repairNowBtn: string;
+    verifyBtn: string;
+    skipStepBtn: string;
+    openOfficialBtn: string;
+    cancelActionBtn: string;
+    retryCheckBtn: string;
+    installedVersionLabel: string;
+    latestVersionLabel: string;
+    locationLabel: string;
+    privilegesLabel: string;
+    limitationsLabel: string;
+    qbitPurposeText: string;
+    qbitInlineWebUiTitle: string;
+    aria2Title: string;
+    aria2Subtitle: string;
+    aria2Desc: string;
+    aria2WhyDesc: string;
+    aria2RpcVerified: string;
+    aria2RpcNotStarted: string;
+    aria2StepGuide: string;
+    presentMonTitle: string;
+    presentMonSubtitle: string;
+    presentMonDesc: string;
+    presentMonWhyDesc: string;
+    presentMonAllGpusNote: string;
+    presentMonPermissionsNote: string;
+    presentMonStepGuide: string;
+    lhmTitle: string;
+    lhmSubtitle: string;
+    lhmDesc: string;
+    lhmWhyDesc: string;
+    lhmAdminNote: string;
+    lhmSensorsNote: string;
+    lhmVerifySensorsBtn: string;
+    lhmStepGuide: string;
+    overviewComponentsTitle: string;
+    summaryAria2Label: string;
+    summaryPresentMonLabel: string;
+    summaryLhmLabel: string;
+    migrationBannerTitle: string;
+    migrationBannerDesc: string;
+    migrationReviewBtn: string;
+    migrationDismissBtn: string;
   };
   updater: {
     title: string;
@@ -1315,6 +1443,16 @@ export interface LauncherTranslations {
     emptyDesc: string;
     syncedToast: string;
     newUpdatesToastPrefix: string;
+    downloadAlertsTitle: string;
+    clearDownloadAlertsBtn: string;
+    downloadCompletedLabel: string;
+    downloadFailedLabel: string;
+    downloadInterruptedLabel: string;
+    qbitAttentionLabel: string;
+    openDownloadsBtn: string;
+    configureQbitBtn: string;
+    openFileBtn: string;
+    openFolderBtn: string;
     tabLabels: {
       all: string;
       game: string;
@@ -1611,6 +1749,8 @@ export interface LauncherTranslations {
     hubStatusWebPreview: string;
     toolQbitName: string;
     toolQbitPurpose: string;
+    toolAria2Name: string;
+    toolAria2Purpose: string;
     toolPresentMonName: string;
     toolPresentMonPurpose: string;
     toolLhmName: string;
@@ -1618,6 +1758,12 @@ export interface LauncherTranslations {
     toolCleanerName: string;
     toolCleanerPurpose: string;
     toolDealsApiName: string;
+    componentHubTitle: string;
+    componentHubDesc: string;
+    checkAllComponentsBtn: string;
+    checkingComponentsBtn: string;
+    launchSetupWizardBtn: string;
+    setupWizardDesc: string;
     toolDealsApiPurpose: string;
     toolCanRunItName: string;
     toolCanRunItPurpose: string;
@@ -1708,6 +1854,8 @@ const EN: LauncherTranslations = {
     trayActiveHint: 'Closing the window minimizes SecretArea to the system tray while auto-start is active.',
     canRunItTitle: 'Can Run It hardware check',
     canRunItDesc: 'Compare games and tools against your PC hardware requirements across Home, Library, and Game pages.',
+    downloadNotificationsTitle: 'Download Notifications',
+    downloadNotificationsDesc: 'Show desktop notification center alerts when downloads complete, fail, or need attention.',
     windowSectionTitle: 'Window',
     compactNavbarTitle: 'Compact Navbar',
     compactNavbarDesc: 'Show the navbar as icons, even in a wide window.',
@@ -1822,6 +1970,30 @@ const EN: LauncherTranslations = {
     animationReducedLabel: 'Reduced',
     restoreThemeDefaultsBtn: 'Restore Default Theme Settings',
     themeRestoredToast: 'Default OS theme settings restored',
+    downloadLimitsTitle: 'Download Limits & Performance',
+    downloadLimitsDesc: 'Control simultaneous multi-engine downloads, per-source limits, and aria2 parallel connections. Lowering limits lets running downloads finish naturally.',
+    downloadLimitsGlobalTitle: 'Global Max Concurrent Downloads',
+    downloadLimitsGlobalDesc: 'Caps total active downloads across all engines combined (1–20). Extra tasks wait cleanly in FIFO order.',
+    downloadLimitsActiveNow: 'Active',
+    downloadLimitsQueuedNow: 'Queued',
+    downloadLimitsEnginesHeading: 'Per-Engine Simultaneous Limits',
+    downloadLimitsBoundedHint: 'Automatically bounded at runtime by the Global Max limit when lower.',
+    downloadLimitsEnginePrimary: 'Primary Engine',
+    downloadLimitsEnginePrimaryDesc: 'Direct HTTP/HTTPS & browser streams',
+    downloadLimitsEngineAria2: 'aria2 Engine',
+    downloadLimitsEngineAria2Desc: 'Multi-connection HTTP/HTTPS, FTP & fallback',
+    downloadLimitsEngineMediafire: 'MediaFire',
+    downloadLimitsEngineMediafireDesc: 'Parallel MediaFire extractions & transfers',
+    downloadLimitsEngineMega: 'MEGA',
+    downloadLimitsEngineMegaDesc: 'Encrypted megajs download streams',
+    downloadLimitsEngineQbit: 'qBittorrent',
+    downloadLimitsEngineQbitDesc: 'Active torrent & magnet downloads',
+    downloadLimitsEffectiveLabel: 'Effective',
+    downloadLimitsAria2ConnTitle: 'aria2 Max Connections per Download',
+    downloadLimitsAria2ConnNote: 'Increasing connections may improve the speed of large downloads when the server supports multiple connections, but it does not guarantee higher speeds.',
+    downloadLimitsRestoreBtn: 'Restore Defaults',
+    downloadLimitsSavedToast: 'Download limits updated',
+    downloadLimitsRestoredToast: 'Default download limits restored',
   },
   performance: {
     sectionTitle: 'Performance & Resource Mode',
@@ -1908,11 +2080,11 @@ const EN: LauncherTranslations = {
   },
   downloads: {
     pageTitle: 'Download Manager',
-    pageSubtitle: 'Track direct links, MediaFire, Mega, in-app browser captures, and qBittorrent transfers.',
-    quickAddPlaceholder: 'Paste a Direct URL, MediaFire, Mega, or Magnet link...',
+    pageSubtitle: 'Track direct links, FTP, MediaFire, Mega, in-app browser captures, and qBittorrent transfers.',
+    quickAddPlaceholder: 'Paste a Direct URL, FTP, MediaFire, Mega, or Magnet link...',
     quickAddBtn: 'Add Download',
     addTorrentFileBtn: 'Add .torrent',
-    quickAddInvalid: 'Enter a valid http://, https://, or magnet:? link.',
+    quickAddInvalid: 'Enter a valid http://, https://, ftp://, or magnet:? link.',
     folderLabel: 'Save to',
     chooseFolder: 'Choose Folder',
     openFolder: 'Open Folder',
@@ -1924,6 +2096,8 @@ const EN: LauncherTranslations = {
     tabFailed: 'Failed',
     searchPlaceholder: 'Filter downloads...',
     metricActive: 'Active',
+    metricQueuedSuffix: 'queued',
+    metricRunningLabel: 'running',
     metricSpeed: 'Total Speed',
     metricCompleted: 'Completed',
     metricFreeDisk: 'Free Disk Space',
@@ -1935,6 +2109,7 @@ const EN: LauncherTranslations = {
     statusFailed: 'Failed',
     statusCancelled: 'Cancelled',
     sourceDirect: 'Direct Link',
+    sourceFtp: 'FTP (aria2)',
     sourceMediafire: 'MediaFire',
     sourceMega: 'Mega',
     sourceQbittorrent: 'qBittorrent',
@@ -1999,6 +2174,47 @@ const EN: LauncherTranslations = {
     detailManageBtn: 'Open Download Manager',
     detailOpenExternal: 'Open in External Browser',
     detailStartInApp: 'Download in SecretArea',
+    sectionQueue: 'Queue',
+    sectionHistory: 'History',
+    sectionStatistics: 'Statistics',
+    historyTitle: 'Download History',
+    historyEmptyTitle: 'No download history recorded yet',
+    historyEmptyDesc: 'Completed, failed, and cancelled transfers appear here automatically with duration and engine details.',
+    historySearchPlaceholder: 'Search history by title, filename, or engine...',
+    historyFilterStatusAll: 'All Statuses',
+    historyFilterEngineAll: 'All Engines',
+    historyClearSelected: 'Clear Selected',
+    historyClearAll: 'Clear History',
+    historySelectAll: 'Select All',
+    historyClearConfirmTitle: 'Clear Download History Records?',
+    historyClearConfirmDesc: 'This removes records from SecretArea Download History only. Downloaded files saved on your disk remain untouched.',
+    historyConfirmClearBtn: 'Clear Records',
+    historyCancelBtn: 'Cancel',
+    historyColFile: 'File',
+    historyColEngine: 'Engine',
+    historyColStatus: 'Status',
+    historyColSize: 'Size',
+    historyColAvgSpeed: 'Avg Speed',
+    historyColDuration: 'Duration',
+    historyColDate: 'Date',
+    historyColActions: 'Actions',
+    historyPageLabel: 'Page',
+    historySelectedSuffix: 'selected',
+    enginePrimary: 'Primary',
+    engineAria2: 'aria2',
+    engineQbittorrent: 'qBittorrent',
+    engineMega: 'MEGA',
+    engineBrowser: 'Browser',
+    notAvailable: 'N/A',
+    statsTotalDownloads: 'Recorded Transfers',
+    statsCompleted: 'Completed',
+    statsFailedOrCancelled: 'Failed / Cancelled',
+    statsTotalData: 'Completed Data',
+    statsAvgSpeed: 'Average Speed',
+    statsEngineBreakdown: 'Breakdown by Engine',
+    statsActivity7Days: 'Last 7 Days Activity',
+    statsDownloadsUnit: 'completed',
+    statsNoActivity: 'No completed downloads in the last 7 days.',
   },
   store: {
     featuredSpotlight: 'Featured Spotlight',
@@ -2377,7 +2593,7 @@ const EN: LauncherTranslations = {
     finalizingPhase3: 'Launch checks verified!',
     congratsEyebrow: 'Setup Complete',
     congratsTitle: 'Congratulations! SecretArea Desktop is ready.',
-    congratsSubtitle: 'Configured for fast downloads and live FPS telemetry.',
+    congratsSubtitle: 'Configured for fast multi-engine downloads and live navbar telemetry.',
     summaryThemeLabel: 'Active Theme',
     summaryLanguageLabel: 'Language',
     summaryTorrentLabel: 'qBittorrent',
@@ -2389,11 +2605,11 @@ const EN: LauncherTranslations = {
     openSettingsPageBtn: 'Review in Settings',
     whatIsSecretAreaTitle: 'What is SecretArea?',
     whatIsSecretAreaBody: 'Our goal is simple : bring the best games together in one place, so you can spend less time searching and more time playing.',
-    whatIsSecretAreaPoint1: 'Explore Games, Hypervisor, SteamTools, PS5, Tools, and Savegames catalogs with instant "Can Run It" PC checks and live Hardware Monitor FPS telemetry.',
+    whatIsSecretAreaPoint1: 'Explore Games, Hypervisor, SteamTools, PS5, Tools, and Savegames catalogs with instant "Can Run It" PC checks and lightweight Hardware Monitor telemetry.',
     whatIsSecretAreaPoint2: 'Download smoothly with pause and resume support for Direct links, MediaFire, Mega, and in-app captures, plus optional local qBittorrent Web UI sync.',
     whatIsSecretAreaPoint3: 'Switch anytime between Dark, Light, PlayStation 5, Xbox Nexus, or your Custom Theme in English, French, Spanish, or RTL Arabic with Notification Center & Update History.',
-    whatIsSecretAreaPoint4: 'Intel PresentMon (Optional): Uses official signed Intel PresentMon ETW telemetry for real FPS, 1% Low, and frame-time graphs without game injection — you will be asked before installing it.',
-    presentMonNotice: 'About PresentMon: After setup, SecretArea may ask permission to install Intel PresentMon (optional) so Hardware Monitor can measure real FPS & frame times.',
+    whatIsSecretAreaPoint4: 'Live Navbar Telemetry: Monitor real-time GPU, CPU, RAM, Network speed, and Temperature directly in the top bar using lightweight native OS readers.',
+    presentMonNotice: 'Lightweight Telemetry: Top-bar GPU, CPU, RAM, Network, and Temperature indicators use native OS sensors without heavy background drivers.',
     readySummaryHeading: 'Workspace Summary',
     readyClickToEdit: 'Click any row to edit',
     readyLaunchHeading: 'Smart Launchpad',
@@ -2402,19 +2618,77 @@ const EN: LauncherTranslations = {
     readyStartStoreDesc: 'Browse games, tools & downloads',
     readyStartSettingsTitle: 'Settings & Integrations',
     readyStartSettingsDesc: 'Tune folders, audio & Web UI',
-    presentMonShortLabel: 'Intel PresentMon',
-    presentMonShortDesc: 'Optional FPS prompt after launch',
+    presentMonShortLabel: 'Live Navbar Telemetry',
+    presentMonShortDesc: 'GPU, CPU, RAM, Network & Temp',
     readyEditableShortLabel: 'Always Editable',
     readyEditableShortDesc: 'Themes, language & paths stay open',
     readyStatusDone: 'Ready',
     readyStatusSyncing: 'Syncing',
     stepGuideLabel: 'What this step does',
-    step1Guide: 'This quick 5-step walkthrough introduces SecretArea, helps you configure visual style, language, and optional torrent tools, and explains Intel PresentMon FPS telemetry before opening the app.',
+    step1Guide: 'This 5-step guided setup introduces SecretArea, personalizes your theme and language, checks qBittorrent for torrents, and sets up aria2 for accelerated HTTP/FTP downloads.',
     step2Guide: 'Pick a preset theme (Dark, Light, PS5, Xbox) or open the Custom Theme Builder to tune colors, buttons, and corners. Select your interface language below — everything previews immediately.',
-    step3Guide: 'SecretArea scans your computer to check if qBittorrent is already installed so your current setup stays untouched. If it is missing, you can auto-install the official release or skip this step.',
+    step3Guide: 'SecretArea scans your computer to check if qBittorrent is already installed so your current setup stays untouched. If it is missing, you can auto-install the official release, configure local WebUI, or skip this step.',
     step4Guide: 'Connect SecretArea to qBittorrent local Web UI (127.0.0.1 only) so magnet links and .torrent files show live speed, seeds, peers, ETA, and ratio right inside SecretArea.',
-    step5Guide: 'Review the summary of choices you just configured. All of these options stay unlocked anytime inside the Settings page.',
+    step5Guide: 'Review the verified status of each component below. You can install, retry, or update any engine later from Settings.',
     platformHint: 'Adaptive desktop & compact viewport UI',
+    stepAria2Setup: 'aria2 Engine',
+    stepPresentMonSetup: 'Intel PresentMon',
+    stepLhmSetup: 'Sensor Engine',
+    whyNeedBtn: 'Why do I need this?',
+    hideWhyBtn: 'Hide details',
+    statusReady: 'Ready',
+    statusInstalled: 'Installed',
+    statusUpdated: 'Updated',
+    statusOptional: 'Optional',
+    statusLimited: 'Limited',
+    statusUnsupported: 'Unsupported',
+    statusFailed: 'Failed',
+    checkStatusBtn: 'Check Status',
+    installNowBtn: 'Install Component',
+    updateNowBtn: 'Update to Latest',
+    repairNowBtn: 'Repair Installation',
+    verifyBtn: 'Verify Now',
+    skipStepBtn: 'Skip for Now',
+    openOfficialBtn: 'Official Release Page',
+    cancelActionBtn: 'Cancel',
+    retryCheckBtn: 'Recheck',
+    installedVersionLabel: 'Installed Version',
+    latestVersionLabel: 'Latest Compatible',
+    locationLabel: 'Location',
+    privilegesLabel: 'Permissions & Security',
+    limitationsLabel: 'Compatibility Notes',
+    qbitPurposeText: 'Required only for Magnet links and .torrent files. SecretArea communicates strictly over local 127.0.0.1 WebUI.',
+    qbitInlineWebUiTitle: 'Local WebUI Integration (127.0.0.1)',
+    aria2Title: 'aria2 Download Engine Setup',
+    aria2Subtitle: 'Secondary multi-connection download engine with localhost-only JSON-RPC security.',
+    aria2Desc: 'aria2 helps SecretArea download large direct files more efficiently using multiple connections. It also supports FTP downloads and provides an additional download engine when needed.',
+    aria2WhyDesc: 'Direct HTTP downloads stay on the built-in primary engine by default, while large Range-supported files and FTP transfers automatically benefit from aria2 multi-connection speed—with BitTorrent, DHT, and remote RPC strictly disabled.',
+    aria2RpcVerified: 'Local JSON-RPC verified & healthy',
+    aria2RpcNotStarted: 'Not verified yet',
+    aria2StepGuide: 'Detects existing aria2c installations, verifies SHA-256 checksums for official Windows releases, configures a random secret over localhost-only JSON-RPC, and confirms RPC responsiveness.',
+    presentMonTitle: 'Intel PresentMon Setup (FPS & Frame Time)',
+    presentMonSubtitle: 'Low-overhead ETW capture for real-time FPS, 1% Low, and frame-time analytics.',
+    presentMonDesc: 'Intel PresentMon helps SecretArea monitor your gaming performance, including FPS and frame times, so you can understand how smoothly your games are running.',
+    presentMonWhyDesc: 'Without PresentMon, hardware temperatures and utilization still work, but accurate per-frame FPS, 1% Low, and frame-time pacing charts during games require ETW telemetry.',
+    presentMonAllGpusNote: 'Supports NVIDIA, AMD, and Intel GPUs — not limited to Intel graphics hardware.',
+    presentMonPermissionsNote: 'Requires Windows 10/11. Protected or elevated full-screen games may require running SecretArea as Administrator.',
+    presentMonStepGuide: 'Detects existing PresentMon binaries, checks compatibility with your OS, installs or updates the signed release on Windows, and verifies CLI telemetry readiness.',
+    lhmTitle: 'LibreHardwareMonitorLib Setup (Sensor Engine)',
+    lhmSubtitle: 'Open-source MPL-2.0 library for temperatures, clocks, fan RPMs, and power telemetry.',
+    lhmDesc: 'LibreHardwareMonitor helps SecretArea read your hardware sensors, including CPU and GPU temperatures, utilization, and other available hardware information. This allows you to monitor your computer\'s health and performance.',
+    lhmWhyDesc: 'Standard OS APIs expose CPU load and RAM usage, while LibreHardwareMonitorLib unlocks deeper sensor readings like CPU package/core temperatures, GPU hotspots, VRM voltages, and fan RPMs when exposed by your hardware.',
+    lhmAdminNote: 'Kernel/Ring0 sensors on Windows (CPU package temperature, motherboard fans, voltages) may require running SecretArea as Administrator.',
+    lhmSensorsNote: 'Available sensors depend on your motherboard, CPU, GPU, BIOS, and OS permissions—unexposed sensors cannot be read.',
+    lhmVerifySensorsBtn: 'Verify Sensors',
+    lhmStepGuide: 'Checks LibreHardwareMonitorLib presence and version, installs or updates the official package, verifies health, and explains Administrator access for low-level sensors.',
+    overviewComponentsTitle: 'Component Verification Summary',
+    summaryAria2Label: 'aria2 Engine',
+    summaryPresentMonLabel: 'Intel PresentMon',
+    summaryLhmLabel: 'LibreHardwareMonitorLib',
+    migrationBannerTitle: 'aria2 Secondary Download Engine Available',
+    migrationBannerDesc: 'SecretArea Desktop now integrates aria2 for accelerated multi-connection HTTP/FTP downloads. Your saved preferences stay intact—review or install anytime.',
+    migrationReviewBtn: 'Open Welcome Setup',
+    migrationDismissBtn: 'Dismiss',
   },
   updater: {
     title: 'About & Updates',
@@ -2933,6 +3207,16 @@ const EN: LauncherTranslations = {
     emptyDesc: 'No recent catalog updates or new games yet.',
     syncedToast: 'Catalog synchronized',
     newUpdatesToastPrefix: 'new catalog updates',
+    downloadAlertsTitle: 'Download Alerts',
+    clearDownloadAlertsBtn: 'Clear alerts',
+    downloadCompletedLabel: 'Download completed',
+    downloadFailedLabel: 'Download failed',
+    downloadInterruptedLabel: 'Download interrupted',
+    qbitAttentionLabel: 'qBittorrent requires attention',
+    openDownloadsBtn: 'View Downloads',
+    configureQbitBtn: 'Configure qBittorrent',
+    openFileBtn: 'Open File',
+    openFolderBtn: 'Open Folder',
     tabLabels: {
       all: 'All Tabs',
       game: 'Games',
@@ -3182,7 +3466,7 @@ const EN: LauncherTranslations = {
     searchPlaceholder: 'Search settings, themes, or tools (e.g. qBittorrent, FPS, API, cache)...',
     searchResultsCount: 'matching sections',
     searchEmptyTitle: 'No matching settings or tools',
-    searchEmptyDesc: 'Try searching for language, theme, cursor, performance, qBittorrent, PresentMon, cleaner, or API keys.',
+    searchEmptyDesc: 'Try searching for language, theme, cursor, performance, qBittorrent, aria2, or API keys.',
     clearSearchBtn: 'Clear search',
     catAll: 'All Settings',
     catTools: 'Tools & Integrations',
@@ -3247,13 +3531,21 @@ const EN: LauncherTranslations = {
     hubStatusWebPreview: 'Desktop App Required',
     toolQbitName: 'qBittorrent Web UI (API v2 / 5.0+)',
     toolQbitPurpose: 'Sends magnet and .torrent links directly from SecretArea to your local qBittorrent client, tracking live DL/UL speeds, ETA, and queue controls.',
+    toolAria2Name: 'aria2 Secondary Download Engine',
+    toolAria2Purpose: 'Accelerates large Range-capable direct HTTP/HTTPS downloads with multi-connection transfers, handles FTP links, and serves as safe fallback alongside the primary engine.',
     toolPresentMonName: 'Intel PresentMon (FPS & Frame Time)',
-    toolPresentMonPurpose: 'Captures low-overhead DX11/DX12/Vulkan/OpenGL frame times, 1% & 0.1% low FPS, and GPU Busy telemetry during gaming sessions.',
+    toolPresentMonPurpose: 'Captures low-overhead DX11/DX12/Vulkan/OpenGL frame times, 1% & 0.1% low FPS, and GPU Busy telemetry across NVIDIA, AMD, and Intel GPUs.',
     toolLhmName: 'LibreHardwareMonitorLib (Sensor Engine)',
     toolLhmPurpose: 'Open-source MPL-2.0 sensor engine reading real-time CPU/GPU temperatures, clocks, power draw, VRM voltages, NVMe SMART, and fan RPM.',
     toolCleanerName: 'Safe PC Cleaner & Cache Optimizer',
     toolCleanerPurpose: 'Safely scans and clears Windows temp folders, app caches, SecretArea cache, thumbnails, and DirectX shader caches to reclaim disk space.',
     toolDealsApiName: 'Game Deals & Critic API Providers',
+    componentHubTitle: 'Managed Components & Setup Assistant',
+    componentHubDesc: 'Inspect verified status across all 4 core engines, check official updates, or re-run the Welcome Setup wizard without losing your preferences.',
+    checkAllComponentsBtn: 'Check All Updates',
+    checkingComponentsBtn: 'Checking Components...',
+    launchSetupWizardBtn: 'Open Welcome Setup',
+    setupWizardDesc: 'Re-run the guided setup anytime to verify or install components without resetting your theme, language, or downloads.',
     toolDealsApiPurpose: 'Powers Game Deals, Live Players, and Critic Scores via 6 zero-key public APIs plus optional encrypted keys for Steam Index, Metacritic, and OpenCritic.',
     toolCanRunItName: 'Can Run It & PC Hardware Profiler',
     toolCanRunItPurpose: 'Compares every game’s CPU, GPU, VRAM, RAM, and disk requirements against your detected (or customized) PC specifications.',
@@ -3344,6 +3636,8 @@ const FR: LauncherTranslations = {
     trayActiveHint: 'Fermer la fenêtre réduit SecretArea dans la zone de notification tant que cette option est active.',
     canRunItTitle: 'Vérification matérielle « Can Run It »',
     canRunItDesc: 'Compare automatiquement les jeux et outils avec la configuration de votre PC sur l’accueil, la bibliothèque et les fiches.',
+    downloadNotificationsTitle: 'Notifications de téléchargement',
+    downloadNotificationsDesc: 'Afficher les alertes dans le centre de notifications lorsqu’un téléchargement se termine, échoue ou requiert une action.',
     windowSectionTitle: 'Fenêtre',
     compactNavbarTitle: 'Barre de navigation compacte',
     compactNavbarDesc: 'Afficher la barre de navigation sous forme d’icônes, même dans une large fenêtre.',
@@ -3458,6 +3752,30 @@ const FR: LauncherTranslations = {
     animationReducedLabel: 'Réduit',
     restoreThemeDefaultsBtn: 'Rétablir le thème par défaut',
     themeRestoredToast: 'Paramètres de thème OS par défaut rétablis',
+    downloadLimitsTitle: 'Limites et performances de téléchargement',
+    downloadLimitsDesc: 'Contrôlez les téléchargements simultanés multi-moteurs, les limites par source et les connexions parallèles aria2. Réduire une limite laisse les transferts actifs se terminer.',
+    downloadLimitsGlobalTitle: 'Téléchargements simultanés max (Global)',
+    downloadLimitsGlobalDesc: 'Plafonne le total des téléchargements actifs tous moteurs confondus (1–20). Les autres patientent en file FIFO.',
+    downloadLimitsActiveNow: 'Actifs',
+    downloadLimitsQueuedNow: 'En file',
+    downloadLimitsEnginesHeading: 'Limites simultanées par moteur',
+    downloadLimitsBoundedHint: 'Plafonné automatiquement à l’exécution par la limite globale si elle est inférieure.',
+    downloadLimitsEnginePrimary: 'Moteur Principal',
+    downloadLimitsEnginePrimaryDesc: 'Liens directs HTTP/HTTPS et navigateur',
+    downloadLimitsEngineAria2: 'Moteur aria2',
+    downloadLimitsEngineAria2Desc: 'HTTP/HTTPS multi-connexions, FTP et secours',
+    downloadLimitsEngineMediafire: 'MediaFire',
+    downloadLimitsEngineMediafireDesc: 'Extractions et transferts MediaFire parallèles',
+    downloadLimitsEngineMega: 'MEGA',
+    downloadLimitsEngineMegaDesc: 'Flux chiffrés megajs simultanés',
+    downloadLimitsEngineQbit: 'qBittorrent',
+    downloadLimitsEngineQbitDesc: 'Téléchargements torrent et magnet actifs',
+    downloadLimitsEffectiveLabel: 'Effectif',
+    downloadLimitsAria2ConnTitle: 'Connexions max aria2 par téléchargement',
+    downloadLimitsAria2ConnNote: 'Augmenter le nombre de connexions peut améliorer la vitesse des gros téléchargements lorsque le serveur prend en charge plusieurs connexions, mais cela ne garantit pas une vitesse supérieure.',
+    downloadLimitsRestoreBtn: 'Rétablir par défaut',
+    downloadLimitsSavedToast: 'Limites de téléchargement enregistrées',
+    downloadLimitsRestoredToast: 'Limites par défaut restaurées',
   },
   performance: {
     sectionTitle: 'Performances et consommation système',
@@ -3544,11 +3862,11 @@ const FR: LauncherTranslations = {
   },
   downloads: {
     pageTitle: 'Gestionnaire de téléchargements',
-    pageSubtitle: 'Suivez les liens directs, MediaFire, Mega, captures navigateur et transferts qBittorrent.',
-    quickAddPlaceholder: 'Collez un lien direct, MediaFire, Mega ou Magnet...',
+    pageSubtitle: 'Suivez les liens directs, FTP, MediaFire, Mega, captures navigateur et transferts qBittorrent.',
+    quickAddPlaceholder: 'Collez un lien direct, FTP, MediaFire, Mega ou Magnet...',
     quickAddBtn: 'Ajouter',
     addTorrentFileBtn: 'Ajouter .torrent',
-    quickAddInvalid: 'Entrez un lien http://, https:// ou magnet:? valide.',
+    quickAddInvalid: 'Entrez un lien http://, https://, ftp:// ou magnet:? valide.',
     folderLabel: 'Enregistrer dans',
     chooseFolder: 'Choisir le dossier',
     openFolder: 'Ouvrir le dossier',
@@ -3560,6 +3878,8 @@ const FR: LauncherTranslations = {
     tabFailed: 'Échoués',
     searchPlaceholder: 'Filtrer les téléchargements...',
     metricActive: 'Actifs',
+    metricQueuedSuffix: 'en file',
+    metricRunningLabel: 'actifs',
     metricSpeed: 'Vitesse totale',
     metricCompleted: 'Terminés',
     metricFreeDisk: 'Espace libre',
@@ -3571,6 +3891,7 @@ const FR: LauncherTranslations = {
     statusFailed: 'Échec',
     statusCancelled: 'Annulé',
     sourceDirect: 'Lien direct',
+    sourceFtp: 'FTP (aria2)',
     sourceMediafire: 'MediaFire',
     sourceMega: 'Mega',
     sourceQbittorrent: 'qBittorrent',
@@ -3635,6 +3956,47 @@ const FR: LauncherTranslations = {
     detailManageBtn: 'Ouvrir le gestionnaire',
     detailOpenExternal: 'Ouvrir dans le navigateur externe',
     detailStartInApp: 'Télécharger dans SecretArea',
+    sectionQueue: 'File active',
+    sectionHistory: 'Historique',
+    sectionStatistics: 'Statistiques',
+    historyTitle: 'Historique des téléchargements',
+    historyEmptyTitle: 'Aucun historique de téléchargement',
+    historyEmptyDesc: 'Les transferts terminés, échoués ou annulés s’enregistrent ici automatiquement avec leur durée et leur moteur.',
+    historySearchPlaceholder: 'Rechercher par titre, fichier ou moteur...',
+    historyFilterStatusAll: 'Tous les statuts',
+    historyFilterEngineAll: 'Tous les moteurs',
+    historyClearSelected: 'Effacer sélection',
+    historyClearAll: 'Effacer l’historique',
+    historySelectAll: 'Tout sélectionner',
+    historyClearConfirmTitle: 'Effacer l’historique de téléchargement ?',
+    historyClearConfirmDesc: 'Supprime uniquement les entrées de l’historique SecretArea. Les fichiers téléchargés sur le disque restent intacts.',
+    historyConfirmClearBtn: 'Effacer les entrées',
+    historyCancelBtn: 'Annuler',
+    historyColFile: 'Fichier',
+    historyColEngine: 'Moteur',
+    historyColStatus: 'Statut',
+    historyColSize: 'Taille',
+    historyColAvgSpeed: 'Vitesse moy.',
+    historyColDuration: 'Durée',
+    historyColDate: 'Date',
+    historyColActions: 'Actions',
+    historyPageLabel: 'Page',
+    historySelectedSuffix: 'sélectionné(s)',
+    enginePrimary: 'Principal',
+    engineAria2: 'aria2',
+    engineQbittorrent: 'qBittorrent',
+    engineMega: 'MEGA',
+    engineBrowser: 'Navigateur',
+    notAvailable: 'N/D',
+    statsTotalDownloads: 'Transferts enregistrés',
+    statsCompleted: 'Terminés',
+    statsFailedOrCancelled: 'Échoués / Annulés',
+    statsTotalData: 'Données téléchargées',
+    statsAvgSpeed: 'Vitesse moyenne',
+    statsEngineBreakdown: 'Répartition par moteur',
+    statsActivity7Days: 'Activité des 7 derniers jours',
+    statsDownloadsUnit: 'terminés',
+    statsNoActivity: 'Aucun téléchargement terminé ces 7 derniers jours.',
   },
   store: {
     featuredSpotlight: 'À la une',
@@ -4013,7 +4375,7 @@ const FR: LauncherTranslations = {
     finalizingPhase3: 'Vérifications terminées !',
     congratsEyebrow: 'Configuration terminée',
     congratsTitle: 'Félicitations ! SecretArea Desktop est prêt.',
-    congratsSubtitle: 'Configuré pour des téléchargements rapides et le suivi FPS.',
+    congratsSubtitle: 'Configuré pour des téléchargements multi-moteurs rapides et la télémétrie en barre supérieure.',
     summaryThemeLabel: 'Thème actif',
     summaryLanguageLabel: 'Langue',
     summaryTorrentLabel: 'qBittorrent',
@@ -4025,11 +4387,11 @@ const FR: LauncherTranslations = {
     openSettingsPageBtn: 'Ouvrir les Paramètres',
     whatIsSecretAreaTitle: 'Qu’est-ce que SecretArea ?',
     whatIsSecretAreaBody: 'Notre objectif est simple : rassembler les meilleurs jeux au même endroit pour passer moins de temps à chercher et plus de temps à jouer.',
-    whatIsSecretAreaPoint1: 'Parcourez Jeux, Hypervisor, SteamTools, PS5, Outils et Sauvegardes avec vérification « Can Run It » et suivi FPS dans le Moniteur Matériel.',
+    whatIsSecretAreaPoint1: 'Parcourez Jeux, Hypervisor, SteamTools, PS5, Outils et Sauvegardes avec vérification « Can Run It » et suivi matériel léger.',
     whatIsSecretAreaPoint2: 'Téléchargez avec pause et reprise via liens directs, MediaFire, Mega et navigateur intégré, ou synchronisez qBittorrent localement.',
     whatIsSecretAreaPoint3: 'Basculez entre Sombre, Clair, PS5, Xbox Nexus ou votre Thème personnalisé en 4 langues (avec arabe RTL), Notifications et Historique des versions.',
-    whatIsSecretAreaPoint4: 'Intel PresentMon (Optionnel) : utilise la télémétrie officielle signée Intel PresentMon ETW pour mesurer les vrais FPS, 1% Low et frame-time sans injection — votre accord est demandé avant installation.',
-    presentMonNotice: 'À propos de PresentMon : une fois dans l’application, SecretArea peut vous proposer d’installer Intel PresentMon (optionnel) pour mesurer les vrais FPS et temps d’image.',
+    whatIsSecretAreaPoint4: 'Télémétrie en direct : suivez GPU, CPU, RAM, réseau et température directement dans la barre supérieure via des sondes système légères.',
+    presentMonNotice: 'Télémétrie légère : les indicateurs GPU, CPU, RAM, réseau et température utilisent les sondes natives du système sans pilote lourd.',
     readySummaryHeading: 'Résumé de l’espace',
     readyClickToEdit: 'Cliquer pour modifier',
     readyLaunchHeading: 'Lancement rapide',
@@ -4038,19 +4400,77 @@ const FR: LauncherTranslations = {
     readyStartStoreDesc: 'Jeux, outils et téléchargements',
     readyStartSettingsTitle: 'Paramètres & Intégrations',
     readyStartSettingsDesc: 'Dossiers, audio et Web UI',
-    presentMonShortLabel: 'Intel PresentMon',
-    presentMonShortDesc: 'Invitation FPS optionnelle après ouverture',
+    presentMonShortLabel: 'Télémétrie barre haute',
+    presentMonShortDesc: 'GPU, CPU, RAM, Réseau et Temp.',
     readyEditableShortLabel: 'Toujours modifiable',
     readyEditableShortDesc: 'Thèmes, langue et dossiers débloqués',
     readyStatusDone: 'Prêt',
     readyStatusSyncing: 'Sync',
     stepGuideLabel: 'Explication de cette étape',
-    step1Guide: 'Cet assistant rapide en 5 étapes présente SecretArea, vous aide à régler l’apparence, la langue et qBittorrent, et présente la télémétrie FPS Intel PresentMon.',
+    step1Guide: 'Cet assistant en 5 étapes présente SecretArea, configure votre thème et langue, vérifie qBittorrent pour les torrents et prépare aria2 pour les téléchargements HTTP/FTP multi-connexions.',
     step2Guide: 'Choisissez un thème prêt à l’emploi ou utilisez le Créateur de thème personnalisé (couleurs, boutons, arrondis) et votre langue : l’aperçu est immédiat.',
-    step3Guide: 'SecretArea vérifie si qBittorrent est déjà installé afin de préserver votre configuration. S’il est absent, vous pouvez l’installer ou passer cette étape.',
+    step3Guide: 'SecretArea vérifie si qBittorrent est déjà installé afin de préserver votre configuration. S’il est absent, vous pouvez l’installer, lier la WebUI locale ou passer cette étape.',
     step4Guide: 'Connectez SecretArea à la Web UI locale (127.0.0.1 uniquement) pour afficher vitesse, sources, pairs, ETA et ratio des magnets et .torrent.',
-    step5Guide: 'Vérifiez le récapitulatif de vos choix ci-dessous. Tous ces réglages restent modifiables à tout moment dans les Paramètres.',
+    step5Guide: 'Vérifiez l’état réel de chaque composant ci-dessous. Vous pourrez réinstaller, réparer ou mettre à jour chaque moteur depuis les Paramètres.',
     platformHint: 'Interface réactive petit et grand écran',
+    stepAria2Setup: 'Moteur aria2',
+    stepPresentMonSetup: 'Intel PresentMon',
+    stepLhmSetup: 'Capteurs LHM',
+    whyNeedBtn: 'Pourquoi en ai-je besoin ?',
+    hideWhyBtn: 'Masquer les détails',
+    statusReady: 'Prêt',
+    statusInstalled: 'Installé',
+    statusUpdated: 'Mis à jour',
+    statusOptional: 'Optionnel',
+    statusLimited: 'Limité',
+    statusUnsupported: 'Non pris en charge',
+    statusFailed: 'Échec',
+    checkStatusBtn: 'Vérifier l’état',
+    installNowBtn: 'Installer le composant',
+    updateNowBtn: 'Mettre à jour',
+    repairNowBtn: 'Réparer l’installation',
+    verifyBtn: 'Vérifier maintenant',
+    skipStepBtn: 'Passer pour l’instant',
+    openOfficialBtn: 'Page officielle',
+    cancelActionBtn: 'Annuler',
+    retryCheckBtn: 'Revérifier',
+    installedVersionLabel: 'Version installée',
+    latestVersionLabel: 'Dernière compatible',
+    locationLabel: 'Emplacement',
+    privilegesLabel: 'Permissions et sécurité',
+    limitationsLabel: 'Compatibilité et limites',
+    qbitPurposeText: 'Requis uniquement pour les liens Magnet et fichiers .torrent. SecretArea communique strictement via WebUI locale 127.0.0.1.',
+    qbitInlineWebUiTitle: 'Intégration WebUI locale (127.0.0.1)',
+    aria2Title: 'Configuration du moteur aria2',
+    aria2Subtitle: 'Moteur secondaire multi-connexions sécurisé par JSON-RPC local uniquement.',
+    aria2Desc: 'aria2 permet à SecretArea de télécharger les gros fichiers directs plus efficacement grâce aux connexions multiples. Il gère aussi les téléchargements FTP et offre un moteur supplémentaire si besoin.',
+    aria2WhyDesc: 'Les liens HTTP directs utilisent le moteur principal par défaut, tandis que les gros fichiers compatibles Range et les liens FTP profitent d’aria2 — sans BitTorrent ni RPC distant.',
+    aria2RpcVerified: 'JSON-RPC local vérifié et actif',
+    aria2RpcNotStarted: 'Pas encore vérifié',
+    aria2StepGuide: 'Détecte aria2c existant, vérifie les empreintes SHA-256 sur Windows, génère un jeton RPC aléatoire local et valide la réponse du service.',
+    presentMonTitle: 'Configuration Intel PresentMon (FPS & Frame Time)',
+    presentMonSubtitle: 'Capture ETW légère pour FPS en temps réel, 1% Low et temps d’image.',
+    presentMonDesc: 'Intel PresentMon permet à SecretArea de suivre vos performances en jeu, dont les FPS et les temps d’image, afin de mesurer la fluidité réelle de vos jeux.',
+    presentMonWhyDesc: 'Les températures et la charge fonctionnent déjà sans lui, mais la mesure précise des FPS et du frame-time en jeu repose sur la télémétrie ETW de PresentMon.',
+    presentMonAllGpusNote: 'Compatible avec les cartes graphiques NVIDIA, AMD et Intel — non limité aux GPU Intel.',
+    presentMonPermissionsNote: 'Nécessite Windows 10/11. Les jeux protégés par anti-triche peuvent nécessiter d’exécuter SecretArea en administrateur.',
+    presentMonStepGuide: 'Détecte PresentMon, vérifie la compatibilité système, installe ou met à jour la version signée sous Windows et teste l’outil.',
+    lhmTitle: 'Configuration LibreHardwareMonitorLib (Capteurs)',
+    lhmSubtitle: 'Moteur open-source MPL-2.0 pour températures, fréquences, ventilateurs et puissance.',
+    lhmDesc: 'LibreHardwareMonitor permet à SecretArea de lire vos capteurs matériels, dont les températures CPU et GPU, l’utilisation et les sondes disponibles pour surveiller l’état de votre PC.',
+    lhmWhyDesc: 'Les API standard exposent surtout la charge CPU et la RAM ; LibreHardwareMonitorLib ajoute températures CPU/GPU, tensions et vitesses de ventilateurs lorsque le matériel les fournit.',
+    lhmAdminNote: 'Les capteurs bas niveau (Ring0 : package CPU, ventilateurs carte mère, tensions) sous Windows peuvent nécessiter les droits Administrateur.',
+    lhmSensorsNote: 'Les mesures affichées dépendent des capteurs exposés par votre carte mère, CPU, GPU et système.',
+    lhmVerifySensorsBtn: 'Vérifier les capteurs',
+    lhmStepGuide: 'Vérifie la présence et la version de LibreHardwareMonitorLib, installe ou met à jour le paquet officiel et explique l’accès administrateur.',
+    overviewComponentsTitle: 'Résumé vérifié des composants',
+    summaryAria2Label: 'Moteur aria2',
+    summaryPresentMonLabel: 'Intel PresentMon',
+    summaryLhmLabel: 'LibreHardwareMonitorLib',
+    migrationBannerTitle: 'Nouveau moteur secondaire aria2 disponible',
+    migrationBannerDesc: 'SecretArea intègre désormais aria2 pour accélérer les téléchargements HTTP/FTP multi-connexions. Vos réglages existants sont conservés.',
+    migrationReviewBtn: 'Ouvrir l’assistant',
+    migrationDismissBtn: 'Ignorer',
   },
   updater: {
     title: 'À propos & Mises à jour',
@@ -4569,6 +4989,16 @@ const FR: LauncherTranslations = {
     emptyDesc: 'Aucune mise à jour ou nouveauté récente pour le moment.',
     syncedToast: 'Catalogue synchronisé',
     newUpdatesToastPrefix: 'nouvelles mises à jour',
+    downloadAlertsTitle: 'Alertes de téléchargement',
+    clearDownloadAlertsBtn: 'Effacer les alertes',
+    downloadCompletedLabel: 'Téléchargement terminé',
+    downloadFailedLabel: 'Téléchargement échoué',
+    downloadInterruptedLabel: 'Téléchargement interrompu',
+    qbitAttentionLabel: 'qBittorrent requiert votre attention',
+    openDownloadsBtn: 'Voir les téléchargements',
+    configureQbitBtn: 'Configurer qBittorrent',
+    openFileBtn: 'Ouvrir le fichier',
+    openFolderBtn: 'Ouvrir le dossier',
     tabLabels: {
       all: 'Tous',
       game: 'Jeux',
@@ -4818,7 +5248,7 @@ const FR: LauncherTranslations = {
     searchPlaceholder: 'Rechercher un paramètre, thème ou outil (ex: qBittorrent, FPS, API, cache)...',
     searchResultsCount: 'sections correspondantes',
     searchEmptyTitle: 'Aucun paramètre ou outil trouvé',
-    searchEmptyDesc: 'Essayez de rechercher langue, thème, curseur, performance, qBittorrent, PresentMon, nettoyeur ou API.',
+    searchEmptyDesc: 'Essayez de rechercher langue, thème, curseur, performance, qBittorrent, aria2 ou API.',
     clearSearchBtn: 'Effacer la recherche',
     catAll: 'Tous les paramètres',
     catTools: 'Outils & Intégrations',
@@ -4883,13 +5313,21 @@ const FR: LauncherTranslations = {
     hubStatusWebPreview: 'App Bureau requise',
     toolQbitName: 'qBittorrent Web UI (API v2 / 5.0+)',
     toolQbitPurpose: 'Envoie les liens magnet et .torrent vers votre client qBittorrent local et suit les vitesses DL/UL, ETA et la file en direct.',
+    toolAria2Name: 'Moteur secondaire aria2',
+    toolAria2Purpose: 'Accélère les gros téléchargements HTTP/HTTPS compatibles Range en multi-connexions, gère le FTP et sert de secours sûr.',
     toolPresentMonName: 'Intel PresentMon (FPS & Frame Time)',
-    toolPresentMonPurpose: 'Capture les temps d’image DX11/DX12/Vulkan/OpenGL, les FPS 1%/0.1% Low et la charge GPU en jeu.',
+    toolPresentMonPurpose: 'Capture les temps d’image DX11/DX12/Vulkan/OpenGL, les FPS 1%/0.1% Low et la charge GPU sur NVIDIA, AMD et Intel.',
     toolLhmName: 'LibreHardwareMonitorLib (Capteurs)',
     toolLhmPurpose: 'Moteur open-source MPL-2.0 mesurant températures CPU/GPU, fréquences, puissance, tensions VRM, SMART NVMe et ventilateurs.',
     toolCleanerName: 'Nettoyeur PC sécurisé & Optimiseur',
     toolCleanerPurpose: 'Analyse et nettoie en toute sécurité les fichiers temporaires Windows, caches d’applications, cache SecretArea, miniatures et shaders DirectX.',
     toolDealsApiName: 'Fournisseurs Bons plans & Critiques',
+    componentHubTitle: 'Composants gérés & Assistant d’installation',
+    componentHubDesc: 'Consultez l’état vérifié des 4 moteurs, recherchez les mises à jour officielles ou relancez l’assistant sans perdre vos préférences.',
+    checkAllComponentsBtn: 'Tout vérifier',
+    checkingComponentsBtn: 'Vérification...',
+    launchSetupWizardBtn: 'Ouvrir l’assistant d’installation',
+    setupWizardDesc: 'Relancez l’assistant à tout moment pour vérifier ou installer les composants sans réinitialiser votre thème ou langue.',
     toolDealsApiPurpose: 'Alimente Bons plans, Joueurs en direct et Notes via 6 API publiques gratuites plus 3 clés chiffrées optionnelles.',
     toolCanRunItName: 'Can Run It & Profil Matériel PC',
     toolCanRunItPurpose: 'Compare les prérequis CPU, GPU, VRAM, RAM et disque de chaque jeu à la configuration détectée ou personnalisée de votre PC.',
@@ -4980,6 +5418,8 @@ const ES: LauncherTranslations = {
     trayActiveHint: 'Al cerrar la ventana, SecretArea permanecerá en la bandeja del sistema mientras esta opción esté activa.',
     canRunItTitle: 'Comprobación de hardware «Can Run It»',
     canRunItDesc: 'Compara juegos y herramientas con los requisitos de tu PC en Inicio, Biblioteca y fichas de juegos.',
+    downloadNotificationsTitle: 'Notificaciones de descargas',
+    downloadNotificationsDesc: 'Mostrar alertas en el centro de notificaciones cuando una descarga termine, falle o requiera atención.',
     windowSectionTitle: 'Ventana',
     compactNavbarTitle: 'Barra de navegación compacta',
     compactNavbarDesc: 'Muestra la barra de navegación como iconos, incluso en una ventana ancha.',
@@ -5094,6 +5534,30 @@ const ES: LauncherTranslations = {
     animationReducedLabel: 'Reducido',
     restoreThemeDefaultsBtn: 'Restaurar tema predeterminado',
     themeRestoredToast: 'Configuración de tema del SO restaurada',
+    downloadLimitsTitle: 'Límites y rendimiento de descargas',
+    downloadLimitsDesc: 'Controla descargas simultáneas multimotor, límites por fuente y conexiones paralelas de aria2. Al reducir un límite, las descargas activas terminan normalmente.',
+    downloadLimitsGlobalTitle: 'Máx. descargas simultáneas (Global)',
+    downloadLimitsGlobalDesc: 'Limita el total de descargas activas entre todos los motores (1–20). El resto espera en cola FIFO.',
+    downloadLimitsActiveNow: 'Activas',
+    downloadLimitsQueuedNow: 'En cola',
+    downloadLimitsEnginesHeading: 'Límites simultáneos por motor',
+    downloadLimitsBoundedHint: 'Limitado automáticamente en tiempo de ejecución por el máximo global si es menor.',
+    downloadLimitsEnginePrimary: 'Motor Principal',
+    downloadLimitsEnginePrimaryDesc: 'Descargas directas HTTP/HTTPS y navegador',
+    downloadLimitsEngineAria2: 'Motor aria2',
+    downloadLimitsEngineAria2Desc: 'HTTP/HTTPS multiconexión, FTP y respaldo',
+    downloadLimitsEngineMediafire: 'MediaFire',
+    downloadLimitsEngineMediafireDesc: 'Extracciones y transferencias MediaFire en paralelo',
+    downloadLimitsEngineMega: 'MEGA',
+    downloadLimitsEngineMegaDesc: 'Flujos cifrados megajs simultáneos',
+    downloadLimitsEngineQbit: 'qBittorrent',
+    downloadLimitsEngineQbitDesc: 'Descargas activas de torrents y magnets',
+    downloadLimitsEffectiveLabel: 'Efectivo',
+    downloadLimitsAria2ConnTitle: 'Conexiones máx. de aria2 por descarga',
+    downloadLimitsAria2ConnNote: 'Aumentar las conexiones puede mejorar la velocidad en descargas grandes cuando el servidor admite múltiples conexiones, pero no garantiza velocidades más altas.',
+    downloadLimitsRestoreBtn: 'Restaurar valores',
+    downloadLimitsSavedToast: 'Límites de descargas actualizados',
+    downloadLimitsRestoredToast: 'Límites predeterminados restaurados',
   },
   performance: {
     sectionTitle: 'Rendimiento y consumo de recursos',
@@ -5180,11 +5644,11 @@ const ES: LauncherTranslations = {
   },
   downloads: {
     pageTitle: 'Gestor de descargas',
-    pageSubtitle: 'Controla enlaces directos, MediaFire, Mega, capturas del navegador integrado y transferencias qBittorrent.',
-    quickAddPlaceholder: 'Pega un enlace directo, MediaFire, Mega o Magnet...',
+    pageSubtitle: 'Controla enlaces directos, FTP, MediaFire, Mega, capturas del navegador integrado y transferencias qBittorrent.',
+    quickAddPlaceholder: 'Pega un enlace directo, FTP, MediaFire, Mega o Magnet...',
     quickAddBtn: 'Añadir descarga',
     addTorrentFileBtn: 'Añadir .torrent',
-    quickAddInvalid: 'Introduce una URL válida http://, https:// o magnet:?',
+    quickAddInvalid: 'Introduce una URL válida http://, https://, ftp:// o magnet:?',
     folderLabel: 'Guardar en',
     chooseFolder: 'Elegir carpeta',
     openFolder: 'Abrir carpeta',
@@ -5196,6 +5660,8 @@ const ES: LauncherTranslations = {
     tabFailed: 'Fallidos',
     searchPlaceholder: 'Filtrar descargas...',
     metricActive: 'Activos',
+    metricQueuedSuffix: 'en cola',
+    metricRunningLabel: 'activas',
     metricSpeed: 'Velocidad total',
     metricCompleted: 'Completados',
     metricFreeDisk: 'Espacio libre',
@@ -5207,6 +5673,7 @@ const ES: LauncherTranslations = {
     statusFailed: 'Error',
     statusCancelled: 'Cancelado',
     sourceDirect: 'Enlace directo',
+    sourceFtp: 'FTP (aria2)',
     sourceMediafire: 'MediaFire',
     sourceMega: 'Mega',
     sourceQbittorrent: 'qBittorrent',
@@ -5271,6 +5738,47 @@ const ES: LauncherTranslations = {
     detailManageBtn: 'Abrir gestor de descargas',
     detailOpenExternal: 'Abrir en navegador externo',
     detailStartInApp: 'Descargar en SecretArea',
+    sectionQueue: 'Cola activa',
+    sectionHistory: 'Historial',
+    sectionStatistics: 'Estadísticas',
+    historyTitle: 'Historial de descargas',
+    historyEmptyTitle: 'Aún no hay historial de descargas',
+    historyEmptyDesc: 'Las transferencias completadas, fallidas o canceladas aparecerán aquí automáticamente con duración y motor.',
+    historySearchPlaceholder: 'Buscar por título, archivo o motor...',
+    historyFilterStatusAll: 'Todos los estados',
+    historyFilterEngineAll: 'Todos los motores',
+    historyClearSelected: 'Limpiar selección',
+    historyClearAll: 'Limpiar historial',
+    historySelectAll: 'Seleccionar todo',
+    historyClearConfirmTitle: '¿Borrar registros del historial?',
+    historyClearConfirmDesc: 'Solo elimina los registros del historial en SecretArea. Los archivos descargados en el disco permanecerán intactos.',
+    historyConfirmClearBtn: 'Borrar registros',
+    historyCancelBtn: 'Cancelar',
+    historyColFile: 'Archivo',
+    historyColEngine: 'Motor',
+    historyColStatus: 'Estado',
+    historyColSize: 'Tamaño',
+    historyColAvgSpeed: 'Vel. media',
+    historyColDuration: 'Duración',
+    historyColDate: 'Fecha',
+    historyColActions: 'Acciones',
+    historyPageLabel: 'Página',
+    historySelectedSuffix: 'seleccionados',
+    enginePrimary: 'Principal',
+    engineAria2: 'aria2',
+    engineQbittorrent: 'qBittorrent',
+    engineMega: 'MEGA',
+    engineBrowser: 'Navegador',
+    notAvailable: 'N/D',
+    statsTotalDownloads: 'Transferencias registradas',
+    statsCompleted: 'Completadas',
+    statsFailedOrCancelled: 'Fallidas / Canceladas',
+    statsTotalData: 'Datos completados',
+    statsAvgSpeed: 'Velocidad media',
+    statsEngineBreakdown: 'Desglose por motor',
+    statsActivity7Days: 'Actividad últimos 7 días',
+    statsDownloadsUnit: 'completadas',
+    statsNoActivity: 'Sin descargas completadas en los últimos 7 días.',
   },
   store: {
     featuredSpotlight: 'Destacado',
@@ -5649,7 +6157,7 @@ const ES: LauncherTranslations = {
     finalizingPhase3: '¡Verificaciones listas!',
     congratsEyebrow: 'Configuración completada',
     congratsTitle: '¡Felicidades! SecretArea Desktop está listo.',
-    congratsSubtitle: 'Listo para descargas rápidas y telemetría FPS en vivo.',
+    congratsSubtitle: 'Listo para descargas rápidas multimotor y telemetría en la barra superior.',
     summaryThemeLabel: 'Tema activo',
     summaryLanguageLabel: 'Idioma',
     summaryTorrentLabel: 'qBittorrent',
@@ -5661,11 +6169,11 @@ const ES: LauncherTranslations = {
     openSettingsPageBtn: 'Ver en Ajustes',
     whatIsSecretAreaTitle: '¿Qué es SecretArea?',
     whatIsSecretAreaBody: 'Nuestro objetivo es simple : reunir los mejores juegos en un solo lugar para que dediques menos tiempo a buscar y más tiempo a jugar.',
-    whatIsSecretAreaPoint1: 'Explora Juegos, Hypervisor, SteamTools, PS5, Herramientas y Partidas con análisis «Can Run It» y telemetría FPS en vivo.',
+    whatIsSecretAreaPoint1: 'Explora Juegos, Hypervisor, SteamTools, PS5, Herramientas y Partidas con análisis «Can Run It» y monitor de hardware ligero.',
     whatIsSecretAreaPoint2: 'Descarga con pausa y reanudación en enlaces directos, MediaFire, Mega y navegador integrado, además de sincronización opcional con qBittorrent.',
     whatIsSecretAreaPoint3: 'Cambia entre Oscuro, Claro, PS5, Xbox Nexus o tu Tema Personalizado en 4 idiomas (incluido árabe RTL) con Notificaciones e Historial.',
-    whatIsSecretAreaPoint4: 'Intel PresentMon (Opcional): usa la telemetría oficial firmada de Intel PresentMon ETW para medir FPS reales, 1% Low y frame time sin inyectar juegos — te pedirá permiso antes de instalarlo.',
-    presentMonNotice: 'Sobre PresentMon: al entrar a la app, SecretArea puede pedir permiso para instalar Intel PresentMon (opcional) y medir FPS reales y frame time en el Monitor de Hardware.',
+    whatIsSecretAreaPoint4: 'Telemetría en barra superior: consulta uso real de GPU, CPU, RAM, red y temperatura en tiempo real mediante sensores ligeros del sistema.',
+    presentMonNotice: 'Telemetría ligera: los indicadores de GPU, CPU, RAM, red y temperatura usan sensores nativos del sistema sin procesos pesados.',
     readySummaryHeading: 'Resumen del entorno',
     readyClickToEdit: 'Pulsa para editar',
     readyLaunchHeading: 'Inicio inteligente',
@@ -5674,19 +6182,77 @@ const ES: LauncherTranslations = {
     readyStartStoreDesc: 'Juegos, herramientas y descargas',
     readyStartSettingsTitle: 'Ajustes e Integraciones',
     readyStartSettingsDesc: 'Rutas, audio y Web UI',
-    presentMonShortLabel: 'Intel PresentMon',
-    presentMonShortDesc: 'Aviso FPS opcional al abrir',
+    presentMonShortLabel: 'Telemetría superior',
+    presentMonShortDesc: 'GPU, CPU, RAM, Red y Temp.',
     readyEditableShortLabel: 'Siempre editable',
     readyEditableShortDesc: 'Temas, idioma y rutas abiertos',
     readyStatusDone: 'Listo',
     readyStatusSyncing: 'Sync',
     stepGuideLabel: 'Qué hace este paso',
-    step1Guide: 'Este asistente rápido de 5 pasos presenta qué es SecretArea, te permite dejar listos tema, idioma y motor torrent, y explica la telemetría FPS de Intel PresentMon.',
+    step1Guide: 'Este asistente de 5 pasos presenta SecretArea, configura tema e idioma, revisa qBittorrent para torrents y prepara aria2 para descargas HTTP/FTP multiconexión.',
     step2Guide: 'Elige un tema base o usa el Creador de tema personalizado para ajustar colores, botones y bordes junto con tu idioma en tiempo real.',
-    step3Guide: 'SecretArea analiza tu equipo para saber si qBittorrent ya está instalado y conservar tu configuración actual, o instalar la versión oficial.',
+    step3Guide: 'SecretArea analiza tu equipo para saber si qBittorrent ya está instalado y conservar tu configuración actual, o instalar la versión oficial y enlazar la WebUI.',
     step4Guide: 'Conecta SecretArea con la Web UI local (solo 127.0.0.1) para ver velocidad DL/UL, semillas, pares, ETA y ratio en enlaces magnet y .torrent.',
-    step5Guide: 'Revisa el resumen de tu configuración inicial. Todos estos ajustes se pueden modificar en cualquier momento desde Ajustes.',
+    step5Guide: 'Revisa el estado verificado de cada componente. Puedes instalar, reparar o actualizar cualquiera más tarde desde Ajustes.',
     platformHint: 'Diseño adaptable a pantallas pequeñas y grandes',
+    stepAria2Setup: 'Motor aria2',
+    stepPresentMonSetup: 'Intel PresentMon',
+    stepLhmSetup: 'Sensores LHM',
+    whyNeedBtn: '¿Por qué lo necesito?',
+    hideWhyBtn: 'Ocultar detalles',
+    statusReady: 'Listo',
+    statusInstalled: 'Instalado',
+    statusUpdated: 'Actualizado',
+    statusOptional: 'Opcional',
+    statusLimited: 'Limitado',
+    statusUnsupported: 'No compatible',
+    statusFailed: 'Error',
+    checkStatusBtn: 'Comprobar estado',
+    installNowBtn: 'Instalar componente',
+    updateNowBtn: 'Actualizar a última versión',
+    repairNowBtn: 'Reparar instalación',
+    verifyBtn: 'Verificar ahora',
+    skipStepBtn: 'Omitir por ahora',
+    openOfficialBtn: 'Página oficial',
+    cancelActionBtn: 'Cancelar',
+    retryCheckBtn: 'Volver a comprobar',
+    installedVersionLabel: 'Versión instalada',
+    latestVersionLabel: 'Última compatible',
+    locationLabel: 'Ubicación',
+    privilegesLabel: 'Permisos y seguridad',
+    limitationsLabel: 'Compatibilidad y límites',
+    qbitPurposeText: 'Necesario solo para enlaces Magnet y archivos .torrent. SecretArea se conecta únicamente por WebUI local 127.0.0.1.',
+    qbitInlineWebUiTitle: 'Integración WebUI local (127.0.0.1)',
+    aria2Title: 'Configuración de aria2',
+    aria2Subtitle: 'Motor secundario multiconexión con JSON-RPC seguro solo en localhost.',
+    aria2Desc: 'aria2 ayuda a SecretArea a descargar archivos directos grandes de forma más eficiente usando múltiples conexiones. También admite descargas FTP y ofrece un motor adicional cuando hace falta.',
+    aria2WhyDesc: 'Las descargas HTTP normales usan el motor principal, mientras que archivos grandes con soporte Range y enlaces FTP aprovechan aria2 — con BitTorrent y RPC remoto desactivados.',
+    aria2RpcVerified: 'JSON-RPC local verificado y operativo',
+    aria2RpcNotStarted: 'Sin verificar aún',
+    aria2StepGuide: 'Detecta instalaciones de aria2c, verifica SHA-256 en Windows, configura un token aleatorio en localhost y comprueba el estado RPC.',
+    presentMonTitle: 'Intel PresentMon (FPS y Frame Time)',
+    presentMonSubtitle: 'Captura ETW ligera para FPS reales, 1% Low y tiempos de fotograma.',
+    presentMonDesc: 'Intel PresentMon ayuda a SecretArea a supervisar tu rendimiento en juegos, incluidos los FPS y tiempos de fotograma, para entender con qué fluidez funcionan tus juegos.',
+    presentMonWhyDesc: 'Las temperaturas y el uso del sistema ya funcionan sin él, pero medir FPS precisos y tiempos de fotograma en juegos requiere telemetría ETW de PresentMon.',
+    presentMonAllGpusNote: 'Compatible con GPUs NVIDIA, AMD e Intel — no limitado a tarjetas Intel.',
+    presentMonPermissionsNote: 'Requiere Windows 10/11. Juegos protegidos o elevados pueden requerir ejecutar SecretArea como Administrador.',
+    presentMonStepGuide: 'Detecta binarios de PresentMon, comprueba compatibilidad con el sistema, instala o actualiza la versión firmada en Windows y verifica la CLI.',
+    lhmTitle: 'LibreHardwareMonitorLib (Motor de sensores)',
+    lhmSubtitle: 'Biblioteca MPL-2.0 para temperaturas, frecuencias, ventiladores y consumo.',
+    lhmDesc: 'LibreHardwareMonitor ayuda a SecretArea a leer los sensores de tu hardware, incluidas temperaturas de CPU y GPU, uso y otra información disponible para vigilar la salud del equipo.',
+    lhmWhyDesc: 'Las APIs básicas muestran carga y RAM; LibreHardwareMonitorLib habilita temperaturas de CPU/GPU, voltajes y RPM cuando el hardware los expone.',
+    lhmAdminNote: 'Los sensores de bajo nivel (Ring0: temperatura CPU, ventiladores de placa, voltajes) en Windows pueden requerir permisos de Administrador.',
+    lhmSensorsNote: 'Los sensores visibles dependen de los que expongan tu placa base, CPU, GPU y sistema operativo.',
+    lhmVerifySensorsBtn: 'Verificar sensores',
+    lhmStepGuide: 'Comprueba LibreHardwareMonitorLib, instala o actualiza el paquete oficial, verifica la librería y explica el acceso de Administrador.',
+    overviewComponentsTitle: 'Resumen verificado de componentes',
+    summaryAria2Label: 'Motor aria2',
+    summaryPresentMonLabel: 'Intel PresentMon',
+    summaryLhmLabel: 'LibreHardwareMonitorLib',
+    migrationBannerTitle: 'Motor secundario aria2 disponible',
+    migrationBannerDesc: 'SecretArea Desktop ahora integra aria2 para acelerar descargas HTTP/FTP multiconexión. Tus ajustes previos siguen intactos.',
+    migrationReviewBtn: 'Abrir asistente',
+    migrationDismissBtn: 'Descartar',
   },
   updater: {
     title: 'Acerca de y Actualizaciones',
@@ -6205,6 +6771,16 @@ const ES: LauncherTranslations = {
     emptyDesc: 'Aún no hay juegos nuevos ni actualizaciones recientes.',
     syncedToast: 'Catálogo sincronizado',
     newUpdatesToastPrefix: 'novedades del catálogo',
+    downloadAlertsTitle: 'Alertas de descargas',
+    clearDownloadAlertsBtn: 'Limpiar alertas',
+    downloadCompletedLabel: 'Descarga completada',
+    downloadFailedLabel: 'Error en descarga',
+    downloadInterruptedLabel: 'Descarga interrumpida',
+    qbitAttentionLabel: 'qBittorrent requiere atención',
+    openDownloadsBtn: 'Ver descargas',
+    configureQbitBtn: 'Configurar qBittorrent',
+    openFileBtn: 'Abrir archivo',
+    openFolderBtn: 'Abrir carpeta',
     tabLabels: {
       all: 'Todas',
       game: 'Juegos',
@@ -6454,7 +7030,7 @@ const ES: LauncherTranslations = {
     searchPlaceholder: 'Buscar ajustes, temas o herramientas (ej. qBittorrent, FPS, API, caché)...',
     searchResultsCount: 'secciones encontradas',
     searchEmptyTitle: 'No se encontraron ajustes ni herramientas',
-    searchEmptyDesc: 'Prueba buscar idioma, tema, cursor, rendimiento, qBittorrent, PresentMon, limpiador o API.',
+    searchEmptyDesc: 'Prueba buscar idioma, tema, cursor, rendimiento, qBittorrent, aria2 o API.',
     clearSearchBtn: 'Limpiar búsqueda',
     catAll: 'Todos los ajustes',
     catTools: 'Herramientas e Integraciones',
@@ -6519,13 +7095,21 @@ const ES: LauncherTranslations = {
     hubStatusWebPreview: 'Requiere App Escritorio',
     toolQbitName: 'qBittorrent Web UI (API v2 / 5.0+)',
     toolQbitPurpose: 'Envía enlaces magnet y .torrent desde SecretArea a tu qBittorrent local y muestra velocidad DL/UL, ETA y controles en vivo.',
+    toolAria2Name: 'Motor secundario aria2',
+    toolAria2Purpose: 'Acelera descargas HTTP/HTTPS grandes con soporte Range mediante múltiples conexiones, gestiona FTP y actúa como respaldo seguro.',
     toolPresentMonName: 'Intel PresentMon (FPS y Frame Time)',
-    toolPresentMonPurpose: 'Captura tiempos de fotograma DX11/DX12/Vulkan/OpenGL, FPS 1%/0.1% Low y carga real de GPU en sesiones de juego.',
+    toolPresentMonPurpose: 'Captura tiempos de fotograma DX11/DX12/Vulkan/OpenGL, FPS 1%/0.1% Low y carga GPU en tarjetas NVIDIA, AMD e Intel.',
     toolLhmName: 'LibreHardwareMonitorLib (Sensores)',
     toolLhmPurpose: 'Motor open-source MPL-2.0 que lee temperaturas CPU/GPU, frecuencias, vatios, voltajes VRM, SMART NVMe y ventiladores.',
     toolCleanerName: 'Limpiador Seguro de PC y Caché',
     toolCleanerPurpose: 'Analiza y elimina de forma segura archivos temporales de Windows, caché de apps, caché de SecretArea, miniaturas y shaders DirectX.',
     toolDealsApiName: 'Proveedores de Ofertas y Críticas API',
+    componentHubTitle: 'Componentes gestionados y Asistente inicial',
+    componentHubDesc: 'Consulta el estado verificado de los 4 motores, busca actualizaciones oficiales o vuelve a abrir el asistente sin perder tus ajustes.',
+    checkAllComponentsBtn: 'Comprobar todo',
+    checkingComponentsBtn: 'Comprobando...',
+    launchSetupWizardBtn: 'Abrir asistente inicial',
+    setupWizardDesc: 'Vuelve a ejecutar el asistente cuando quieras para verificar o instalar componentes sin reiniciar tema ni idioma.',
     toolDealsApiPurpose: 'Alimenta Ofertas, Jugadores en vivo y Puntuaciones mediante 6 APIs públicas gratuitas más 3 claves cifradas opcionales.',
     toolCanRunItName: 'Can Run It y Perfil de Hardware',
     toolCanRunItPurpose: 'Compara los requisitos de CPU, GPU, VRAM, RAM y disco de cada juego frente a las especificaciones de tu PC.',
@@ -6616,6 +7200,8 @@ const AR: LauncherTranslations = {
     trayActiveHint: 'عند تفعيل هذا الخيار، يؤدي إغلاق النافذة إلى تصغير SecretArea إلى شريط النظام.',
     canRunItTitle: 'فحص التوافق مع الجهاز (Can Run It)',
     canRunItDesc: 'مقارنة الألعاب والأدوات تلقائياً مع مواصفات جهازك في الصفحة الرئيسية والمكتبة وصفحات الألعاب.',
+    downloadNotificationsTitle: 'إشعارات التنزيلات',
+    downloadNotificationsDesc: 'إظهار تنبيهات في مركز الإشعارات عند اكتمال التنزيلات أو فشلها أو عند الحاجة إلى تدخل المستخدم.',
     windowSectionTitle: 'النافذة',
     compactNavbarTitle: 'شريط تنقّل مدمج',
     compactNavbarDesc: 'إظهار شريط التنقّل كأيقونات فقط، حتى في النافذة العريضة.',
@@ -6730,6 +7316,30 @@ const AR: LauncherTranslations = {
     animationReducedLabel: 'مُخفّض',
     restoreThemeDefaultsBtn: 'استعادة إعدادات المظهر الافتراضية',
     themeRestoredToast: 'تمت استعادة إعدادات مظهر النظام الافتراضية',
+    downloadLimitsTitle: 'حدود التنزيلات والأداء',
+    downloadLimitsDesc: 'تحكّم في التنزيلات المتزامنة متعددة المحركات وحدود كل مصدر واتصالات aria2 المتوازية. خفض الحدود يترك التنزيلات الجارية تكمل بشكل طبيعي.',
+    downloadLimitsGlobalTitle: 'الحد الأقصى للتنزيلات المتزامنة (العام)',
+    downloadLimitsGlobalDesc: 'يحدد إجمالي التنزيلات النشطة عبر جميع المحركات معاً (1–20). تنتظر البقية في الطابور بالترتيب.',
+    downloadLimitsActiveNow: 'نشط',
+    downloadLimitsQueuedNow: 'في الانتظار',
+    downloadLimitsEnginesHeading: 'الحدود المتزامنة لكل محرك',
+    downloadLimitsBoundedHint: 'يُقيّد تلقائياً وقت التشغيل بالحد العام إذا كان أقل.',
+    downloadLimitsEnginePrimary: 'المحرك الأساسي',
+    downloadLimitsEnginePrimaryDesc: 'التنزيلات المباشرة HTTP/HTTPS والمتصفح',
+    downloadLimitsEngineAria2: 'محرك aria2',
+    downloadLimitsEngineAria2Desc: 'HTTP/HTTPS متعدد الاتصالات و FTP والاحتياطي',
+    downloadLimitsEngineMediafire: 'MediaFire',
+    downloadLimitsEngineMediafireDesc: 'استخراج ونقل ملفات MediaFire بالتوازي',
+    downloadLimitsEngineMega: 'MEGA',
+    downloadLimitsEngineMegaDesc: 'تدفقات التنزيل المشفرة عبر megajs',
+    downloadLimitsEngineQbit: 'qBittorrent',
+    downloadLimitsEngineQbitDesc: 'تنزيلات التورنت والـ Magnet النشطة',
+    downloadLimitsEffectiveLabel: 'الفعلي',
+    downloadLimitsAria2ConnTitle: 'أقصى عدد اتصالات aria2 لكل تنزيل',
+    downloadLimitsAria2ConnNote: 'قد يؤدي زيادة عدد الاتصالات إلى تحسين سرعة التنزيلات الكبيرة عندما يدعم الخادم اتصالات متعددة، لكنه لا يضمن سرعات أعلى.',
+    downloadLimitsRestoreBtn: 'استعادة الافتراضي',
+    downloadLimitsSavedToast: 'تم تحديث حدود التنزيلات',
+    downloadLimitsRestoredToast: 'تمت استعادة حدود التنزيلات الافتراضية',
   },
   performance: {
     sectionTitle: 'وضع الأداء واستهلاك الموارد',
@@ -6816,11 +7426,11 @@ const AR: LauncherTranslations = {
   },
   downloads: {
     pageTitle: 'مدير التنزيلات',
-    pageSubtitle: 'متابعة الروابط المباشرة و MediaFire و Mega وتنزيلات المتصفح المدمج وتحميلات qBittorrent.',
-    quickAddPlaceholder: 'الصق رابطاً مباشراً أو MediaFire أو Mega أو Magnet...',
+    pageSubtitle: 'متابعة الروابط المباشرة و FTP و MediaFire و Mega وتنزيلات المتصفح المدمج وتحميلات qBittorrent.',
+    quickAddPlaceholder: 'الصق رابطاً مباشراً أو FTP أو MediaFire أو Mega أو Magnet...',
     quickAddBtn: 'إضافة تنزيل',
     addTorrentFileBtn: 'إضافة .torrent',
-    quickAddInvalid: 'أدخل رابط http:// أو https:// أو magnet:? صحيحاً.',
+    quickAddInvalid: 'أدخل رابط http:// أو https:// أو ftp:// أو magnet:? صحيحاً.',
     folderLabel: 'الحفظ في',
     chooseFolder: 'تغيير المجلد',
     openFolder: 'فتح المجلد',
@@ -6832,6 +7442,8 @@ const AR: LauncherTranslations = {
     tabFailed: 'الفاشلة',
     searchPlaceholder: 'تصفية التنزيلات...',
     metricActive: 'النشطة',
+    metricQueuedSuffix: 'في الانتظار',
+    metricRunningLabel: 'قيد التشغيل',
     metricSpeed: 'السرعة الكلية',
     metricCompleted: 'المكتملة',
     metricFreeDisk: 'المساحة الحرة',
@@ -6843,6 +7455,7 @@ const AR: LauncherTranslations = {
     statusFailed: 'فشل',
     statusCancelled: 'ملغى',
     sourceDirect: 'رابط مباشر',
+    sourceFtp: 'FTP (aria2)',
     sourceMediafire: 'MediaFire',
     sourceMega: 'Mega',
     sourceQbittorrent: 'qBittorrent',
@@ -6907,6 +7520,47 @@ const AR: LauncherTranslations = {
     detailManageBtn: 'فتح مدير التنزيلات',
     detailOpenExternal: 'فتح في متصفح خارجي',
     detailStartInApp: 'التحميل داخل SecretArea',
+    sectionQueue: 'قائمة التنزيلات',
+    sectionHistory: 'السجل',
+    sectionStatistics: 'الإحصائيات',
+    historyTitle: 'سجل التنزيلات',
+    historyEmptyTitle: 'لا يوجد سجل تنزيلات بعد',
+    historyEmptyDesc: 'تظهر هنا تلقائياً التنزيلات المكتملة والفاشلة والملغاة مع المدة والمحرّك.',
+    historySearchPlaceholder: 'ابحث بالعنوان أو اسم الملف أو المحرّك...',
+    historyFilterStatusAll: 'جميع الحالات',
+    historyFilterEngineAll: 'جميع المحرّكات',
+    historyClearSelected: 'مسح المحدد',
+    historyClearAll: 'مسح السجل',
+    historySelectAll: 'تحديد الكل',
+    historyClearConfirmTitle: 'مسح سجلات التنزيل؟',
+    historyClearConfirmDesc: 'سيؤدي هذا إلى إزالة السجلات من قائمة السجل فقط. ستبقى الملفات المحفوظة على القرص دون مساس.',
+    historyConfirmClearBtn: 'مسح السجلات',
+    historyCancelBtn: 'إلغاء',
+    historyColFile: 'الملف',
+    historyColEngine: 'المحرّك',
+    historyColStatus: 'الحالة',
+    historyColSize: 'الحجم',
+    historyColAvgSpeed: 'متوسط السرعة',
+    historyColDuration: 'المدة',
+    historyColDate: 'التاريخ',
+    historyColActions: 'الإجراءات',
+    historyPageLabel: 'صفحة',
+    historySelectedSuffix: 'محدد',
+    enginePrimary: 'الرئيسي',
+    engineAria2: 'aria2',
+    engineQbittorrent: 'qBittorrent',
+    engineMega: 'MEGA',
+    engineBrowser: 'المتصفح',
+    notAvailable: 'غير متاح',
+    statsTotalDownloads: 'إجمالي السجلات',
+    statsCompleted: 'المكتملة',
+    statsFailedOrCancelled: 'فشل / ملغى',
+    statsTotalData: 'حجم التنزيلات المكتملة',
+    statsAvgSpeed: 'متوسط السرعة',
+    statsEngineBreakdown: 'التوزيع حسب المحرّك',
+    statsActivity7Days: 'النشاط خلال آخر 7 أيام',
+    statsDownloadsUnit: 'مكتمل',
+    statsNoActivity: 'لا توجد تنزيلات مكتملة خلال آخر 7 أيام.',
   },
   store: {
     featuredSpotlight: 'اختيار مميز',
@@ -7285,7 +7939,7 @@ const AR: LauncherTranslations = {
     finalizingPhase3: 'تم تجهيز كل شيء بنجاح!',
     congratsEyebrow: 'اكتمل الإعداد',
     congratsTitle: 'تهانينا! SecretArea Desktop جاهز الآن.',
-    congratsSubtitle: 'جاهز للتنزيلات السريعة ومراقبة الإطارات والعتاد.',
+    congratsSubtitle: 'جاهز للتنزيلات السريعة ومراقبة العتاد الخفيفة في الشريط العلوي.',
     summaryThemeLabel: 'المظهر النشط',
     summaryLanguageLabel: 'اللغة',
     summaryTorrentLabel: 'qBittorrent',
@@ -7297,11 +7951,11 @@ const AR: LauncherTranslations = {
     openSettingsPageBtn: 'مراجعة في الإعدادات',
     whatIsSecretAreaTitle: 'ما هو برنامج SecretArea؟',
     whatIsSecretAreaBody: 'هدفنا بسيط: جمع أفضل الألعاب في مكان واحد، لتقضي وقتاً أقل في البحث ووقتاً أطول في اللعب.',
-    whatIsSecretAreaPoint1: 'تصفح أقسام الألعاب و Hypervisor و SteamTools و PS5 والأدوات والتخزينات مع فحص تشغيل الألعاب ومراقبة الإطارات والعتاد مباشرة.',
+    whatIsSecretAreaPoint1: 'تصفح أقسام الألعاب و Hypervisor و SteamTools و PS5 والأدوات والتخزينات مع فحص تشغيل الألعاب ومراقب العتاد الخفيف.',
     whatIsSecretAreaPoint2: 'تنزيل سلس مع دعم الإيقاف والاستئناف للروابط المباشرة و MediaFire و Mega والمتصفح المدمج، بالإضافة إلى مزامنة qBittorrent الاختيارية.',
     whatIsSecretAreaPoint3: 'التبديل في أي وقت بين الوضع الداكن والفاتح و PS5 و Xbox Nexus أو منشئ المظهر المخصص بـ 4 لغات منها العربية RTL مع مركز الإشعارات وسجل التحديثات.',
-    whatIsSecretAreaPoint4: 'أداة Intel PresentMon (اختيارية): يعتمد التطبيق على أداة Intel PresentMon الرسمية الموقّعة عبر ETW لقياس الإطارات الحقيقية FPS و 1% Low وزمن الإطار دون حقن الألعاب — وسيُطلب إذنك قبل تثبيتها.',
-    presentMonNotice: 'حول PresentMon: بعد دخول التطبيق قد يطلب SecretArea إذنك لتثبيت Intel PresentMon (اختيارياً) لتمكين قياس FPS الحقيقي وزمن الإطار في مراقب العتاد.',
+    whatIsSecretAreaPoint4: 'مراقبة العتاد في الشريط العلوي: عرض مباشر لنسبة استخدام كرت الشاشة والمعالج والذاكرة وسرعة الشبكة ودرجة الحرارة عبر قراءات النظام الخفيفة.',
+    presentMonNotice: 'مراقبة خفيفة: تعرض مؤشرات الشريط العلوي قراءات النظام الفعلية لـ GPU و CPU و RAM والشبكة والحرارة دون أي خدمات ثقيلة.',
     readySummaryHeading: 'ملخص مساحة العمل',
     readyClickToEdit: 'اضغط للتعديل',
     readyLaunchHeading: 'منصة التشغيل الذكية',
@@ -7310,19 +7964,77 @@ const AR: LauncherTranslations = {
     readyStartStoreDesc: 'تصفح الألعاب والأدوات والتنزيلات',
     readyStartSettingsTitle: 'الإعدادات والتكامل',
     readyStartSettingsDesc: 'ضبط المجلدات والصوت وواجهة الويب',
-    presentMonShortLabel: 'Intel PresentMon',
-    presentMonShortDesc: 'طلب تفعيل اختياري لقياس FPS بعد الدخول',
+    presentMonShortLabel: 'مراقبة الشريط العلوي',
+    presentMonShortDesc: 'GPU و CPU و RAM والشبكة والحرارة',
     readyEditableShortLabel: 'قابل للتعديل دائماً',
     readyEditableShortDesc: 'المظهر واللغة والمسارات متاحة دائماً',
     readyStatusDone: 'جاهز',
     readyStatusSyncing: 'تجهيز',
     stepGuideLabel: 'ماذا تفعل في هذه الخطوة؟',
-    step1Guide: 'يعرّفك هذا الدليل السريع من 5 خطوات على برنامج SecretArea ويساعدك في ضبط المظهر واللغة ومحرك التحميل الاختياري مع التعريف بأداة PresentMon قبل الدخول للتطبيق.',
+    step1Guide: 'يعرّفك هذا الدليل السريع المكوّن من 5 خطوات على SecretArea، ويضبط المظهر واللغة، ويفحص qBittorrent للتورنت، ويجهّز محرك aria2 لتسريع الروابط المباشرة و FTP.',
     step2Guide: 'اختر مظهراً جاهزاً أو افتح منشئ المظهر المخصص لتعديل الألوان والأزرار والحواف مع اختيار لغة الواجهة — وتظهر النتيجة فوراً أمامك.',
-    step3Guide: 'يفحص SecretArea جهازك للتحقق مما إذا كان qBittorrent مثبتاً مسبقاً للحفاظ على إعداداتك دون مساس، أو تثبيت النسخة الرسمية بضغطة زر عند الحاجة.',
+    step3Guide: 'يفحص SecretArea جهازك للتحقق مما إذا كان qBittorrent مثبتاً مسبقاً للحفاظ على إعداداتك دون مساس، مع إمكانية التثبيت التلقائي وربط WebUI أو التخطي.',
     step4Guide: 'اربط SecretArea بواجهة الويب المحلية (127.0.0.1 فقط) لمتابعة روابط Magnet وملفات .torrent بالسرعة والبذور والأقران والوقت المتبقي مباشرة.',
-    step5Guide: 'راجع ملخص الاختيارات التي قمت بضبطها الآن. ويمكنك تعديل أي إعداد منها لاحقاً في أي وقت من صفحة الإعدادات.',
+    step5Guide: 'راجع الحالة الفعلية المؤكدة لكل مكون أدناه. يمكنك تثبيت أو تحديث أو إصلاح أي أداة لاحقاً من صفحة الإعدادات.',
     platformHint: 'تصميم متجاوب للشاشات الصغيرة والكبيرة',
+    stepAria2Setup: 'محرك aria2',
+    stepPresentMonSetup: 'Intel PresentMon',
+    stepLhmSetup: 'محرك الحساسات',
+    whyNeedBtn: 'لماذا أحتاج هذا؟',
+    hideWhyBtn: 'إخفاء التفاصيل',
+    statusReady: 'جاهز',
+    statusInstalled: 'مثبت',
+    statusUpdated: 'محدّث',
+    statusOptional: 'اختياري',
+    statusLimited: 'محدود',
+    statusUnsupported: 'غير مدعوم',
+    statusFailed: 'فشل',
+    checkStatusBtn: 'فحص الحالة',
+    installNowBtn: 'تثبيت المكون',
+    updateNowBtn: 'تحديث للإصدار الأحدث',
+    repairNowBtn: 'إصلاح التثبيت',
+    verifyBtn: 'التحقق الآن',
+    skipStepBtn: 'تخطي الآن',
+    openOfficialBtn: 'صفحة الإصدار الرسمي',
+    cancelActionBtn: 'إلغاء',
+    retryCheckBtn: 'إعادة الفحص',
+    installedVersionLabel: 'الإصدار المثبت',
+    latestVersionLabel: 'أحدث إصدار متوافق',
+    locationLabel: 'المسار',
+    privilegesLabel: 'الصلاحيات والأمان',
+    limitationsLabel: 'ملاحظات التوافق والحدود',
+    qbitPurposeText: 'مطلوب فقط لروابط Magnet وملفات .torrent. يتصل SecretArea محلياً فقط عبر 127.0.0.1.',
+    qbitInlineWebUiTitle: 'إعداد واجهة الويب المحلية (127.0.0.1)',
+    aria2Title: 'إعداد محرك التنزيل aria2',
+    aria2Subtitle: 'محرك تنزيل ثانوي متعدد الاتصالات محمي عبر JSON-RPC محلي فقط.',
+    aria2Desc: 'يساعد aria2 تطبيق SecretArea على تنزيل الملفات المباشرة الكبيرة بكفاءة أكبر باستخدام عدة اتصالات متوازية، كما يدعم تنزيلات FTP ويوفر محركاً إضافياً عند الحاجة.',
+    aria2WhyDesc: 'تستمر الروابط المباشرة الاعتيادية على المحرك الأساسي، بينما تستفيد الملفات الكبيرة الداعمة للـ Range وروابط FTP من سرعة aria2 المتوازية — مع تعطيل BitTorrent والاتصال الخارجي تماماً.',
+    aria2RpcVerified: 'خدمة JSON-RPC المحلية نشطة وموثقة',
+    aria2RpcNotStarted: 'لم يتم التحقق بعد',
+    aria2StepGuide: 'يكتشف aria2c المثبت مسبقاً، يتحقق من بصمة SHA-256 للنسخة الرسمية على ويندوز، ينشئ رمزاً عشوائياً محلياً ويختبر استجابة JSON-RPC.',
+    presentMonTitle: 'إعداد Intel PresentMon (الإطارات وزمن الإطار)',
+    presentMonSubtitle: 'التقاط ETW خفيف لقياس FPS الحقيقي و 1% Low وزمن الإطار.',
+    presentMonDesc: 'يساعد Intel PresentMon تطبيق SecretArea على مراقبة أداء ألعابك، بما في ذلك معدل الإطارات FPS وأزمنة الإطارات، لتفهم مدى سلاسة تشغيل ألعابك.',
+    presentMonWhyDesc: 'تعمل درجات الحرارة ونسب الاستخدام بدونه، لكن قياس FPS الدقيق وزمن الإطار الفعلي داخل الألعاب يعتمد على بيانات ETW من PresentMon.',
+    presentMonAllGpusNote: 'يعمل مع بطاقات NVIDIA و AMD و Intel — وليس حصرياً لبطاقات Intel.',
+    presentMonPermissionsNote: 'يتطلب ويندوز 10/11. الألعاب المحمية أو التي تعمل بصلاحية عالية قد تتطلب تشغيل SecretArea كمسؤول.',
+    presentMonStepGuide: 'يكتشف ملفات PresentMon، يتحقق من توافق النظام، يثبت أو يحدث النسخة الرسمية الموقّعة على ويندوز ويختبر جاهزيته.',
+    lhmTitle: 'إعداد LibreHardwareMonitorLib (محرك الحساسات)',
+    lhmSubtitle: 'مكتبة مفتوحة المصدر MPL-2.0 لقراءة الحرارة والترددات والمراوح والطاقة.',
+    lhmDesc: 'يساعد LibreHardwareMonitor تطبيق SecretArea على قراءة حساسات العتاد، بما في ذلك درجات حرارة المعالج وكرت الشاشة ونسب الاستخدام ومعلومات الجهاز المتاحة لمراقبة صحة جهازك وأدائه.',
+    lhmWhyDesc: 'تكشف واجهات النظام الأساسية استهلاك المعالج والذاكرة فقط، بينما يتيح LibreHardwareMonitorLib قراءة حرارة المعالج وكرت الشاشة والفولتية وسرعة المراوح متى كانت متوفرة في العتاد.',
+    lhmAdminNote: 'قراءة حساسات النواة Ring0 على ويندوز (حرارة حزمة المعالج، مراوح اللوحة، الفولتية) قد تتطلب تشغيل SecretArea كمسؤول.',
+    lhmSensorsNote: 'تعتمد القراءات المعروضة على الحساسات التي تدعمها اللوحة الأم والمعالج وكرت الشاشة ونظام التشغيل فقط.',
+    lhmVerifySensorsBtn: 'فحص الحساسات',
+    lhmStepGuide: 'يفحص وجود LibreHardwareMonitorLib وإصداره، يثبت أو يحدث الحزمة الرسمية، يتحقق من سلامتها ويوضح متطلبات صلاحية المسؤول.',
+    overviewComponentsTitle: 'ملخص التحقق الفعلي للمكونات',
+    summaryAria2Label: 'محرك aria2',
+    summaryPresentMonLabel: 'Intel PresentMon',
+    summaryLhmLabel: 'LibreHardwareMonitorLib',
+    migrationBannerTitle: 'محرك التنزيل الثانوي aria2 متاح الآن',
+    migrationBannerDesc: 'يدعم SecretArea Desktop الآن محرك aria2 لتسريع تنزيلات HTTP/FTP متعددة الاتصالات. تبقى جميع إعداداتك الحالية محفوظة بالكامل.',
+    migrationReviewBtn: 'فتح معالج الإعداد',
+    migrationDismissBtn: 'تجاهل',
   },
   updater: {
     title: 'حول التطبيق والتحديثات',
@@ -7841,6 +8553,16 @@ const AR: LauncherTranslations = {
     emptyDesc: 'لا توجد تحديثات أو ألعاب مضافة حديثاً حتى الآن.',
     syncedToast: 'تمت مزامنة الكتالوج بنجاح',
     newUpdatesToastPrefix: 'تحديثات جديدة في الكتالوج',
+    downloadAlertsTitle: 'تنبيهات التنزيلات',
+    clearDownloadAlertsBtn: 'مسح التنبيهات',
+    downloadCompletedLabel: 'اكتمل التنزيل',
+    downloadFailedLabel: 'فشل التنزيل',
+    downloadInterruptedLabel: 'انقطع التنزيل',
+    qbitAttentionLabel: 'يتطلب qBittorrent انتباهك',
+    openDownloadsBtn: 'عرض التنزيلات',
+    configureQbitBtn: 'إعداد qBittorrent',
+    openFileBtn: 'فتح الملف',
+    openFolderBtn: 'فتح المجلد',
     tabLabels: {
       all: 'كل التبويبات',
       game: 'الألعاب',
@@ -8090,7 +8812,7 @@ const AR: LauncherTranslations = {
     searchPlaceholder: 'ابحث في الإعدادات أو المظاهر أو الأدوات (مثل qBittorrent، FPS، API، الكاش)...',
     searchResultsCount: 'أقسام مطابقة',
     searchEmptyTitle: 'لا توجد إعدادات أو أدوات مطابقة',
-    searchEmptyDesc: 'جرّب البحث عن اللغة، المظهر، المؤشر، الأداء، qBittorrent، PresentMon، المنظف، أو مفاتيح API.',
+    searchEmptyDesc: 'جرّب البحث عن اللغة، المظهر، المؤشر، الأداء، qBittorrent، aria2، أو مفاتيح API.',
     clearSearchBtn: 'مسح البحث',
     catAll: 'كل الإعدادات',
     catTools: 'الأدوات والتكاملات',
@@ -8155,13 +8877,21 @@ const AR: LauncherTranslations = {
     hubStatusWebPreview: 'يتطلب تطبيق سطح المكتب',
     toolQbitName: 'ربط qBittorrent Web UI (API v2 / 5.0+)',
     toolQbitPurpose: 'يرسل روابط Magnet وملفات .torrent مباشرة من SecretArea إلى qBittorrent المحلي ويتابع سرعة التحميل والرفع والوقت المتبقي.',
+    toolAria2Name: 'محرك التنزيل الثانوي aria2',
+    toolAria2Purpose: 'يسرّع الملفات المباشرة الكبيرة الداعمة للتجزئة عبر اتصالات متعددة، ويدعم روابط FTP ويعمل كمحرك احتياطي آمن.',
     toolPresentMonName: 'Intel PresentMon (مراقبة FPS وزمن الإطار)',
-    toolPresentMonPurpose: 'يلتقط زمن الإطار بدقة عالية لألعاب DX11/DX12/Vulkan/OpenGL مع قياس 1% و 0.1% Low FPS وإشغال GPU.',
+    toolPresentMonPurpose: 'يلتقط زمن الإطار بدقة عالية لألعاب DX11/DX12/Vulkan/OpenGL مع قياس 1% و 0.1% Low على كروت NVIDIA و AMD و Intel.',
     toolLhmName: 'LibreHardwareMonitorLib (محرك الحساسات)',
     toolLhmPurpose: 'محرك مفتوح المصدر MPL-2.0 لقراءة درجات حرارة المعالج والكرت، الترددات، الطاقة، الفولتية، NVMe SMART وسرعة المراوح.',
     toolCleanerName: 'منظف الجهاز الآمن والذاكرة المؤقتة',
     toolCleanerPurpose: 'يفحص وينظف بأمان الملفات المؤقتة للنظام وكاش التطبيقات وكاش SecretArea والصور المصغرة وكاش DirectX Shader.',
     toolDealsApiName: 'مزودات عروض الألعاب ومفاتيح API',
+    componentHubTitle: 'المكونات المُدارة ومعالج الإعداد',
+    componentHubDesc: 'اعرض الحالة الموثقة للمحركات الأربعة، افحص التحديثات الرسمية، أو أعد فتح معالج الترحيب دون مسح تفضيلاتك.',
+    checkAllComponentsBtn: 'فحص كل التحديثات',
+    checkingComponentsBtn: 'جارٍ الفحص...',
+    launchSetupWizardBtn: 'فتح معالج الإعداد',
+    setupWizardDesc: 'أعد تشغيل معالج الترحيب في أي وقت لفحص أو تثبيت المكونات دون إعادة ضبط المظهر أو اللغة.',
     toolDealsApiPurpose: 'يشغّل قسم العروض واللاعبين المباشرين وتقييمات النقاد عبر 6 واجهات مجانية بالإضافة إلى 3 مفاتيح اختيارية مشفرة.',
     toolCanRunItName: 'فاحص التوافق Can Run It وملف العتاد',
     toolCanRunItPurpose: 'يقارن متطلبات المعالج وكرت الشاشة والذاكرة والمساحة لكل لعبة مع مواصفات جهازك المكتشفة أو المخصصة.',

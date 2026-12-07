@@ -337,14 +337,14 @@ test('Hardware snapshot metricAvailability helper returns structured status clea
   const sample = {
     ...EMPTY_HARDWARE_SNAPSHOT,
     metricAvailability: {
-      presentMonFps: {
+      windowsGraphics: {
         state: 'unsupported' as const,
         reason: 'Windows-only feature',
         source: null,
       },
     },
   };
-  const entry = getMetricAvailability(sample, 'presentMonFps');
+  const entry = getMetricAvailability(sample, 'windowsGraphics');
   assert.equal(entry?.state, 'unsupported');
   assert.equal(entry?.reason, 'Windows-only feature');
 });

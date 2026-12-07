@@ -3,7 +3,11 @@ import {
   Archive,
   ArrowClockwise,
   ArrowSquareOut,
+  CaretLeft,
+  CaretRight,
+  ChartBar,
   CheckCircle,
+  ClockCounterClockwise,
   CloudArrowDown,
   Desktop,
   DownloadSimple,
@@ -29,6 +33,9 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type {
+  DownloadEngineType,
+  DownloadHistoryRecord,
+  DownloadHistoryStatus,
   DownloadManagerSnapshot,
   DownloadSourceType,
   DownloadStatus,
@@ -42,15 +49,42 @@ import {
   isValidDownloadInputUrl,
   type StartDownloadPayload,
 } from '../services/downloadManager';
+import { computeActiveTransferSpeeds } from '../services/downloadSpeedActivity';
+import {
+  computeDownloadStatistics,
+  filterDownloadHistory,
+  formatDurationMs,
+  paginateDownloadHistory,
+} from '../services/downloadHistory';
 import type { AppLanguage } from '../services/launcherSettings';
 import { getTranslations } from '../i18n/translations';
 import { GameCover } from './GameCover';
 import { TorrentSpeedGraph } from './TorrentSpeedGraph';
 
 type DownloadFilterTab = 'all' | 'active' | 'paused' | 'completed' | 'failed';
+type DownloadsSubView = 'queue' | 'history' | 'statistics';
+
+function resolveEngineLabel(
+  engine: DownloadEngineType,
+  t: ReturnType<typeof getTranslations>['downloads']
+): string {
+  switch (engine) {
+    case 'aria2':
+      return t.engineAria2;
+    case 'qbittorrent':
+      return t.engineQbittorrent;
+    case 'mega':
+      return t.engineMega;
+    case 'browser':
+      return t.engineBrowser;
+    default:
+      return t.enginePrimary;
+  }
+}
 
 interface DownloadsViewProps {
   snapshot: DownloadManagerSnapshot;
+  historyRecords?: DownloadHistoryRecord[];
   isDesktopApp: boolean;
   freeSpaceGB?: number | null;
   language?: AppLanguage;
@@ -63,6 +97,10 @@ interface DownloadsViewProps {
   onRetryDownload: (id: string) => void;
   onRemoveDownload: (id: string, deleteFiles?: boolean, confirmed?: boolean) => void;
   onClearCompleted: () => void;
+  onRemoveHistoryItems?: (ids: string[]) => Promise<void> | void;
+  onClearHistory?: () => Promise<void> | void;
+  onOpenHistoryFile?: (historyId: string) => void;
+  onOpenHistoryFolder?: (historyId: string) => void;
   onChooseFolder: () => void;
   onOpenFolder: (id?: string) => void;
   onOpenFile: (id: string) => void;
@@ -80,6 +118,8 @@ function getSourceIcon(source: DownloadSourceType) {
   switch (source) {
     case 'qbittorrent':
       return Magnet;
+    case 'ftp':
+      return FileArrowDown;
     case 'mediafire':
       return Lightning;
     case 'mega':
@@ -95,6 +135,8 @@ function resolveSourceLabel(source: DownloadSourceType, t: ReturnType<typeof get
   switch (source) {
     case 'qbittorrent':
       return t.sourceQbittorrent;
+    case 'ftp':
+      return t.sourceFtp;
     case 'mediafire':
       return t.sourceMediafire;
     case 'mega':
@@ -268,6 +310,14 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
                     <SourceIcon className="w-3.5 h-3.5 text-[var(--sa-accent)]" />
                     <span>{resolveSourceLabel(task.source, t)}</span>
                   </span>
+                  {task.engine === 'aria2' && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span dir="ltr" className="font-mono-tabular text-[11px] text-slate-500 dark:text-[#8b9bb4]">
+                        aria2
+                      </span>
+                    </>
+                  )}
                   {task.channelGroup && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -533,6 +583,7 @@ const DownloadTaskCard = memo(function DownloadTaskCard({
 
 export function DownloadsView({
   snapshot,
+  historyRecords = [],
   isDesktopApp,
   freeSpaceGB = null,
   language = 'en',
@@ -545,6 +596,10 @@ export function DownloadsView({
   onRetryDownload,
   onRemoveDownload,
   onClearCompleted,
+  onRemoveHistoryItems,
+  onClearHistory,
+  onOpenHistoryFile,
+  onOpenHistoryFolder,
   onChooseFolder,
   onOpenFolder,
   onOpenFile,
@@ -560,6 +615,7 @@ export function DownloadsView({
   const tr = getTranslations(language);
   const t = tr.downloads;
 
+  const [subView, setSubView] = useState<DownloadsSubView>('queue');
   const [quickUrl, setQuickUrl] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
@@ -568,6 +624,16 @@ export function DownloadsView({
   const [searchQuery, setSearchQuery] = useState('');
   const [pendingDeleteTask, setPendingDeleteTask] = useState<DownloadTask | null>(null);
   const hasTriggeredMountEnsureRef = useRef(false);
+
+  // History sub-view state
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<'all' | DownloadHistoryStatus>('all');
+  const [historyEngineFilter, setHistoryEngineFilter] = useState<'all' | DownloadEngineType>('all');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [selectedHistoryIds, setSelectedHistoryIds] = useState<Set<string>>(() => new Set());
+  const [confirmClearHistoryMode, setConfirmClearHistoryMode] = useState<'selected' | 'all' | null>(
+    null
+  );
 
   const handleRequestRemove = (id: string, deleteFiles = false, confirmed = false) => {
     if (deleteFiles && confirmed) {
@@ -613,11 +679,11 @@ export function DownloadsView({
 
   const counts = useMemo(() => {
     let active = 0;
+    let running = 0;
+    let queued = 0;
     let paused = 0;
     let completed = 0;
     let failed = 0;
-    let totalSpeed = 0;
-    let totalUploadSpeed = 0;
 
     for (const task of snapshot.tasks) {
       if (
@@ -626,32 +692,75 @@ export function DownloadsView({
         task.status === 'queued'
       ) {
         active += 1;
-        if (task.status === 'downloading' || task.status === 'resolving') {
-          totalSpeed += task.speedBytesPerSec || 0;
-          totalUploadSpeed += task.uploadSpeedBytesPerSec || 0;
+        if (task.status === 'queued') {
+          queued += 1;
+        } else {
+          running += 1;
         }
       } else if (task.status === 'paused') {
         paused += 1;
       } else if (task.status === 'completed') {
         completed += 1;
-        if (task.source === 'qbittorrent') {
-          totalUploadSpeed += task.uploadSpeedBytesPerSec || 0;
-        }
       } else if (task.status === 'failed' || task.status === 'cancelled') {
         failed += 1;
       }
     }
 
+    // Strict active transfer speed sum: excludes resolving, queued, paused, failed, cancelled
+    const { downloadSpeed, uploadSpeed } = computeActiveTransferSpeeds(snapshot.tasks);
+
     return {
       all: snapshot.tasks.length,
       active,
+      running,
+      queued,
       paused,
       completed,
       failed,
-      totalSpeed,
-      totalUploadSpeed,
+      totalSpeed: downloadSpeed,
+      totalUploadSpeed: uploadSpeed,
     };
   }, [snapshot.tasks]);
+
+  const filteredHistory = useMemo(
+    () =>
+      filterDownloadHistory(historyRecords, {
+        search: historySearch,
+        status: historyStatusFilter,
+        engine: historyEngineFilter,
+      }),
+    [historyRecords, historySearch, historyStatusFilter, historyEngineFilter]
+  );
+
+  const pagedHistory = useMemo(
+    () => paginateDownloadHistory(filteredHistory, historyPage, 25),
+    [filteredHistory, historyPage]
+  );
+
+  useEffect(() => {
+    if (pagedHistory.page !== historyPage) {
+      setHistoryPage(pagedHistory.page);
+    }
+  }, [pagedHistory.page, historyPage]);
+
+  useEffect(() => {
+    setSelectedHistoryIds((prev) => {
+      if (prev.size === 0) return prev;
+      const validIds = new Set(historyRecords.map((r) => r.id));
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [historyRecords]);
+
+  const downloadStats = useMemo(
+    () => computeDownloadStatistics(historyRecords, Date.now(), tr.locale),
+    [historyRecords, tr.locale]
+  );
 
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -715,6 +824,8 @@ export function DownloadsView({
     switch (source) {
       case 'qbittorrent':
         return t.sourceQbittorrent;
+      case 'ftp':
+        return t.sourceFtp;
       case 'mediafire':
         return t.sourceMediafire;
       case 'mega':
@@ -838,7 +949,7 @@ export function DownloadsView({
               </>
             )}
 
-            {hasFinishedToClear && (
+            {hasFinishedToClear && subView === 'queue' && (
               <button
                 type="button"
                 onClick={onClearCompleted}
@@ -850,6 +961,69 @@ export function DownloadsView({
             )}
           </div>
         </div>
+
+        {/* Sub-view Switcher: Queue | History | Statistics */}
+        <div
+          role="tablist"
+          aria-label={t.pageTitle}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'queue'}
+            onClick={() => setSubView('queue')}
+            className={`min-h-[38px] px-3.5 py-1.5 text-[12.5px] ${
+              subView === 'queue' ? 'sa-btn-primary shadow-sm' : 'sa-btn-secondary'
+            }`}
+          >
+            <DownloadSimple className="w-4 h-4 shrink-0" />
+            <span>{t.sectionQueue}</span>
+            <span
+              className={`font-mono-tabular text-[11px] ${
+                subView === 'queue' ? 'opacity-85' : 'text-slate-500 dark:text-[#7f91a8]'
+              }`}
+            >
+              {counts.all}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'history'}
+            onClick={() => setSubView('history')}
+            className={`min-h-[38px] px-3.5 py-1.5 text-[12.5px] ${
+              subView === 'history' ? 'sa-btn-primary shadow-sm' : 'sa-btn-secondary'
+            }`}
+          >
+            <ClockCounterClockwise className="w-4 h-4 shrink-0" />
+            <span>{t.sectionHistory}</span>
+            <span
+              className={`font-mono-tabular text-[11px] ${
+                subView === 'history' ? 'opacity-85' : 'text-slate-500 dark:text-[#7f91a8]'
+              }`}
+            >
+              {historyRecords.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'statistics'}
+            onClick={() => setSubView('statistics')}
+            className={`min-h-[38px] px-3.5 py-1.5 text-[12.5px] ${
+              subView === 'statistics' ? 'sa-btn-primary shadow-sm' : 'sa-btn-secondary'
+            }`}
+          >
+            <ChartBar className="w-4 h-4 shrink-0" />
+            <span>{t.sectionStatistics}</span>
+          </button>
+        </div>
+
+        {subView === 'queue' && (
+          <>
 
         {/* Web Preview Notice */}
         {!isDesktopApp && (
@@ -1163,8 +1337,15 @@ export function DownloadsView({
             <div className="text-[11.5px] font-medium text-slate-500 dark:text-[#8b9bb4]">
               {t.metricActive}
             </div>
-            <div className="mt-1 text-xl font-bold font-mono-tabular text-slate-900 dark:text-white">
-              {counts.active}
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="text-xl font-bold font-mono-tabular text-slate-900 dark:text-white">
+                {snapshot.queueStats?.activeTotal ?? counts.running}
+              </span>
+              {(snapshot.queueStats?.queuedTotal ?? counts.queued) > 0 && (
+                <span className="text-[12px] font-medium font-mono-tabular text-slate-500 dark:text-[#8b9bb4]">
+                  · {snapshot.queueStats?.queuedTotal ?? counts.queued} {t.metricQueuedSuffix}
+                </span>
+              )}
             </div>
           </div>
 
@@ -1311,7 +1492,530 @@ export function DownloadsView({
             ))}
           </div>
         )}
+          </>
+        )}
+
+        {subView === 'history' && (
+          <section className="space-y-4">
+            {/* History Filter & Action Bar */}
+            <div className="sa-ps5-panel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-3.5 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+                <div className="sa-search-bar relative flex-1 min-w-0 sm:max-w-xs">
+                  <MagnifyingGlass className="w-4 h-4 text-slate-400 dark:text-[#7f91a8] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={historySearch}
+                    onChange={(e) => {
+                      setHistorySearch(e.target.value);
+                      setHistoryPage(1);
+                    }}
+                    placeholder={t.historySearchPlaceholder}
+                    className="sa-search-input w-full min-h-[38px] ps-9 pe-8 py-1.5 text-[12.5px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#6f829a]"
+                  />
+                  {historySearch && (
+                    <button
+                      type="button"
+                      aria-label={tr.library.clear}
+                      onClick={() => {
+                        setHistorySearch('');
+                        setHistoryPage(1);
+                      }}
+                      className="absolute end-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  aria-label={t.historyColStatus}
+                  value={historyStatusFilter}
+                  onChange={(e) => {
+                    setHistoryStatusFilter(e.target.value as 'all' | DownloadHistoryStatus);
+                    setHistoryPage(1);
+                  }}
+                  className="min-h-[38px] px-3 py-1.5 rounded-[var(--sa-btn-radius)] bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.1] text-[12.5px] text-slate-800 dark:text-[#e5e9f0]"
+                >
+                  <option value="all">{t.historyFilterStatusAll}</option>
+                  <option value="completed">{t.statusCompleted}</option>
+                  <option value="failed">{t.statusFailed}</option>
+                  <option value="cancelled">{t.statusCancelled}</option>
+                </select>
+
+                <select
+                  aria-label={t.historyColEngine}
+                  value={historyEngineFilter}
+                  onChange={(e) => {
+                    setHistoryEngineFilter(e.target.value as 'all' | DownloadEngineType);
+                    setHistoryPage(1);
+                  }}
+                  className="min-h-[38px] px-3 py-1.5 rounded-[var(--sa-btn-radius)] bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.1] text-[12.5px] text-slate-800 dark:text-[#e5e9f0]"
+                >
+                  <option value="all">{t.historyFilterEngineAll}</option>
+                  <option value="primary">{t.enginePrimary}</option>
+                  <option value="aria2">{t.engineAria2}</option>
+                  <option value="qbittorrent">{t.engineQbittorrent}</option>
+                  <option value="mega">{t.engineMega}</option>
+                  <option value="browser">{t.engineBrowser}</option>
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {pagedHistory.items.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pageIds = pagedHistory.items.map((item) => item.id);
+                      const allSelected = pageIds.every((id) => selectedHistoryIds.has(id));
+                      setSelectedHistoryIds((prev) => {
+                        const next = new Set(prev);
+                        if (allSelected) {
+                          for (const id of pageIds) next.delete(id);
+                        } else {
+                          for (const id of pageIds) next.add(id);
+                        }
+                        return next;
+                      });
+                    }}
+                    className="sa-btn-secondary min-h-[38px] px-3 py-1.5 text-[12px]"
+                  >
+                    <span>{t.historySelectAll}</span>
+                  </button>
+                )}
+
+                {selectedHistoryIds.size > 0 && onRemoveHistoryItems && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearHistoryMode('selected')}
+                    className="sa-btn-secondary min-h-[38px] px-3 py-1.5 text-[12px] hover:!border-rose-400 hover:!text-rose-600 dark:hover:!text-rose-300"
+                  >
+                    <Trash className="w-3.5 h-3.5" />
+                    <span>
+                      {t.historyClearSelected} ({selectedHistoryIds.size} {t.historySelectedSuffix})
+                    </span>
+                  </button>
+                )}
+
+                {historyRecords.length > 0 && onClearHistory && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearHistoryMode('all')}
+                    className="sa-btn-secondary min-h-[38px] px-3 py-1.5 text-[12px] hover:!border-rose-400 hover:!text-rose-600 dark:hover:!text-rose-300"
+                  >
+                    <Trash className="w-3.5 h-3.5" />
+                    <span>{t.historyClearAll}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {pagedHistory.items.length === 0 ? (
+              <div className="sa-ps5-panel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] py-14 px-6 text-center space-y-2.5">
+                <div className="sa-icon-badge w-12 h-12 mx-auto">
+                  <ClockCounterClockwise className="w-6 h-6" />
+                </div>
+                <h2 className="text-[15.5px] font-semibold text-slate-900 dark:text-white">
+                  {t.historyEmptyTitle}
+                </h2>
+                <p className="text-[12.5px] text-slate-500 dark:text-[#8b9bb4] max-w-md mx-auto leading-relaxed">
+                  {t.historyEmptyDesc}
+                </p>
+              </div>
+            ) : (
+              <div className="sa-ps5-panel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-start border-collapse min-w-[780px]">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.02] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-[#8b9bb4]">
+                        <th className="py-2.5 px-3 w-10 text-center">
+                          <span className="sr-only">{t.historySelectAll}</span>
+                        </th>
+                        <th className="py-2.5 px-3 text-start">{t.historyColFile}</th>
+                        <th className="py-2.5 px-3 text-start">{t.historyColEngine}</th>
+                        <th className="py-2.5 px-3 text-start">{t.historyColStatus}</th>
+                        <th className="py-2.5 px-3 text-start">{t.historyColSize}</th>
+                        <th className="py-2.5 px-3 text-start">{t.historyColAvgSpeed}</th>
+                        <th className="py-2.5 px-3 text-start">{t.historyColDuration}</th>
+                        <th className="py-2.5 px-3 text-start">{t.historyColDate}</th>
+                        <th className="py-2.5 px-3 text-end">{t.historyColActions}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/80 dark:divide-white/[0.06] text-[12.5px]">
+                      {pagedHistory.items.map((rec) => {
+                        const checked = selectedHistoryIds.has(rec.id);
+                        const statusMeta = resolveStatusMeta(rec.status, t);
+                        const bytesVal =
+                          rec.status === 'completed'
+                            ? rec.totalBytes || rec.downloadedBytes
+                            : rec.downloadedBytes || rec.totalBytes;
+                        const sizeDisplay =
+                          bytesVal > 0 ? formatBytes(bytesVal) : t.notAvailable;
+                        const avgDisplay =
+                          rec.averageSpeedBytesPerSec && rec.averageSpeedBytesPerSec > 0
+                            ? formatDownloadSpeed(rec.averageSpeedBytesPerSec)
+                            : t.notAvailable;
+                        const durationDisplay = formatDurationMs(rec.durationMs, t.notAvailable);
+                        let dateDisplay = t.notAvailable;
+                        try {
+                          dateDisplay = new Intl.DateTimeFormat(tr.locale, {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          }).format(new Date(rec.completedAt || rec.createdAt));
+                        } catch {
+                          dateDisplay = new Date(rec.completedAt || rec.createdAt).toLocaleDateString();
+                        }
+
+                        return (
+                          <tr
+                            key={rec.id}
+                            className="hover:bg-slate-50/80 dark:hover:bg-white/[0.025] transition-colors"
+                          >
+                            <td className="py-3 px-3 text-center">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                aria-label={rec.title}
+                                onChange={(e) => {
+                                  const isChecked = e.target.checked;
+                                  setSelectedHistoryIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (isChecked) next.add(rec.id);
+                                    else next.delete(rec.id);
+                                    return next;
+                                  });
+                                }}
+                                className="w-4 h-4 rounded accent-[var(--sa-accent)] cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-3 px-3 max-w-[260px]">
+                              <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                {rec.title}
+                              </div>
+                              {rec.fileName && rec.fileName !== rec.title && (
+                                <div
+                                  dir="ltr"
+                                  className="text-[11px] font-mono-tabular text-slate-500 dark:text-[#8b9bb4] truncate text-start"
+                                >
+                                  {rec.fileName}
+                                </div>
+                              )}
+                              {rec.errorSummary && (
+                                <div
+                                  title={rec.errorSummary}
+                                  className="text-[11px] text-rose-600 dark:text-rose-400 truncate"
+                                >
+                                  {rec.errorSummary}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 text-slate-700 dark:text-[#cbd5e1] whitespace-nowrap">
+                              {resolveEngineLabel(rec.engine, t)}
+                            </td>
+                            <td className={`py-3 px-3 font-semibold whitespace-nowrap ${statusMeta.textClass}`}>
+                              {statusMeta.label}
+                            </td>
+                            <td dir="ltr" className="py-3 px-3 font-mono-tabular text-slate-700 dark:text-[#cbd5e1] whitespace-nowrap text-start">
+                              {sizeDisplay}
+                            </td>
+                            <td dir="ltr" className="py-3 px-3 font-mono-tabular text-slate-700 dark:text-[#cbd5e1] whitespace-nowrap text-start">
+                              {avgDisplay}
+                            </td>
+                            <td dir="ltr" className="py-3 px-3 font-mono-tabular text-slate-700 dark:text-[#cbd5e1] whitespace-nowrap text-start">
+                              {durationDisplay}
+                            </td>
+                            <td className="py-3 px-3 text-[11.5px] text-slate-500 dark:text-[#8b9bb4] whitespace-nowrap">
+                              {dateDisplay}
+                            </td>
+                            <td className="py-3 px-3">
+                              <div className="flex items-center justify-end gap-1.5">
+                                {isDesktopApp &&
+                                  rec.status === 'completed' &&
+                                  rec.fileAvailable &&
+                                  onOpenHistoryFile && (
+                                    <button
+                                      type="button"
+                                      title={t.actionOpenFile}
+                                      onClick={() => onOpenHistoryFile(rec.id)}
+                                      className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-[var(--sa-btn-radius)] bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                                    >
+                                      <FileArrowDown className="w-3.5 h-3.5" />
+                                      <span>{t.actionOpenFile}</span>
+                                    </button>
+                                  )}
+                                {isDesktopApp && rec.savePath && onOpenHistoryFolder && (
+                                  <button
+                                    type="button"
+                                    title={t.actionOpenFolder}
+                                    onClick={() => onOpenHistoryFolder(rec.id)}
+                                    className="sa-btn-secondary min-h-[30px] px-2.5 py-1 text-[11px]"
+                                  >
+                                    <FolderOpen className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {onRemoveHistoryItems && (
+                                  <button
+                                    type="button"
+                                    title={t.actionRemove}
+                                    aria-label={t.actionRemove}
+                                    onClick={() => void onRemoveHistoryItems([rec.id])}
+                                    className="inline-flex items-center justify-center min-h-[30px] w-[30px] rounded-[var(--sa-btn-radius)] border border-slate-200 dark:border-white/[0.1] text-slate-500 hover:text-rose-600 dark:text-[#8b9bb4] dark:hover:text-rose-300 hover:border-rose-300 dark:hover:border-rose-500/40 transition-colors cursor-pointer"
+                                  >
+                                    <Trash className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {pagedHistory.totalPages > 1 && (
+                  <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200 dark:border-white/[0.08] text-[12px] text-slate-600 dark:text-[#8b9bb4]">
+                    <span className="font-mono-tabular">
+                      {t.historyPageLabel} {pagedHistory.page} / {pagedHistory.totalPages} ({pagedHistory.totalItems})
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={pagedHistory.page <= 1}
+                        onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                        className="sa-btn-secondary min-h-[32px] w-8 px-0 justify-center disabled:opacity-40"
+                      >
+                        <CaretLeft className="w-4 h-4 rtl:rotate-180" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pagedHistory.page >= pagedHistory.totalPages}
+                        onClick={() =>
+                          setHistoryPage((p) => Math.min(pagedHistory.totalPages, p + 1))
+                        }
+                        className="sa-btn-secondary min-h-[32px] w-8 px-0 justify-center disabled:opacity-40"
+                      >
+                        <CaretRight className="w-4 h-4 rtl:rotate-180" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {subView === 'statistics' && (
+          <section className="space-y-4">
+            {/* Summary Strip */}
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+              <div className="sa-ps5-subpanel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-4">
+                <div className="text-[11.5px] font-medium text-slate-500 dark:text-[#8b9bb4]">
+                  {t.statsTotalDownloads}
+                </div>
+                <div className="mt-1 text-xl font-bold font-mono-tabular text-slate-900 dark:text-white">
+                  {downloadStats.totalDownloads}
+                </div>
+              </div>
+
+              <div className="sa-ps5-subpanel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-4">
+                <div className="text-[11.5px] font-medium text-slate-500 dark:text-[#8b9bb4]">
+                  {t.statsCompleted}
+                </div>
+                <div className="mt-1 text-xl font-bold font-mono-tabular text-emerald-700 dark:text-[#4ade80]">
+                  {downloadStats.completedCount}
+                </div>
+              </div>
+
+              <div className="sa-ps5-subpanel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-4">
+                <div className="text-[11.5px] font-medium text-slate-500 dark:text-[#8b9bb4]">
+                  {t.statsFailedOrCancelled}
+                </div>
+                <div className="mt-1 text-xl font-bold font-mono-tabular text-rose-600 dark:text-rose-400">
+                  {downloadStats.failedCount + downloadStats.cancelledCount}
+                </div>
+              </div>
+
+              <div className="sa-ps5-subpanel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-4">
+                <div className="text-[11.5px] font-medium text-slate-500 dark:text-[#8b9bb4]">
+                  {t.statsTotalData}
+                </div>
+                <div
+                  dir="ltr"
+                  className="mt-1 text-xl font-bold font-mono-tabular text-slate-900 dark:text-white text-start"
+                >
+                  {downloadStats.totalCompletedBytes > 0
+                    ? formatBytes(downloadStats.totalCompletedBytes)
+                    : '0 B'}
+                </div>
+              </div>
+
+              <div className="sa-ps5-subpanel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-4 col-span-2 md:col-span-1">
+                <div className="text-[11.5px] font-medium text-slate-500 dark:text-[#8b9bb4]">
+                  {t.statsAvgSpeed}
+                </div>
+                <div
+                  dir="ltr"
+                  className="mt-1 text-xl font-bold font-mono-tabular text-[#0284c7] dark:text-[#38bdf8] text-start"
+                >
+                  {downloadStats.overallAverageSpeedBytesPerSec !== null
+                    ? formatDownloadSpeed(downloadStats.overallAverageSpeedBytesPerSec)
+                    : t.notAvailable}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* By Download Engine */}
+              <div className="sa-ps5-panel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-4 sm:p-5 space-y-3">
+                <h2 className="text-[14px] font-semibold text-slate-900 dark:text-white">
+                  {t.statsEngineBreakdown}
+                </h2>
+                <div className="divide-y divide-slate-200/80 dark:divide-white/[0.06]">
+                  {downloadStats.byEngine.map((row) => (
+                    <div
+                      key={row.engine}
+                      className="py-2.5 flex items-center justify-between gap-3 text-[12.5px]"
+                    >
+                      <span className="font-medium text-slate-800 dark:text-[#e5e9f0]">
+                        {resolveEngineLabel(row.engine, t)}
+                      </span>
+                      <div className="flex items-center gap-4 font-mono-tabular text-[12px]">
+                        <span className="text-emerald-700 dark:text-[#4ade80]">
+                          {row.completedCount} {t.statusCompleted}
+                        </span>
+                        <span className="text-rose-600 dark:text-rose-400">
+                          {row.failedCount + row.cancelledCount} {t.tabFailed}
+                        </span>
+                        <span
+                          dir="ltr"
+                          className="min-w-[74px] text-end font-semibold text-slate-900 dark:text-white"
+                        >
+                          {row.totalCompletedBytes > 0
+                            ? formatBytes(row.totalCompletedBytes)
+                            : '0 B'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Last 7 Days Activity */}
+              <div className="sa-ps5-panel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-4 sm:p-5 space-y-3">
+                <h2 className="text-[14px] font-semibold text-slate-900 dark:text-white">
+                  {t.statsActivity7Days}
+                </h2>
+                {downloadStats.recentDailyActivity.every((d) => d.completedCount === 0) ? (
+                  <p className="py-8 text-center text-[12.5px] text-slate-500 dark:text-[#8b9bb4]">
+                    {t.statsNoActivity}
+                  </p>
+                ) : (
+                  (() => {
+                    const maxBytes = Math.max(
+                      1,
+                      ...downloadStats.recentDailyActivity.map((d) => d.totalBytes || 0)
+                    );
+                    const maxCount = Math.max(
+                      1,
+                      ...downloadStats.recentDailyActivity.map((d) => d.completedCount || 0)
+                    );
+                    return (
+                      <div className="space-y-2.5">
+                        {downloadStats.recentDailyActivity.map((day) => {
+                          const pct =
+                            day.totalBytes > 0
+                              ? Math.max(6, Math.round((day.totalBytes / maxBytes) * 100))
+                              : day.completedCount > 0
+                              ? Math.max(6, Math.round((day.completedCount / maxCount) * 100))
+                              : 0;
+                          return (
+                            <div key={day.dateKey} className="space-y-1">
+                              <div className="flex items-center justify-between text-[12px]">
+                                <span className="font-medium text-slate-700 dark:text-[#cbd5e1]">
+                                  {day.label}
+                                </span>
+                                <span className="font-mono-tabular text-slate-500 dark:text-[#8b9bb4]">
+                                  {day.completedCount} {t.statsDownloadsUnit}
+                                  {day.totalBytes > 0 ? ` · ${formatBytes(day.totalBytes)}` : ''}
+                                </span>
+                              </div>
+                              <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-[#0e131a] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-[var(--sa-accent)] transition-all duration-300"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()
+                )}
+              </div>
+            </div>
+          </section>
+        )}
       </div>
+
+      {confirmClearHistoryMode && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sa-confirm-clear-history-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.12] p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="shrink-0 w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center">
+                <WarningCircle className="w-5 h-5" weight="fill" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <h3
+                  id="sa-confirm-clear-history-title"
+                  className="text-[15px] font-bold text-slate-900 dark:text-white"
+                >
+                  {t.historyClearConfirmTitle}
+                </h3>
+                <p className="text-[12.5px] text-slate-600 dark:text-[#9cb0c9] leading-relaxed">
+                  {t.historyClearConfirmDesc}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmClearHistoryMode(null)}
+                className="sa-btn-secondary min-h-[38px] px-3.5 py-1.5 text-[12.5px]"
+              >
+                {t.historyCancelBtn}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const mode = confirmClearHistoryMode;
+                  setConfirmClearHistoryMode(null);
+                  if (mode === 'all') {
+                    setSelectedHistoryIds(new Set());
+                    await onClearHistory?.();
+                  } else if (mode === 'selected') {
+                    const ids = Array.from(selectedHistoryIds);
+                    setSelectedHistoryIds(new Set());
+                    if (ids.length > 0) {
+                      await onRemoveHistoryItems?.(ids);
+                    }
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-[var(--sa-btn-radius)] bg-rose-600 hover:bg-rose-700 text-white text-[12.5px] font-semibold transition-colors cursor-pointer"
+              >
+                <Trash className="w-4 h-4" />
+                <span>{t.historyConfirmClearBtn}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {pendingDeleteTask && (
         <div

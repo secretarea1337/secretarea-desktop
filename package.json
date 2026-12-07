@@ -31,7 +31,6 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "hardware-db.json",
       "package.json"
     ],
     "publish": [
