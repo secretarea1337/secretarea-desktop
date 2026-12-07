@@ -601,11 +601,34 @@ jobs:
             EXTRA_BUILDER_ARGS=(-c.mac.notarize=false)
           fi
 
-          if [ ${#EXTRA_BUILDER_ARGS[@]} -gt 0 ]; then
-            npm run desktop:build:mac:x64 -- "${EXTRA_BUILDER_ARGS[@]}"
-          else
-            npm run desktop:build:mac:x64
-          fi
+          # Prevent Spotlight (mds) from locking newly mounted DMG volumes during hdiutil detach
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+
+          MAX_DMG_ATTEMPTS=3
+          for attempt in $(seq 1 "$MAX_DMG_ATTEMPTS"); do
+            for vol in /Volumes/SecretArea*; do
+              [ -e "$vol" ] && hdiutil detach "$vol" -force >/dev/null 2>&1 || true
+            done
+            rm -rf release/*.dmg release/*.zip release/*.blockmap release/latest-mac*.yml release/mac*
+
+            echo "macOS x64 package attempt ${attempt}/${MAX_DMG_ATTEMPTS}..."
+            if [ ${#EXTRA_BUILDER_ARGS[@]} -gt 0 ]; then
+              if npm run desktop:build:mac:x64 -- "${EXTRA_BUILDER_ARGS[@]}"; then
+                break
+              fi
+            else
+              if npm run desktop:build:mac:x64; then
+                break
+              fi
+            fi
+
+            if [ "$attempt" -eq "$MAX_DMG_ATTEMPTS" ]; then
+              echo "macOS x64 build failed after ${MAX_DMG_ATTEMPTS} attempts." >&2
+              exit 1
+            fi
+            echo "Transient macOS DMG/hdiutil error detected; cooling down 8s before retry..."
+            sleep 8
+          done
 
       - name: Verify macOS x64 packages and updater metadata
         shell: bash
@@ -798,11 +821,34 @@ jobs:
             EXTRA_BUILDER_ARGS=(-c.mac.notarize=false)
           fi
 
-          if [ ${#EXTRA_BUILDER_ARGS[@]} -gt 0 ]; then
-            npm run desktop:build:mac:arm64 -- "${EXTRA_BUILDER_ARGS[@]}"
-          else
-            npm run desktop:build:mac:arm64
-          fi
+          # Prevent Spotlight (mds) from locking newly mounted DMG volumes during hdiutil detach
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+
+          MAX_DMG_ATTEMPTS=3
+          for attempt in $(seq 1 "$MAX_DMG_ATTEMPTS"); do
+            for vol in /Volumes/SecretArea*; do
+              [ -e "$vol" ] && hdiutil detach "$vol" -force >/dev/null 2>&1 || true
+            done
+            rm -rf release/*.dmg release/*.zip release/*.blockmap release/latest-mac*.yml release/mac*
+
+            echo "macOS arm64 package attempt ${attempt}/${MAX_DMG_ATTEMPTS}..."
+            if [ ${#EXTRA_BUILDER_ARGS[@]} -gt 0 ]; then
+              if npm run desktop:build:mac:arm64 -- "${EXTRA_BUILDER_ARGS[@]}"; then
+                break
+              fi
+            else
+              if npm run desktop:build:mac:arm64; then
+                break
+              fi
+            fi
+
+            if [ "$attempt" -eq "$MAX_DMG_ATTEMPTS" ]; then
+              echo "macOS arm64 build failed after ${MAX_DMG_ATTEMPTS} attempts." >&2
+              exit 1
+            fi
+            echo "Transient macOS DMG/hdiutil error detected; cooling down 8s before retry..."
+            sleep 8
+          done
 
       - name: Verify macOS arm64 packages and updater metadata
         shell: bash

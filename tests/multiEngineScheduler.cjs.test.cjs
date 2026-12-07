@@ -1254,6 +1254,7 @@ test('qBittorrent counts only downloading/resolving tasks plus unmatched active 
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    execFilePromise: async () => ({ ok: false, code: 1, stdout: '', stderr: '' }),
   });
 
   try {
@@ -1267,7 +1268,7 @@ test('qBittorrent counts only downloading/resolving tasks plus unmatched active 
     });
 
     // Wait for initial poll -> seeding + paused torrents must NOT occupy active qbittorrent slot!
-    await waitFor(() => mgr.getSnapshot().torrentConnected === true, 4000);
+    await waitFor(() => mgr.getSnapshot().torrentConnected === true, 8000);
     assert.equal(mgr.getSnapshot().queueStats.activeByBucket.qbittorrent, 0);
 
     // Add 2 magnet downloads with qbittorrent limit = 1

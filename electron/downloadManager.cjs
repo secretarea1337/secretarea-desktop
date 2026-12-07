@@ -5446,18 +5446,19 @@ function createDownloadManager({
     return false;
   }
 
-  async function isQbitWebUiListening(host, port, timeoutMs = 450) {
-    if (!(await isLocalPortOpen(host, port, timeoutMs))) {
+  async function isQbitWebUiListening(host, port, timeoutMs = 450, skipPortCheck = false) {
+    if (!skipPortCheck && !(await isLocalPortOpen(host, port, timeoutMs))) {
       return false;
     }
     try {
+      const fetchTimeoutMs = Math.max(1800, Number(timeoutMs || 450) * 2);
       const res = await fetchQbitWithHostFallback(
         { host: isLoopbackHost(host) ? host : '127.0.0.1', port },
         '/api/v2/app/version',
         (baseUrl) => ({
           headers: { Referer: baseUrl },
           redirect: 'manual',
-          signal: AbortSignal.timeout(1500),
+          signal: AbortSignal.timeout(fetchTimeoutMs),
         })
       );
       return await isQbitVersionResponse(res);
@@ -6046,11 +6047,14 @@ function createDownloadManager({
         });
 
         let iniInfo = inspectLocalQbitIni();
-        const portAlreadyOpen = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 400);
+        const probeTimeoutMs = trigger === 'manual' ? 1200 : 750;
+        const portAlreadyOpen = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, probeTimeoutMs);
         let qbitWebUiReady = portAlreadyOpen
-          ? await isQbitWebUiListening(torrentConfig.host, torrentConfig.port, 450)
+          ? await isQbitWebUiListening(torrentConfig.host, torrentConfig.port, probeTimeoutMs, true)
           : false;
-        let procBefore = await detectQbitProcess();
+        let procBefore = qbitWebUiReady
+          ? { running: true, processName: torrentConnectionDetail.processName || null }
+          : await detectQbitProcess();
         let installInfo = null;
         let hasAttemptedSelfHeal = false;
         let foreignPortConflictPort = portAlreadyOpen && !qbitWebUiReady ? torrentConfig.port : null;
@@ -6651,8 +6655,10 @@ function createDownloadManager({
   }
 
   function qbitConfigSyncAfterConnect(rawList) {
-    if (!Array.isArray(rawList) || rawList.length === 0) return;
+    if (!Array.isArray(rawList)) return;
     const remoteTorrents = mapRemoteTorrentList(rawList);
+    lastRemoteTorrents = remoteTorrents;
+    if (remoteTorrents.length === 0) return;
     reconcileRemoteTorrents(remoteTorrents, false);
   }
 
