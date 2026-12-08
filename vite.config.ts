@@ -1,8 +1,40 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import {execFileSync} from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+
+function normalizeProvenanceToken(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed ? trimmed : null;
+}
+
+function resolveCommitSha(): string | null {
+  const fromEnv =
+    normalizeProvenanceToken(process.env.GITHUB_SHA) ||
+    normalizeProvenanceToken(process.env.SECRETAREA_COMMIT_SHA) ||
+    normalizeProvenanceToken(process.env.VERCEL_GIT_COMMIT_SHA);
+  if (fromEnv && /^[0-9a-f]{7,64}$/i.test(fromEnv)) {
+    return fromEnv.toLowerCase();
+  }
+  try {
+    const gitOut = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: __dirname,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 2000,
+    })
+      .toString('utf8')
+      .trim();
+    if (/^[0-9a-f]{7,64}$/i.test(gitOut)) {
+      return gitOut.toLowerCase();
+    }
+  } catch {
+    // .git is absent in non-git archives/workspaces
+  }
+  return null;
+}
 
 export default defineConfig(() => {
   const pkgJson = JSON.parse(
@@ -63,16 +95,17 @@ export default defineConfig(() => {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
           if (fs.existsSync(distDir)) {
+            const buildMeta = {
+              version: APP_VERSION,
+              builtAt: new Date().toISOString(),
+              commitSha: resolveCommitSha(),
+              workflowRunId: normalizeProvenanceToken(process.env.GITHUB_RUN_ID),
+              workflowRunAttempt: normalizeProvenanceToken(process.env.GITHUB_RUN_ATTEMPT),
+              buildRef: normalizeProvenanceToken(process.env.GITHUB_REF_NAME),
+            };
             fs.writeFileSync(
               path.resolve(distDir, 'build-meta.json'),
-              JSON.stringify(
-                {
-                  version: APP_VERSION,
-                  builtAt: new Date().toISOString(),
-                },
-                null,
-                2
-              ),
+              JSON.stringify(buildMeta, null, 2),
               'utf8'
             );
           }

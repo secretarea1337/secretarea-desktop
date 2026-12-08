@@ -1,4 +1,8 @@
-import type { EffectivePerformanceConfig, InternalPerfMetricsSnapshot } from '../types';
+import type {
+  DiskDriveSpaceInfo,
+  EffectivePerformanceConfig,
+  InternalPerfMetricsSnapshot,
+} from '../types';
 
 export type DesktopUpdateStatus =
   | 'idle'
@@ -84,6 +88,7 @@ export interface DesktopSystemSpecsPayload {
   freeSpaceGB: number | null;
   totalSpaceGB: number | null;
   spaceDrive: string | null;
+  diskDrives?: DiskDriveSpaceInfo[];
   detectedAt: string;
 }
 

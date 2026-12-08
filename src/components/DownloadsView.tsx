@@ -33,6 +33,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type {
+  DiskDriveSpaceInfo,
   DownloadEngineType,
   DownloadHistoryRecord,
   DownloadHistoryStatus,
@@ -87,6 +88,9 @@ interface DownloadsViewProps {
   historyRecords?: DownloadHistoryRecord[];
   isDesktopApp: boolean;
   freeSpaceGB?: number | null;
+  totalSpaceGB?: number | null;
+  spaceDrive?: string | null;
+  diskDrives?: DiskDriveSpaceInfo[];
   language?: AppLanguage;
   reduceVisualEffects?: boolean;
   onStartDownload: (payload: StartDownloadPayload) => Promise<void> | void;
@@ -586,6 +590,9 @@ export function DownloadsView({
   historyRecords = [],
   isDesktopApp,
   freeSpaceGB = null,
+  totalSpaceGB = null,
+  spaceDrive = null,
+  diskDrives = [],
   language = 'en',
   reduceVisualEffects = false,
   onStartDownload,
@@ -634,6 +641,54 @@ export function DownloadsView({
   const [confirmClearHistoryMode, setConfirmClearHistoryMode] = useState<'selected' | 'all' | null>(
     null
   );
+
+  const normalizedDrives = useMemo<DiskDriveSpaceInfo[]>(() => {
+    if (Array.isArray(diskDrives) && diskDrives.length > 0) {
+      return diskDrives.filter((d) => d && typeof d.freeSpaceGB === 'number' && Number.isFinite(d.freeSpaceGB));
+    }
+    if (freeSpaceGB !== null && Number.isFinite(freeSpaceGB)) {
+      const label = spaceDrive || '';
+      return [
+        {
+          id: label || 'default',
+          label,
+          mount: label,
+          freeSpaceGB,
+          totalSpaceGB: totalSpaceGB && Number.isFinite(totalSpaceGB) ? totalSpaceGB : 0,
+          isDownloadDrive: true,
+        },
+      ];
+    }
+    return [];
+  }, [diskDrives, freeSpaceGB, totalSpaceGB, spaceDrive]);
+
+  const defaultDriveId = useMemo(() => {
+    if (normalizedDrives.length === 0) return '';
+    const marked = normalizedDrives.find((d) => d.isDownloadDrive);
+    if (marked) return marked.id;
+    if (spaceDrive) {
+      const byName = normalizedDrives.find(
+        (d) => d.label.toUpperCase() === spaceDrive.toUpperCase()
+      );
+      if (byName) return byName.id;
+    }
+    return normalizedDrives[0].id;
+  }, [normalizedDrives, spaceDrive]);
+
+  const [selectedDriveId, setSelectedDriveId] = useState<string>(defaultDriveId);
+
+  useEffect(() => {
+    setSelectedDriveId(defaultDriveId);
+  }, [snapshot.downloadFolder, defaultDriveId]);
+
+  const activeDrive = useMemo(() => {
+    if (normalizedDrives.length === 0) return null;
+    return (
+      normalizedDrives.find((d) => d.id === selectedDriveId) ||
+      normalizedDrives.find((d) => d.id === defaultDriveId) ||
+      normalizedDrives[0]
+    );
+  }, [normalizedDrives, selectedDriveId, defaultDriveId]);
 
   const handleRequestRemove = (id: string, deleteFiles = false, confirmed = false) => {
     if (deleteFiles && confirmed) {
@@ -1377,19 +1432,58 @@ export function DownloadsView({
             </div>
           </div>
 
-          <div className="sa-ps5-subpanel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-3.5 sm:p-4">
-            <div className="text-[11.5px] font-medium text-slate-500 dark:text-[#8b9bb4] flex items-center gap-1.5">
-              <HardDrive className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.metricFreeDisk}</span>
+          <div className="sa-ps5-subpanel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-3.5 sm:p-4 min-w-0">
+            <div className="text-[11.5px] font-medium text-slate-500 dark:text-[#8b9bb4] flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <HardDrive className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.metricFreeDisk}</span>
+              </span>
+              {normalizedDrives.length > 1 ? (
+                <select
+                  aria-label={t.metricFreeDisk}
+                  dir="ltr"
+                  value={activeDrive?.id || ''}
+                  onChange={(e) => setSelectedDriveId(e.target.value)}
+                  className="text-[11px] font-mono-tabular font-semibold bg-slate-100 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.1] rounded-md px-1.5 py-0.5 text-slate-700 dark:text-[#cbd5e1] cursor-pointer focus:outline-none focus:border-[var(--sa-accent)] max-w-[118px] truncate shrink-0"
+                >
+                  {normalizedDrives.map((drive) => (
+                    <option key={drive.id} value={drive.id}>
+                      {drive.label ? `${drive.label} · ${drive.freeSpaceGB.toFixed(1)} GB` : `${drive.freeSpaceGB.toFixed(1)} GB`}
+                    </option>
+                  ))}
+                </select>
+              ) : activeDrive?.label ? (
+                <span dir="ltr" className="text-[11px] font-mono-tabular text-slate-500 dark:text-[#7f91a8] shrink-0">
+                  {activeDrive.label}
+                </span>
+              ) : null}
             </div>
             <div
               dir="ltr"
-              className="mt-1 text-xl font-bold font-mono-tabular text-slate-900 dark:text-white text-start"
+              className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-start"
             >
-              {freeSpaceGB !== null && Number.isFinite(freeSpaceGB)
-                ? `${freeSpaceGB.toFixed(1)} GB`
-                : '—'}
+              <span className="text-xl font-bold font-mono-tabular text-slate-900 dark:text-white">
+                {activeDrive ? `${activeDrive.freeSpaceGB.toFixed(1)} GB` : '—'}
+              </span>
+              {activeDrive && activeDrive.totalSpaceGB > 0 && (
+                <span className="text-[11.5px] font-mono-tabular text-slate-500 dark:text-[#8b9bb4]">
+                  / {activeDrive.totalSpaceGB} GB
+                </span>
+              )}
             </div>
+            {normalizedDrives.length > 1 && (
+              <div
+                dir="ltr"
+                title={normalizedDrives
+                  .map((d) => `${d.label || d.mount} ${d.freeSpaceGB.toFixed(1)} GB`)
+                  .join(' · ')}
+                className="mt-1 text-[11px] font-mono-tabular text-slate-500 dark:text-[#7f91a8] truncate text-start"
+              >
+                {normalizedDrives
+                  .map((d) => `${d.label || d.mount} ${d.freeSpaceGB.toFixed(1)} GB`)
+                  .join(' · ')}
+              </div>
+            )}
           </div>
         </div>
 

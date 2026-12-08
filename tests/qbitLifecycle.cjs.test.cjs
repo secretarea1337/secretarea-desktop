@@ -1740,5 +1740,215 @@ test('19. Zero-human self-heal: qBittorrent running stuck on missing LegalNotice
   }
 });
 
+test('20. Saving wrong qBittorrent port/credentials fails fast, supports clearPassword/clearApiKey, and recovers cleanly on immediate re-save', async () => {
+  const srv = await startMockQbitWebUiServer({ username: 'admin', password: 'right-password' });
+  const envFixture = createMockEnvAndFs({
+    platform: 'linux',
+    fakeBinaryPath: '/usr/bin/qbittorrent',
+    iniContent: `[Preferences]\nWebUI\\Enabled=true\nWebUI\\Port=${srv.port}\n`,
+  });
 
+  try {
+    const unusedPort = await getFreeUnusedPort();
+    const dm = createDownloadManager({
+      userDataPath: envFixture.userDataDir,
+      platformOverride: 'linux',
+      fsModule: envFixture.fakeFs,
+      osModule: envFixture.fakeOs,
+      envOverride: envFixture.env,
+      readSettings: () => ({ downloadFolder: envFixture.tempDir }),
+      // Simulate realistic large backoff delays — fromSaveConfig must cap wait fast!
+      backoffDelaysMs: [1500, 3000, 5000],
+      maxStartupWaitMs: 35000,
+      execFileFn: (file, _args, _opts, cb) => {
+        if (file === 'pgrep') return cb(null, '6060\n', '');
+        return cb(new Error('not found'), '', '');
+      },
+    });
 
+    // 1. User accidentally saves wrong port + wrong password -> must fail fast (< 2.5s, NOT 35s)
+    const t0 = Date.now();
+    const wrongPortSnap = await dm.saveTorrentConfig({
+      enabled: true,
+      host: '127.0.0.1',
+      port: unusedPort,
+      username: 'admin',
+      password: 'wrong-password',
+      apiKey: 'wrong_key',
+    });
+    const elapsedMs = Date.now() - t0;
+    assert.ok(elapsedMs < 2500, `Wrong port saveTorrentConfig took ${elapsedMs}ms (should fail fast)`);
+    assert.equal(wrongPortSnap.torrentConnected, false);
+    assert.equal(wrongPortSnap.torrentConfig.hasSavedPassword, true);
+    assert.equal(wrongPortSnap.torrentConfig.hasSavedApiKey, true);
+
+    // 2. User clears wrong password/apiKey via clearPassword/clearApiKey
+    const clearedSnap = await dm.saveTorrentConfig({
+      enabled: true,
+      host: '127.0.0.1',
+      port: srv.port,
+      username: 'admin',
+      clearPassword: true,
+      clearApiKey: true,
+    });
+    assert.equal(clearedSnap.torrentConfig.hasSavedPassword, false);
+    assert.equal(clearedSnap.torrentConfig.hasSavedApiKey, false);
+    assert.equal(clearedSnap.torrentConnected, false);
+    assert.equal(clearedSnap.torrentConnectionState, 'auth_required');
+
+    // 3. User fires two overlapping saves (wrong password then immediately correct password)
+    const firstSave = dm.saveTorrentConfig({
+      enabled: true,
+      host: '127.0.0.1',
+      port: srv.port,
+      username: 'admin',
+      password: 'still-wrong',
+    });
+    const secondSave = dm.saveTorrentConfig({
+      enabled: true,
+      host: '127.0.0.1',
+      port: srv.port,
+      username: 'admin',
+      password: 'right-password',
+    });
+
+    await firstSave;
+    const finalSnap = await secondSave;
+    assert.equal(finalSnap.torrentConnected, true, 'Latest valid saveTorrentConfig must succeed and connect');
+    assert.equal(finalSnap.torrentConnectionState, 'connected');
+    assert.equal(dm.getSnapshot().torrentConnected, true);
+
+    await dm.shutdown();
+  } finally {
+    await srv.close();
+    envFixture.cleanup();
+  }
+});
+
+test('21. Linux Flatpak qBittorrent compatibility: Flatpak config priority, unreadable EACCES surface, flatpak info version, flatpak ps detection, and flatpak kill stop', async () => {
+  const flatpakExport = '/var/lib/flatpak/exports/bin/org.qbittorrent.qBittorrent';
+  const envFixture = createMockEnvAndFs({
+    platform: 'linux',
+    fakeBinaryPath: flatpakExport,
+    // Pre-populate stale native ~/.config file so Flatpak priority MUST win
+    iniContent: '[Preferences]\nWebUI\\Enabled=false\nWebUI\\Port=9999\n',
+  });
+
+  try {
+    const flatpakConfPath = path.posix.join(
+      envFixture.env.HOME,
+      '.var',
+      'app',
+      'org.qbittorrent.qBittorrent',
+      'config',
+      'qBittorrent',
+      'qBittorrent.conf'
+    );
+    fs.mkdirSync(path.dirname(flatpakConfPath), { recursive: true });
+    fs.writeFileSync(
+      flatpakConfPath,
+      '[Preferences]\nWebUI\\Enabled=true\nWebUI\\Address=127.0.0.1\nWebUI\\Port=8085\nWebUI\\Username=flatpakuser\n',
+      'utf8'
+    );
+
+    const inspected = qbitLifecycle.inspectQbitWebUiConfig({
+      platform: 'linux',
+      fsModule: envFixture.fakeFs,
+      osModule: envFixture.fakeOs,
+      env: envFixture.env,
+    });
+    assert.equal(inspected.iniPath, flatpakConfPath, 'Flatpak .var/app config must take precedence when only Flatpak qBittorrent is installed');
+    assert.equal(inspected.configFound, true);
+    assert.equal(inspected.webUiEnabled, true);
+    assert.equal(inspected.port, 8085);
+    assert.equal(inspected.username, 'flatpakuser');
+
+    // EACCES unreadable .conf file surfaces readError honestly instead of silent success
+    const eaccesFs = new Proxy(envFixture.fakeFs, {
+      get(target, prop) {
+        if (prop === 'readFileSync') {
+          return () => {
+            const err = new Error('EACCES: permission denied');
+            err.code = 'EACCES';
+            throw err;
+          };
+        }
+        return target[prop];
+      },
+    });
+    const unreadable = qbitLifecycle.inspectQbitWebUiConfig({
+      platform: 'linux',
+      fsModule: eaccesFs,
+      osModule: envFixture.fakeOs,
+      env: envFixture.env,
+    });
+    assert.equal(unreadable.configFound, false);
+    assert.equal(unreadable.readError, 'EACCES');
+
+    // Flatpak version parsing via `flatpak info org.qbittorrent.qBittorrent`
+    const detected = await qbitLifecycle.detectInstalledQbitPaths({
+      platform: 'linux',
+      fsModule: envFixture.fakeFs,
+      osModule: envFixture.fakeOs,
+      env: envFixture.env,
+      execFilePromise: async (file, args) => {
+        if (file === 'flatpak' && args[0] === 'info') {
+          return {
+            ok: true,
+            stdout: '        ID: org.qbittorrent.qBittorrent\n   Version: 5.0.4\n',
+            stderr: '',
+          };
+        }
+        return { ok: false, stdout: '', stderr: '' };
+      },
+    });
+    assert.equal(detected.installed, true);
+    assert.equal(detected.isFlatpak, true);
+    assert.equal(detected.executablePath, flatpakExport);
+    assert.equal(detected.installedVersion, '5.0.4');
+
+    // Flatpak running detection via `flatpak ps` + graceful stop via `flatpak kill`
+    let flatpakRunning = true;
+    const stopCalls = [];
+    const runningStatus = await qbitLifecycle.detectQbitProcessStatus({
+      platform: 'linux',
+      execFilePromise: async (file, args) => {
+        if (file === 'flatpak' && args[0] === 'ps' && flatpakRunning) {
+          return {
+            ok: true,
+            stdout: 'org.qbittorrent.qBittorrent\t7421\n',
+            stderr: '',
+          };
+        }
+        return { ok: false, stdout: '', stderr: '' };
+      },
+    });
+    assert.equal(runningStatus.running, true);
+    assert.equal(runningStatus.viaFlatpak, true);
+    assert.equal(runningStatus.processes[0].pid, 7421);
+
+    const stopRes = await qbitLifecycle.stopQbitProcessGracefully({
+      platform: 'linux',
+      timeoutMs: 800,
+      execFilePromise: async (file, args) => {
+        stopCalls.push({ file, args });
+        if (file === 'flatpak' && args[0] === 'kill') {
+          flatpakRunning = false;
+          return { ok: true, stdout: '', stderr: '' };
+        }
+        if (file === 'flatpak' && args[0] === 'ps' && flatpakRunning) {
+          return { ok: true, stdout: 'org.qbittorrent.qBittorrent\t7421\n', stderr: '' };
+        }
+        return { ok: false, stdout: '', stderr: '' };
+      },
+    });
+    assert.equal(stopRes.ok, true);
+    assert.equal(stopRes.stopped, true);
+    assert.ok(
+      stopCalls.some((c) => c.file === 'flatpak' && c.args[0] === 'kill' && c.args[1] === 'org.qbittorrent.qBittorrent'),
+      'Should invoke flatpak kill org.qbittorrent.qBittorrent for Flatpak instances'
+    );
+  } finally {
+    envFixture.cleanup();
+  }
+});

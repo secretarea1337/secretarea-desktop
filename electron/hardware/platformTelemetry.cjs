@@ -11,6 +11,74 @@ const METRIC_AVAILABILITY_STATES = Object.freeze([
   'detection_failed',
 ]);
 
+const LINUX_VIRTUAL_FS_TYPES = new Set([
+  'squashfs',
+  'tmpfs',
+  'devtmpfs',
+  'proc',
+  'sysfs',
+  'efivarfs',
+  'fuse.portal',
+  'fuse.gvfsd-fuse',
+  'bpf',
+  'tracefs',
+  'debugfs',
+  'securityfs',
+  'cgroup',
+  'cgroup2',
+  'pstore',
+  'autofs',
+  'devpts',
+  'mqueue',
+  'hugetlbfs',
+  'ramfs',
+  'configfs',
+  'binfmt_misc',
+  'fusectl',
+  'nsfs',
+  'rpc_pipefs',
+]);
+
+function isRealUserMount(vol, platform = process.platform) {
+  if (!vol || !Number.isFinite(Number(vol.size)) || Number(vol.size) <= 0) return false;
+  const mount = String(vol.mount || '').trim();
+  if (!mount) return false;
+  const fsType = String(vol.type || '').trim().toLowerCase();
+
+  if (platform === 'linux') {
+    if (
+      LINUX_VIRTUAL_FS_TYPES.has(fsType) ||
+      (fsType === 'overlay' && mount !== '/') ||
+      mount.startsWith('/snap') ||
+      mount.startsWith('/boot/efi') ||
+      mount === '/proc' ||
+      mount.startsWith('/proc/') ||
+      mount === '/sys' ||
+      mount.startsWith('/sys/') ||
+      mount === '/dev' ||
+      mount.startsWith('/dev/') ||
+      mount.startsWith('/run/user/') ||
+      mount.startsWith('/run/snapd') ||
+      mount.startsWith('/run/lock') ||
+      mount.startsWith('/run/credentials')
+    ) {
+      return false;
+    }
+  } else if (platform === 'darwin') {
+    if (
+      fsType === 'devfs' ||
+      fsType === 'autofs' ||
+      mount === '/dev' ||
+      /^\/System\/Volumes\/(VM|Preboot|Update|xarts|iSCPreboot|Hardware|FieldService|Recovery|Basebits|Data\/home)/i.test(
+        mount
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function runExecSafe(cmd, args, timeoutMs = 2800) {
   return new Promise((resolve) => {
     execFile(
@@ -634,6 +702,7 @@ function buildMetricAvailability({
 
 module.exports = {
   METRIC_AVAILABILITY_STATES,
+  isRealUserMount,
   parseMacVmStatOutput,
   parseMacSysctlOutput,
   parseMacSystemProfilerDisplaysJson,

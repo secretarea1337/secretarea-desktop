@@ -6,11 +6,18 @@ const os = require('os');
 const https = require('https');
 const { fileURLToPath } = require('url');
 const { execFile } = require('child_process');
+let siLib = null;
+try {
+  siLib = require('systeminformation');
+} catch {
+  siLib = null;
+}
 const { createDownloadManager, isPrivateOrLoopbackHostname } = require('./downloadManager.cjs');
 const { createQbitSetupManager } = require('./qbitSetupManager.cjs');
 const { createAria2Manager } = require('./aria2Manager.cjs');
 const { createComponentManager, SETUP_SCHEMA_VERSION } = require('./componentManager.cjs');
 const { createHardwareMonitor } = require('./hardwareMonitor.cjs');
+const { isRealUserMount } = require('./hardware/platformTelemetry.cjs');
 const { registerDealsNetworkBridge } = require('./deals/dealsNetworkBridge.cjs');
 const { createDealsCredentialsManager } = require('./deals/dealsCredentialsManager.cjs');
 const {
@@ -33,10 +40,6 @@ const GITHUB_REPO = 'secretarea-desktop';
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
-}
-
-if (process.platform === 'linux') {
-  app.commandLine.appendSwitch('enable-transparent-visuals');
 }
 
 let mainWindow = null;
@@ -84,6 +87,7 @@ function stripHtmlNotes(rawNotes) {
   }
 
   const text = combined
+    .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|li|div|h[1-6])>/gi, '\n')
     .replace(/<li[^>]*>/gi, '• ')
@@ -239,6 +243,9 @@ function readBundledBuildMeta() {
   }
   let version = readPackageVersion();
   let builtAt = null;
+  let commitSha = null;
+  let workflowRunId = null;
+  let workflowRunAttempt = null;
   try {
     if (fs.existsSync(PACKAGED_BUILD_META)) {
       const parsed = JSON.parse(fs.readFileSync(PACKAGED_BUILD_META, 'utf8'));
@@ -247,6 +254,19 @@ function readBundledBuildMeta() {
       }
       if (parsed && typeof parsed.builtAt === 'string' && parsed.builtAt.trim()) {
         builtAt = parsed.builtAt.trim();
+      }
+      if (parsed && typeof parsed.commitSha === 'string' && parsed.commitSha.trim()) {
+        commitSha = parsed.commitSha.trim().toLowerCase();
+      }
+      if (parsed && typeof parsed.workflowRunId === 'string' && parsed.workflowRunId.trim()) {
+        workflowRunId = parsed.workflowRunId.trim();
+      }
+      if (
+        parsed &&
+        typeof parsed.workflowRunAttempt === 'string' &&
+        parsed.workflowRunAttempt.trim()
+      ) {
+        workflowRunAttempt = parsed.workflowRunAttempt.trim();
       }
     }
   } catch {
@@ -263,7 +283,13 @@ function readBundledBuildMeta() {
       builtAt = null;
     }
   }
-  cachedBundledBuildMeta = { version, builtAt };
+  cachedBundledBuildMeta = {
+    version,
+    builtAt,
+    commitSha,
+    workflowRunId,
+    workflowRunAttempt,
+  };
   return cachedBundledBuildMeta;
 }
 
@@ -276,6 +302,9 @@ function reconcileUpdaterAndHistoryAtStartup() {
     settings: persisted,
     currentVersion: readPackageVersion(),
     currentBuiltAt: buildMeta.builtAt,
+    currentCommitSha: buildMeta.commitSha,
+    currentWorkflowRunId: buildMeta.workflowRunId,
+    currentWorkflowRunAttempt: buildMeta.workflowRunAttempt,
     resetEpoch: UPDATE_HISTORY_RESET_EPOCH,
   });
   if (result.shouldClearCaches) {
@@ -370,10 +399,16 @@ function configureAutoUpdater() {
     const evalResult = evaluateUpdateAvailability({
       currentVersion: updateState.currentVersion,
       currentBuiltAt: buildMeta.builtAt,
+      currentCommitSha: buildMeta.commitSha,
+      currentWorkflowRunId: buildMeta.workflowRunId,
+      currentWorkflowRunAttempt: buildMeta.workflowRunAttempt,
       installedSignature: persisted.installedReleaseSignature || null,
       remoteVersion: candidate.version || updateInfo.version,
       remoteSha512: candidate.sha512,
       remoteReleaseDate: candidate.releaseDate,
+      remoteCommitSha: candidate.commitSha,
+      remoteWorkflowRunId: candidate.workflowRunId,
+      remoteWorkflowRunAttempt: candidate.workflowRunAttempt,
       allowDowngrade: true,
       allowSameVersion: true,
     });
@@ -473,8 +508,14 @@ function configureAutoUpdater() {
             .trim(),
         previousVersion: readPackageVersion(),
         previousBuiltAt: buildMeta.builtAt || null,
+        previousCommitSha: buildMeta.commitSha || null,
+        previousWorkflowRunId: buildMeta.workflowRunId || null,
         sha512: candidate.sha512 || lastEvaluatedCandidate?.sha512 || null,
         releaseDate: candidate.releaseDate || lastEvaluatedCandidate?.releaseDate || null,
+        commitSha: candidate.commitSha || lastEvaluatedCandidate?.commitSha || null,
+        workflowRunId: candidate.workflowRunId || lastEvaluatedCandidate?.workflowRunId || null,
+        workflowRunAttempt:
+          candidate.workflowRunAttempt || lastEvaluatedCandidate?.workflowRunAttempt || null,
         downloadedAt: new Date().toISOString(),
       },
     });
@@ -614,10 +655,16 @@ async function runUpdateCheck({ manual }) {
         const evalResult = evaluateUpdateAvailability({
           currentVersion: updateState.currentVersion,
           currentBuiltAt: buildMeta.builtAt,
+          currentCommitSha: buildMeta.commitSha,
+          currentWorkflowRunId: buildMeta.workflowRunId,
+          currentWorkflowRunAttempt: buildMeta.workflowRunAttempt,
           installedSignature: persisted.installedReleaseSignature || null,
           remoteVersion: latestVer,
           remoteSha512: ghSig.sha512,
           remoteReleaseDate: ghSig.releaseDate,
+          remoteCommitSha: ghSig.commitSha,
+          remoteWorkflowRunId: ghSig.workflowRunId,
+          remoteWorkflowRunAttempt: ghSig.workflowRunAttempt,
           allowDowngrade: true,
           allowSameVersion: true,
         });
@@ -1616,41 +1663,199 @@ function getFriendlyOsName() {
   return `Linux ${rel} (${os.arch()})`;
 }
 
-function getDiskSpaceInfo() {
-  let targetPath = process.cwd();
-  try {
-    targetPath = app.getPath('downloads') || app.getPath('userData') || process.cwd();
-  } catch {
-    // fallback cwd
+function resolvePreferredDiskTargetPath(preferredPath = null) {
+  const persisted = readDesktopLauncherSettings();
+  const candidates = [
+    preferredPath,
+    downloadManager && typeof downloadManager.getSnapshot === 'function'
+      ? downloadManager.getSnapshot()?.downloadFolder
+      : null,
+    persisted?.downloadFolder,
+  ];
+  for (const raw of candidates) {
+    if (typeof raw === 'string' && raw.trim()) {
+      return raw.trim();
+    }
   }
-  const parsedRoot = path.parse(targetPath).root || targetPath;
-  const spaceDrive =
-    process.platform === 'win32'
-      ? parsedRoot.replace(/[\\/]+$/, '') || 'C:'
-      : parsedRoot;
+  try {
+    return app.getPath('downloads') || app.getPath('userData') || process.cwd();
+  } catch {
+    return process.cwd();
+  }
+}
 
+function findExistingAncestorPath(targetPath) {
+  let current = typeof targetPath === 'string' && targetPath.trim() ? path.resolve(targetPath.trim()) : process.cwd();
+  for (let i = 0; i < 24; i += 1) {
+    try {
+      if (fs.existsSync(current)) return current;
+    } catch {
+      // keep walking up
+    }
+    const parent = path.dirname(current);
+    if (!parent || parent === current) break;
+    current = parent;
+  }
+  return process.cwd();
+}
+
+function normalizeDriveRootAndLabel(rawTarget) {
+  const parsedRoot = path.parse(String(rawTarget || '')).root || String(rawTarget || '/');
+  if (process.platform === 'win32') {
+    const cleanLetter = parsedRoot.replace(/[\\/]+$/, '').toUpperCase() || 'C:';
+    return {
+      id: cleanLetter,
+      label: cleanLetter,
+      mount: `${cleanLetter}\\`,
+    };
+  }
+  const cleanMount = parsedRoot || '/';
+  return {
+    id: cleanMount,
+    label: cleanMount,
+    mount: cleanMount,
+  };
+}
+
+function statfsPath(probePath) {
   try {
     if (typeof fs.statfsSync === 'function') {
-      const stat = fs.statfsSync(targetPath);
+      const stat = fs.statfsSync(probePath);
       const bsize = Number(stat.bsize || 0);
       const bavail = Number(stat.bavail || 0);
       const blocks = Number(stat.blocks || 0);
-      if (bsize > 0) {
+      if (bsize > 0 && blocks > 0) {
         return {
-          spaceDrive,
           freeSpaceGB: Number(((bavail * bsize) / (1024 ** 3)).toFixed(1)),
-          totalSpaceGB: Math.round((blocks * bsize) / (1024 ** 3)),
+          totalSpaceGB: Math.max(1, Math.round((blocks * bsize) / (1024 ** 3))),
         };
       }
     }
   } catch {
     // ignore statfs error
   }
+  return { freeSpaceGB: null, totalSpaceGB: null };
+}
 
+function getDiskSpaceInfo(preferredPath = null) {
+  const targetPath = resolvePreferredDiskTargetPath(preferredPath);
+  const existingPath = findExistingAncestorPath(targetPath);
+  const { label: spaceDrive } = normalizeDriveRootAndLabel(targetPath);
+  const { freeSpaceGB, totalSpaceGB } = statfsPath(existingPath);
   return {
     spaceDrive,
-    freeSpaceGB: null,
-    totalSpaceGB: null,
+    freeSpaceGB,
+    totalSpaceGB,
+  };
+}
+
+// Drive mount filtering uses shared isRealUserMount(vol, process.platform) from platformTelemetry.cjs
+
+async function getAllDiskSpaceInfo(preferredPath = null) {
+  const targetPath = resolvePreferredDiskTargetPath(preferredPath);
+  const baseInfo = getDiskSpaceInfo(targetPath);
+  const drivesMap = new Map();
+
+  let fsList = [];
+  if (siLib && typeof siLib.fsSize === 'function') {
+    let timer = null;
+    try {
+      const res = await Promise.race([
+        siLib.fsSize().catch(() => []),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve([]), 2500);
+        }),
+      ]);
+      if (Array.isArray(res)) {
+        fsList = res;
+      }
+    } catch {
+      fsList = [];
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  for (const vol of fsList) {
+    if (!isRealUserMount(vol, process.platform)) continue;
+    const rawMount = String(vol.mount || '').trim();
+    if (!rawMount) continue;
+    const isWin = process.platform === 'win32';
+    const winMatch = rawMount.match(/^([A-Za-z]:)/);
+    const id = isWin && winMatch ? winMatch[1].toUpperCase() : rawMount;
+    const mount = isWin && winMatch ? `${id}\\` : rawMount;
+    const totalBytes = Number(vol.size || 0);
+    const availableBytes = Number.isFinite(Number(vol.available))
+      ? Number(vol.available)
+      : Math.max(0, totalBytes - Number(vol.used || 0));
+    if (totalBytes <= 0) continue;
+
+    const freeSpaceGB = Number((Math.max(0, availableBytes) / (1024 ** 3)).toFixed(1));
+    const totalSpaceGB = Math.max(1, Math.round(totalBytes / (1024 ** 3)));
+    const existing = drivesMap.get(id);
+    if (!existing || totalSpaceGB > existing.totalSpaceGB) {
+      drivesMap.set(id, {
+        id,
+        label: id,
+        mount,
+        freeSpaceGB,
+        totalSpaceGB,
+        isDownloadDrive: false,
+      });
+    }
+  }
+
+  // Match or insert active download folder's drive accurately
+  const normalizedTarget = path.resolve(findExistingAncestorPath(targetPath));
+  let matchedDownloadId = null;
+  if (process.platform === 'win32') {
+    const winTarget = normalizedTarget.match(/^([A-Za-z]:)/);
+    if (winTarget) matchedDownloadId = winTarget[1].toUpperCase();
+  } else {
+    let bestLen = -1;
+    for (const d of drivesMap.values()) {
+      const m = d.mount;
+      const matches =
+        m === '/' ||
+        normalizedTarget === m ||
+        normalizedTarget.startsWith(m.endsWith('/') ? m : `${m}/`);
+      if (matches && m.length > bestLen) {
+        bestLen = m.length;
+        matchedDownloadId = d.id;
+      }
+    }
+  }
+
+  if (matchedDownloadId && drivesMap.has(matchedDownloadId)) {
+    const entry = drivesMap.get(matchedDownloadId);
+    entry.isDownloadDrive = true;
+    if (baseInfo.freeSpaceGB !== null) entry.freeSpaceGB = baseInfo.freeSpaceGB;
+    if (baseInfo.totalSpaceGB !== null) entry.totalSpaceGB = baseInfo.totalSpaceGB;
+  } else if (baseInfo.freeSpaceGB !== null && baseInfo.totalSpaceGB !== null) {
+    const norm = normalizeDriveRootAndLabel(targetPath);
+    drivesMap.set(norm.id, {
+      id: norm.id,
+      label: norm.label,
+      mount: norm.mount,
+      freeSpaceGB: baseInfo.freeSpaceGB,
+      totalSpaceGB: baseInfo.totalSpaceGB,
+      isDownloadDrive: true,
+    });
+    matchedDownloadId = norm.id;
+  }
+
+  const diskDrives = Array.from(drivesMap.values()).sort((a, b) => {
+    if (a.label === '/' && b.label !== '/') return -1;
+    if (b.label === '/' && a.label !== '/') return 1;
+    return a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
+  });
+
+  const activeDrive = diskDrives.find((d) => d.isDownloadDrive) || diskDrives[0] || null;
+  return {
+    spaceDrive: activeDrive ? activeDrive.label : baseInfo.spaceDrive,
+    freeSpaceGB: activeDrive ? activeDrive.freeSpaceGB : baseInfo.freeSpaceGB,
+    totalSpaceGB: activeDrive ? activeDrive.totalSpaceGB : baseInfo.totalSpaceGB,
+    diskDrives,
   };
 }
 
@@ -1913,7 +2118,7 @@ async function getSystemSpecs(forceRefresh = false) {
     await pendingHardwarePromise;
   }
 
-  const disk = getDiskSpaceInfo();
+  const disk = await getAllDiskSpaceInfo();
   const fallbackMem = os.totalmem();
   const fallbackCores = os.cpus()?.length || 0;
   return {
@@ -1965,7 +2170,6 @@ function parseSafeExternalUrl(targetUrl) {
 
 function createWindow(options = {}) {
   const startHidden = Boolean(options.startHidden);
-  const isTransparentOsPlatform = process.platform === 'linux' || process.platform === 'darwin';
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
@@ -1973,8 +2177,8 @@ function createWindow(options = {}) {
     minHeight: 620,
     title: 'SecretArea',
     icon: resolveAppIcon(),
-    transparent: isTransparentOsPlatform,
-    backgroundColor: isTransparentOsPlatform ? '#00000000' : '#0e141b',
+    transparent: false,
+    backgroundColor: '#0e141b',
     autoHideMenuBar: true,
     fullScreenable: true,
     show: false,

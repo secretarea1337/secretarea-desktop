@@ -1341,5 +1341,260 @@ test('componentManager & FirstLaunchOnboarding structural audit: skip/retry life
     onboardingSrc.includes('effectiveSnapshot.summary.readyCount === effectiveSnapshot.summary.total'),
     'Final step status badge must only report readyStatusDone when all components are ready'
   );
+  assert.ok(
+    onboardingSrc.includes('supportsAutoInstall') && onboardingSrc.includes('manualInstallCommand'),
+    'FirstLaunchOnboarding must gate install/update actions with supportsAutoInstall/manualInstallCommand'
+  );
 });
+
+test('aria2 real RPC verification audit: live handshake vs daemon_stopped, verifiedBinaryMeta binding, timeout/crash states, no duplicate daemons, Linux manual UX, and secret redaction', async (t) => {
+  const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'sa-aria2-rpc-'));
+  t.after(async () => {
+    await fsp.rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  const binDir = path.join(tmpRoot, 'bin');
+  await fsp.mkdir(binDir, { recursive: true });
+  const fakeLinuxBin = path.join(binDir, 'aria2c');
+  await fsp.writeFile(
+    fakeLinuxBin,
+    Buffer.concat([Buffer.from('#!/bin/sh\necho aria2c\n', 'utf8'), Buffer.alloc(260 * 1024, 0x20)])
+  );
+
+  // 1) Linux missing binary -> manual_required guidance, not Failed, with apt command
+  let persistedLinuxMissing = {};
+  const missingLinuxMgr = createAria2Manager({
+    getUserDataPath: () => path.join(tmpRoot, 'ud-linux-missing'),
+    platformOverride: 'linux',
+    archOverride: 'x64',
+    envOverride: { PATH: path.join(tmpRoot, 'empty-path') },
+    readSettings: () => persistedLinuxMissing,
+    writeSettings: (patch) => {
+      persistedLinuxMissing = { ...persistedLinuxMissing, ...patch };
+    },
+    fetchFn: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: 'release-1.37.0',
+        html_url: 'https://github.com/aria2/aria2/releases/tag/release-1.37.0',
+        assets: [],
+      }),
+    }),
+  });
+  const missingCheck = await missingLinuxMgr.checkStatus({ force: true });
+  assert.equal(missingCheck.installed, false);
+  assert.equal(missingCheck.actionNeeded, 'manual_required');
+  assert.equal(missingCheck.supportsAutoInstall, false);
+  assert.ok(missingCheck.manualInstallCommand);
+  const manualAttempt = await missingLinuxMgr.installOrUpdate({ userConfirmed: true, mode: 'install' });
+  assert.equal(manualAttempt.manualRequired, true);
+  assert.notEqual(manualAttempt.state.stage, 'error');
+
+  const cmMissing = createComponentManager({
+    readSettings: () => persistedLinuxMissing,
+    writeSettings: (patch) => {
+      persistedLinuxMissing = { ...persistedLinuxMissing, ...patch };
+    },
+    aria2Manager: missingLinuxMgr,
+    platformOverride: 'linux',
+    appVersionProvider: () => '1.0.0',
+  });
+  const missingDto = cmMissing.getSnapshot().components.find((c) => c.id === 'aria2');
+  assert.equal(missingDto.status, 'Optional');
+  assert.equal(missingDto.actionNeeded, 'manual');
+  assert.equal(missingDto.metadata.supportsAutoInstall, false);
+  await missingLinuxMgr.shutdown();
+
+  // 2) Live Linux binary installed: checkStatus detects daemon_stopped first, verifyInstallation spawns ONE daemon and checks aria2.getVersion
+  let persistedLinux = {};
+  let spawnCount = 0;
+  let spawnedSecrets = [];
+  let rpcMode = 'healthy';
+  let activeProcs = [];
+
+  const linuxMgr = createAria2Manager({
+    getUserDataPath: () => path.join(tmpRoot, 'ud-linux-ok'),
+    platformOverride: 'linux',
+    archOverride: 'x64',
+    envOverride: { PATH: binDir },
+    readSettings: () => persistedLinux,
+    writeSettings: (patch) => {
+      persistedLinux = { ...persistedLinux, ...patch };
+    },
+    execFileFn: (_file, _args, _opts, cb) => cb(null, 'aria2 version 1.36.0\n', ''),
+    portFinderFn: async () => 56200 + spawnCount,
+    spawnFn: (_bin, args) => {
+      spawnCount += 1;
+      const secretArg = args.find((a) => a.startsWith('--rpc-secret='));
+      if (secretArg) spawnedSecrets.push(secretArg.split('=')[1]);
+      const proc = new EventEmitter();
+      proc.pid = 51000 + spawnCount;
+      proc.killed = false;
+      proc.stderr = new EventEmitter();
+      proc.kill = () => {
+        proc.killed = true;
+        process.nextTick(() => proc.emit('exit', 0, null));
+      };
+      activeProcs.push(proc);
+      if (rpcMode === 'crash') {
+        process.nextTick(() => {
+          proc.stderr.emit('data', `fatal --rpc-secret=${secretArg ? secretArg.split('=')[1] : 'x'} failure`);
+          proc.emit('exit', 1, null);
+        });
+      }
+      return proc;
+    },
+    httpRequestFn: async ({ method, secret }) => {
+      if (rpcMode === 'timeout') {
+        throw new Error(`RPC timeout with token:${secret}`);
+      }
+      if (rpcMode === 'unreachable_after_start') {
+        throw new Error(`socket hang up token:${secret}`);
+      }
+      if (method === 'aria2.getVersion') {
+        return { version: '1.36.0', enabledFeatures: ['HTTPS'] };
+      }
+      return {};
+    },
+    fetchFn: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: 'release-1.37.0',
+        html_url: 'https://github.com/aria2/aria2/releases/tag/release-1.37.0',
+        assets: [],
+      }),
+    }),
+  });
+
+  const preVerifyCheck = await linuxMgr.checkStatus({ force: true });
+  assert.equal(preVerifyCheck.installed, true);
+  assert.equal(preVerifyCheck.healthy, true);
+  assert.equal(preVerifyCheck.verified, false);
+  assert.equal(preVerifyCheck.rpcReady, false);
+  assert.equal(preVerifyCheck.rpcState, 'daemon_stopped');
+  assert.equal(preVerifyCheck.actionNeeded, 'manual_update');
+  assert.equal(preVerifyCheck.supportsAutoUpdate, false);
+
+  const cmPreVerify = createComponentManager({
+    readSettings: () => persistedLinux,
+    writeSettings: (patch) => {
+      persistedLinux = { ...persistedLinux, ...patch };
+    },
+    aria2Manager: linuxMgr,
+    platformOverride: 'linux',
+    appVersionProvider: () => '1.0.0',
+  });
+  const preDto = cmPreVerify.getSnapshot().components.find((c) => c.id === 'aria2');
+  assert.equal(preDto.status, 'Installed');
+  assert.equal(preDto.verified, false);
+  assert.equal(preDto.metadata.rpcReady, false);
+  assert.equal(preDto.metadata.rpcState, 'daemon_stopped');
+
+  // Verify spawns daemon once and checks live JSON-RPC
+  const [v1, v2] = await Promise.all([linuxMgr.verifyInstallation(), linuxMgr.verifyInstallation()]);
+  assert.equal(v1.ok, true);
+  assert.equal(v2.ok, true);
+  assert.equal(spawnCount, 1, 'Concurrent verifyInstallation calls must not spawn duplicate daemons');
+  assert.equal(linuxMgr.getState().verified, true);
+  assert.equal(linuxMgr.getState().rpcReady, true);
+  assert.equal(linuxMgr.getState().rpcState, 'rpc_verified');
+  assert.ok(persistedLinux.aria2Manager?.verifiedBinaryMeta);
+  assert.equal(persistedLinux.aria2Manager.verifiedBinaryMeta.executablePath, fakeLinuxBin);
+  assert.equal(persistedLinux.aria2Manager.verifiedBinaryMeta.version, '1.36.0');
+
+  const liveDto = cmPreVerify.getSnapshot().components.find((c) => c.id === 'aria2');
+  assert.equal(liveDto.status, 'Ready');
+  assert.equal(liveDto.verified, true);
+  assert.equal(liveDto.actionNeeded, 'manual');
+  assert.equal(liveDto.metadata.rpcReady, true);
+  assert.equal(liveDto.metadata.supportsAutoUpdate, false);
+
+  // 3) Restart simulation with persisted verifiedBinaryMeta: verified stays false until live RPC succeeds, but lastVerifiedAt is preserved
+  await linuxMgr.shutdown();
+  const restartedMgr = createAria2Manager({
+    getUserDataPath: () => path.join(tmpRoot, 'ud-linux-ok'),
+    platformOverride: 'linux',
+    archOverride: 'x64',
+    envOverride: { PATH: binDir },
+    readSettings: () => persistedLinux,
+    writeSettings: (patch) => {
+      persistedLinux = { ...persistedLinux, ...patch };
+    },
+    execFileFn: (_file, _args, _opts, cb) => cb(null, 'aria2 version 1.36.0\n', ''),
+    fetchFn: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: 'release-1.37.0',
+        html_url: 'https://github.com/aria2/aria2/releases/tag/release-1.37.0',
+        assets: [],
+      }),
+    }),
+  });
+  const afterRestartCheck = await restartedMgr.checkStatus({ force: true });
+  assert.equal(afterRestartCheck.verified, false, 'Cached verifiedBinaryMeta must not mark live RPC verified while daemon is stopped');
+  assert.equal(afterRestartCheck.rpcReady, false);
+  assert.equal(afterRestartCheck.rpcState, 'daemon_stopped');
+  assert.ok(afterRestartCheck.lastVerifiedAt, 'Previously verified timestamp must remain visible');
+  assert.match(afterRestartCheck.statusMessage || '', /previously verified/i);
+  await restartedMgr.shutdown();
+
+  // 4) Crash scenario classifies daemon_crashed and redacts rpcSecret
+  rpcMode = 'crash';
+  const crashMgr = createAria2Manager({
+    getUserDataPath: () => path.join(tmpRoot, 'ud-linux-crash'),
+    platformOverride: 'linux',
+    archOverride: 'x64',
+    envOverride: { PATH: binDir },
+    readSettings: () => ({}),
+    execFileFn: (_file, _args, _opts, cb) => cb(null, 'aria2 version 1.36.0\n', ''),
+    portFinderFn: async () => 56299,
+    spawnFn: (_bin, args) => {
+      const secretArg = args.find((a) => a.startsWith('--rpc-secret='));
+      const secret = secretArg ? secretArg.split('=')[1] : 'secret';
+      spawnedSecrets.push(secret);
+      const proc = new EventEmitter();
+      proc.pid = 51999;
+      proc.killed = false;
+      proc.stderr = new EventEmitter();
+      proc.kill = () => {
+        proc.killed = true;
+      };
+      process.nextTick(() => {
+        proc.stderr.emit('data', `crash token:${secret}`);
+        proc.emit('exit', 1, null);
+      });
+      return proc;
+    },
+    httpRequestFn: async () => {
+      throw new Error('ECONNREFUSED');
+    },
+  });
+  const crashVerify = await crashMgr.verifyInstallation();
+  assert.equal(crashVerify.ok, false);
+  assert.equal(crashVerify.state.rpcState, 'daemon_crashed');
+  assert.equal(crashVerify.state.verified, false);
+  assert.equal(crashVerify.state.rpcReady, false);
+  for (const s of spawnedSecrets) {
+    assert.equal((crashVerify.error || '').includes(s), false, 'Error message must redact rpcSecret');
+    assert.equal((crashVerify.state.statusMessage || '').includes(s), false, 'statusMessage must redact rpcSecret');
+  }
+  await crashMgr.shutdown();
+
+  const cmCrash = createComponentManager({
+    readSettings: () => ({}),
+    aria2Manager: crashMgr,
+    platformOverride: 'linux',
+    appVersionProvider: () => '1.0.0',
+  });
+  const crashDto = cmCrash.getSnapshot().components.find((c) => c.id === 'aria2');
+  assert.equal(crashDto.verified, false);
+  assert.equal(crashDto.metadata.rpcReady, false);
+  for (const s of spawnedSecrets) {
+    assert.equal(JSON.stringify(crashDto).includes(s), false, 'Component DTO must never leak rpcSecret');
+  }
+});
+
 

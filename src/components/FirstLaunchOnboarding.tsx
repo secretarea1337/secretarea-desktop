@@ -511,12 +511,35 @@ export function FirstLaunchOnboarding({
     const Icon = opts.icon;
     const whyExpanded = Boolean(whyOpenMap[opts.componentId]);
     const isUnsupported = info.status === 'Unsupported' || info.actionNeeded === 'unsupported';
-    const needsInstall = !info.installed && !isUnsupported;
-    const needsUpdate = info.installed && info.updateAvailable && !isUnsupported;
+    const supportsAutoInstall =
+      typeof info.metadata?.supportsAutoInstall === 'boolean'
+        ? info.metadata.supportsAutoInstall
+        : info.actionNeeded !== 'manual';
+    const supportsAutoUpdate =
+      typeof info.metadata?.supportsAutoUpdate === 'boolean'
+        ? info.metadata.supportsAutoUpdate
+        : info.actionNeeded !== 'manual';
+    const manualInstallCommand =
+      typeof info.metadata?.manualInstallCommand === 'string'
+        ? info.metadata.manualInstallCommand
+        : null;
+    const isManualOnly = info.actionNeeded === 'manual';
+    const showManualCommand = Boolean(
+      manualInstallCommand &&
+        (isManualOnly ||
+          (!info.installed && !supportsAutoInstall) ||
+          (info.installed && info.updateAvailable && !supportsAutoUpdate) ||
+          (info.installed && !info.healthy && !supportsAutoInstall))
+    );
+
+    const needsInstall = !info.installed && !isUnsupported && supportsAutoInstall && !isManualOnly;
+    const needsUpdate =
+      info.installed && info.updateAvailable && !isUnsupported && supportsAutoUpdate && !isManualOnly;
     const needsRepair =
       info.installed &&
       (info.actionNeeded === 'repair' || info.status === 'Failed' || !info.healthy) &&
-      !isUnsupported;
+      !isUnsupported &&
+      supportsAutoInstall;
 
     const primaryActionMode: 'install' | 'update' | 'repair' | null = isUnsupported
       ? null
@@ -716,6 +739,20 @@ export function FirstLaunchOnboarding({
               <span className="text-slate-800 dark:text-[#e2eaf3] leading-relaxed">
                 {info.statusMessage}
               </span>
+            </div>
+          )}
+
+          {showManualCommand && manualInstallCommand && (
+            <div className="p-3.5 rounded-[var(--sa-card-inner-radius)] bg-[var(--sa-bg-subsurface)] border border-[var(--sa-border-subtle)] space-y-2">
+              <div className="text-[12px] font-bold text-slate-800 dark:text-white">
+                {t.aria2ManualPackageHint}
+              </div>
+              <pre
+                dir="ltr"
+                className="px-3 py-2 rounded-lg bg-slate-900 text-slate-100 dark:bg-[#0b0f14] dark:text-[#e2eaf3] text-[12px] font-mono-tabular overflow-x-auto select-all"
+              >
+                {manualInstallCommand}
+              </pre>
             </div>
           )}
 

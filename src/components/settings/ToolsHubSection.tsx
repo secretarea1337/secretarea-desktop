@@ -1,18 +1,15 @@
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
   ArrowCounterClockwise,
   ArrowClockwise,
   ArrowSquareOut,
   ArrowsClockwise,
-  Bell,
   CaretDown,
   CaretUp,
   CheckCircle,
-  ClockCounterClockwise,
   CloudArrowDown,
   DownloadSimple,
   FloppyDisk,
-  Gauge,
   Info,
   Key,
   Laptop,
@@ -34,6 +31,7 @@ import {
 import type {
   ComponentId,
   ComponentManagerSnapshot,
+  DownloadManagerSnapshot,
   PrimarySection,
   QbitConnectionDetail,
   QbitConnectionState,
@@ -62,7 +60,7 @@ import {
 } from '../../deals/httpClient';
 import { ToggleSwitch } from './SettingsUiPrimitives';
 
-export type ToolsHubFilter = 'all' | 'hardware' | 'downloads' | 'deals' | 'utilities';
+export type ToolsHubFilter = 'all' | 'hardware' | 'downloads' | 'deals';
 
 export interface ToolsHubSectionProps {
   language: AppLanguage;
@@ -85,7 +83,9 @@ export interface ToolsHubSectionProps {
   torrentConnectionDetail?: QbitConnectionDetail;
   qbitLifecyclePrefs?: QbitLifecyclePreferences;
   onDetectTorrentClient?: () => Promise<TorrentDetectionResult | null>;
-  onSaveTorrentConfig?: (cfg: Partial<TorrentIntegrationConfig>) => Promise<void>;
+  onSaveTorrentConfig?: (
+    cfg: Partial<TorrentIntegrationConfig>
+  ) => Promise<DownloadManagerSnapshot | void | null>;
   onTestTorrentConnection?: (
     cfg?: Partial<TorrentIntegrationConfig>
   ) => Promise<TorrentConnectionTestResult | null>;
@@ -163,10 +163,7 @@ type ToolId =
   | 'qbittorrent'
   | 'aria2'
   | 'canrunit'
-  | 'deals_api'
-  | 'hypervisor'
-  | 'spinwheel'
-  | 'updater';
+  | 'deals_api';
 
 export function ToolsHubSection({
   language,
@@ -207,14 +204,14 @@ export function ToolsHubSection({
   onVerifyComponent,
   onCancelComponent,
   onOpenComponentOfficial,
-  desktopUpdateState,
-  onOpenUpdater,
-  onCheckForUpdates,
-  onOpenUpdateHistory,
-  onOpenNotifications,
+  desktopUpdateState: _desktopUpdateState,
+  onOpenUpdater: _onOpenUpdater,
+  onCheckForUpdates: _onCheckForUpdates,
+  onOpenUpdateHistory: _onOpenUpdateHistory,
+  onOpenNotifications: _onOpenNotifications,
   onReplayOnboarding,
-  onOpenSpinWheel,
-  onOpenHypervisorGuide,
+  onOpenSpinWheel: _onOpenSpinWheel,
+  onOpenHypervisorGuide: _onOpenHypervisorGuide,
   onNavigateSection,
   onOpenExternal,
   onNotify,
@@ -247,10 +244,19 @@ export function ToolsHubSection({
   const [isDetectingTorrent, setIsDetectingTorrent] = useState(false);
   const [isTestingTorrent, setIsTestingTorrent] = useState(false);
   const [isSavingTorrent, setIsSavingTorrent] = useState(false);
+  const [clearSavedPassword, setClearSavedPassword] = useState(false);
+  const [clearSavedApiKey, setClearSavedApiKey] = useState(false);
   const [detectionResult, setDetectionResult] = useState<TorrentDetectionResult | null>(null);
   const [testResult, setTestResult] = useState<TorrentConnectionTestResult | null>(null);
   const [hostError, setHostError] = useState<string | null>(null);
   const [showTorrentGuide, setShowTorrentGuide] = useState(!torrentConnected);
+  const saveAttemptSeqRef = useRef(0);
+
+  const markTorrentDraftEdited = () => {
+    saveAttemptSeqRef.current += 1;
+    setIsSavingTorrent(false);
+    setTestResult((prev) => (prev && !prev.ok ? null : prev));
+  };
 
   useEffect(() => {
     setDraftTorrent((prev) => ({
@@ -268,6 +274,7 @@ export function ToolsHubSection({
   ]);
 
   const handleAutoDetectTorrent = async () => {
+    markTorrentDraftEdited();
     setIsDetectingTorrent(true);
     setTestResult(null);
     setHostError(null);
@@ -331,13 +338,30 @@ export function ToolsHubSection({
       setHostError(t.torrentLoopbackError);
       return;
     }
+    const seq = ++saveAttemptSeqRef.current;
     setHostError(null);
+    setTestResult(null);
     setIsSavingTorrent(true);
     try {
-      await onSaveTorrentConfig(draftTorrent);
-      setDraftTorrent((prev) => ({ ...prev, password: '', apiKey: '' }));
+      const payload: Partial<TorrentIntegrationConfig> = {
+        ...draftTorrent,
+        clearPassword: clearSavedPassword || undefined,
+        clearApiKey: clearSavedApiKey || undefined,
+      };
+      const savedSnap = await onSaveTorrentConfig(payload);
+      if (saveAttemptSeqRef.current !== seq) return;
+      if (!savedSnap || savedSnap.torrentConnected || !savedSnap.torrentConfig.enabled) {
+        setDraftTorrent((prev) => ({ ...prev, password: '', apiKey: '' }));
+        setClearSavedPassword(false);
+        setClearSavedApiKey(false);
+      } else {
+        setClearSavedPassword(false);
+        setClearSavedApiKey(false);
+      }
     } finally {
-      setIsSavingTorrent(false);
+      if (saveAttemptSeqRef.current === seq) {
+        setIsSavingTorrent(false);
+      }
     }
   };
 
@@ -572,9 +596,29 @@ export function ToolsHubSection({
         icon: CloudArrowDown,
         statusText: aria2StatusLabel,
         statusTone: aria2Tone,
-        metaLine: aria2Comp?.installedVersion
-          ? `v${aria2Comp.installedVersion} · ${aria2Comp.healthy ? to.aria2RpcVerified : to.aria2RpcNotStarted}`
-          : 'HTTP/HTTPS · FTP · Local JSON-RPC',
+        metaLine: (() => {
+          if (!aria2Comp?.installedVersion) return 'HTTP/HTTPS · FTP · Local JSON-RPC';
+          const rpcState =
+            typeof aria2Comp.metadata?.rpcState === 'string'
+              ? aria2Comp.metadata.rpcState
+              : '';
+          const rpcLive = Boolean(
+            aria2Comp.verified &&
+              (aria2Comp.metadata?.rpcReady || rpcState === 'rpc_verified')
+          );
+          const rpcText = rpcLive
+            ? to.aria2RpcVerified
+            : rpcState === 'rpc_unreachable' ||
+              rpcState === 'startup_timeout' ||
+              rpcState === 'daemon_crashed'
+            ? to.aria2RpcUnreachable
+            : aria2Comp.verifiedAt
+            ? to.aria2RpcPreviouslyVerified
+            : aria2Comp.healthy
+            ? to.aria2RpcDaemonStopped
+            : to.aria2RpcNotStarted;
+          return `v${aria2Comp.installedVersion} · ${rpcText}`;
+        })(),
         hasInlineConfig: true,
       },
       {
@@ -603,48 +647,6 @@ export function ToolsHubSection({
           : 'Hardware Profiler',
         hasInlineConfig: true,
       },
-      {
-        id: 'hypervisor',
-        category: 'utilities',
-        name: th.toolHypervisorName,
-        purpose: th.toolHypervisorPurpose,
-        keywords: 'hypervisor virtualization bios vt-x svm amd-v hyper-v guide',
-        icon: Wrench,
-        statusText: th.hubStatusBuiltin,
-        statusTone: 'builtin',
-        metaLine: 'VT-x · AMD-V · Hyper-V Reference',
-        hasInlineConfig: false,
-      },
-      {
-        id: 'spinwheel',
-        category: 'utilities',
-        name: th.toolSpinWheelName,
-        purpose: th.toolSpinWheelPurpose,
-        keywords: 'spin wheel random game picker roulette what should i play',
-        icon: Gauge,
-        statusText: th.hubStatusBuiltin,
-        statusTone: 'builtin',
-        metaLine: 'Random Library Picker',
-        hasInlineConfig: false,
-      },
-      {
-        id: 'updater',
-        category: 'utilities',
-        name: th.toolUpdaterName,
-        purpose: th.toolUpdaterPurpose,
-        keywords: 'updater release notes changelog notifications onboarding setup version',
-        icon: ClockCounterClockwise,
-        statusText:
-          desktopUpdateState?.status === 'available' || desktopUpdateState?.status === 'downloaded'
-            ? `Update v${desktopUpdateState.availableVersion}`
-            : `v${currentVersion}`,
-        statusTone:
-          desktopUpdateState?.status === 'available' || desktopUpdateState?.status === 'downloaded'
-            ? 'attention'
-            : 'builtin',
-        metaLine: isDesktopApp ? 'GitHub Releases Auto-Updater' : `v${currentVersion}`,
-        hasInlineConfig: false,
-      },
     ];
   }, [
     isDesktopApp,
@@ -659,8 +661,6 @@ export function ToolsHubSection({
     isElectronDeals,
     enableCanRunIt,
     systemSpecs,
-    desktopUpdateState,
-    currentVersion,
     componentSnapshot,
     t,
     to,
@@ -689,7 +689,6 @@ export function ToolsHubSection({
       hardware: base.filter((x) => x.category === 'hardware').length,
       downloads: base.filter((x) => x.category === 'downloads').length,
       deals: base.filter((x) => x.category === 'deals').length,
-      utilities: base.filter((x) => x.category === 'utilities').length,
     };
   }, [tools, normalizedQuery]);
 
@@ -993,6 +992,7 @@ export function ToolsHubSection({
                 value={draftTorrent.host}
                 onChange={(e) => {
                   const nextHost = e.target.value;
+                  markTorrentDraftEdited();
                   setDraftTorrent((prev) => ({ ...prev, host: nextHost }));
                   if (hostError && isLoopbackHost(nextHost)) setHostError(null);
                 }}
@@ -1015,12 +1015,13 @@ export function ToolsHubSection({
                 min={1}
                 max={65535}
                 value={draftTorrent.port}
-                onChange={(e) =>
+                onChange={(e) => {
+                  markTorrentDraftEdited();
                   setDraftTorrent((prev) => ({
                     ...prev,
                     port: Number(e.target.value) || 8080,
-                  }))
-                }
+                  }));
+                }}
                 className="sa-search-input w-full min-h-[38px] px-3 py-1.5 text-[12.5px] font-mono-tabular text-slate-900 dark:text-white"
               />
             </div>
@@ -1037,53 +1038,92 @@ export function ToolsHubSection({
                 type="text"
                 dir="ltr"
                 value={draftTorrent.username}
-                onChange={(e) =>
-                  setDraftTorrent((prev) => ({ ...prev, username: e.target.value }))
-                }
+                onChange={(e) => {
+                  markTorrentDraftEdited();
+                  setDraftTorrent((prev) => ({ ...prev, username: e.target.value }));
+                }}
                 placeholder="admin"
                 className="sa-search-input w-full min-h-[38px] px-3 py-1.5 text-[12.5px] text-slate-900 dark:text-white"
               />
             </div>
 
             <div className="space-y-1">
-              <label
-                htmlFor="torrent-password-input"
-                className="block text-[11.5px] font-semibold text-slate-700 dark:text-[#c6d4df]"
-              >
-                {t.torrentPasswordLabel}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="torrent-password-input"
+                  className="block text-[11.5px] font-semibold text-slate-700 dark:text-[#c6d4df]"
+                >
+                  {t.torrentPasswordLabel}
+                </label>
+                {(torrentConfig.hasSavedPassword && !clearSavedPassword) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markTorrentDraftEdited();
+                      setClearSavedPassword(true);
+                      setDraftTorrent((prev) => ({ ...prev, password: '' }));
+                    }}
+                    className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                  >
+                    {tr.deals.apiKeysClearBtn}
+                  </button>
+                )}
+              </div>
               <input
                 id="torrent-password-input"
                 type="password"
                 dir="ltr"
                 value={draftTorrent.password}
-                onChange={(e) =>
-                  setDraftTorrent((prev) => ({ ...prev, password: e.target.value }))
-                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  markTorrentDraftEdited();
+                  if (val.length > 0) setClearSavedPassword(false);
+                  setDraftTorrent((prev) => ({ ...prev, password: val }));
+                }}
                 placeholder={
-                  torrentConfig.hasSavedPassword ? t.torrentPasswordSavedPlaceholder : '••••••••'
+                  torrentConfig.hasSavedPassword && !clearSavedPassword
+                    ? t.torrentPasswordSavedPlaceholder
+                    : '••••••••'
                 }
                 className="sa-search-input w-full min-h-[38px] px-3 py-1.5 text-[12.5px] text-slate-900 dark:text-white"
               />
             </div>
 
             <div className="sm:col-span-2 lg:col-span-4 space-y-1">
-              <label
-                htmlFor="torrent-apikey-input"
-                className="block text-[11.5px] font-semibold text-slate-700 dark:text-[#c6d4df]"
-              >
-                {t.torrentApiKeyLabel}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="torrent-apikey-input"
+                  className="block text-[11.5px] font-semibold text-slate-700 dark:text-[#c6d4df]"
+                >
+                  {t.torrentApiKeyLabel}
+                </label>
+                {(torrentConfig.hasSavedApiKey && !clearSavedApiKey) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markTorrentDraftEdited();
+                      setClearSavedApiKey(true);
+                      setDraftTorrent((prev) => ({ ...prev, apiKey: '' }));
+                    }}
+                    className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                  >
+                    {tr.deals.apiKeysClearBtn}
+                  </button>
+                )}
+              </div>
               <input
                 id="torrent-apikey-input"
                 type="password"
                 dir="ltr"
                 value={draftTorrent.apiKey || ''}
-                onChange={(e) =>
-                  setDraftTorrent((prev) => ({ ...prev, apiKey: e.target.value }))
-                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  markTorrentDraftEdited();
+                  if (val.length > 0) setClearSavedApiKey(false);
+                  setDraftTorrent((prev) => ({ ...prev, apiKey: val }));
+                }}
                 placeholder={
-                  torrentConfig.hasSavedApiKey
+                  torrentConfig.hasSavedApiKey && !clearSavedApiKey
                     ? t.torrentApiKeySavedPlaceholder
                     : t.torrentApiKeyPlaceholder
                 }
@@ -1173,15 +1213,42 @@ export function ToolsHubSection({
       const aria2Comp = componentSnapshot?.components.find((c) => c.id === 'aria2') || null;
       const isUnsupported =
         aria2Comp?.status === 'Unsupported' || aria2Comp?.actionNeeded === 'unsupported';
+      const supportsAutoInstall =
+        typeof aria2Comp?.metadata?.supportsAutoInstall === 'boolean'
+          ? aria2Comp.metadata.supportsAutoInstall
+          : aria2Comp?.actionNeeded !== 'manual';
+      const supportsAutoUpdate =
+        typeof aria2Comp?.metadata?.supportsAutoUpdate === 'boolean'
+          ? aria2Comp.metadata.supportsAutoUpdate
+          : aria2Comp?.actionNeeded !== 'manual';
+      const manualInstallCommand =
+        typeof aria2Comp?.metadata?.manualInstallCommand === 'string'
+          ? aria2Comp.metadata.manualInstallCommand
+          : null;
+      const isManualAction = aria2Comp?.actionNeeded === 'manual';
+      const showManualCommand = Boolean(
+        manualInstallCommand &&
+          (isManualAction ||
+            (!aria2Comp?.installed && !supportsAutoInstall) ||
+            (Boolean(aria2Comp?.updateAvailable) && !supportsAutoUpdate) ||
+            (Boolean(aria2Comp?.installed) && !aria2Comp?.healthy && !supportsAutoInstall))
+      );
+
       const actionMode: 'install' | 'update' | 'repair' | null = isUnsupported
         ? null
         : aria2Comp?.installed &&
           (aria2Comp.actionNeeded === 'repair' || aria2Comp.status === 'Failed' || !aria2Comp.healthy)
-        ? 'repair'
+        ? supportsAutoInstall
+          ? 'repair'
+          : null
         : aria2Comp?.installed && aria2Comp.updateAvailable
-        ? 'update'
+        ? supportsAutoUpdate && !isManualAction
+          ? 'update'
+          : null
         : !aria2Comp?.installed
-        ? 'install'
+        ? supportsAutoInstall && !isManualAction
+          ? 'install'
+          : null
         : null;
 
       return (
@@ -1260,6 +1327,20 @@ export function ToolsHubSection({
             <p className="text-[12px] text-slate-600 dark:text-[#9cb0c9] leading-relaxed">
               {aria2Comp.statusMessage}
             </p>
+          )}
+
+          {showManualCommand && manualInstallCommand && (
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.08] space-y-1.5">
+              <div className="text-[11.5px] font-semibold text-slate-700 dark:text-[#cbd5e1]">
+                {to.aria2ManualPackageHint}
+              </div>
+              <pre
+                dir="ltr"
+                className="px-2.5 py-1.5 rounded bg-slate-900 text-slate-100 dark:bg-[#0b0f14] dark:text-[#e2eaf3] text-[11.5px] font-mono-tabular overflow-x-auto select-all"
+              >
+                {manualInstallCommand}
+              </pre>
+            </div>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1652,89 +1733,11 @@ export function ToolsHubSection({
     return null;
   };
 
-  const renderQuickActionForTool = (tool: ToolDescriptor) => {
-    if (tool.id === 'hypervisor' && onOpenHypervisorGuide) {
-      return (
-        <button
-          type="button"
-          onClick={onOpenHypervisorGuide}
-          className="sa-btn-primary min-h-[36px] px-3 py-1.5 text-[12px]"
-        >
-          <Wrench className="w-3.5 h-3.5" />
-          <span>{th.openHypervisorBtn}</span>
-        </button>
-      );
-    }
-
-    if (tool.id === 'spinwheel' && onOpenSpinWheel) {
-      return (
-        <button
-          type="button"
-          onClick={onOpenSpinWheel}
-          className="sa-btn-primary min-h-[36px] px-3 py-1.5 text-[12px]"
-        >
-          <Gauge className="w-3.5 h-3.5" />
-          <span>{th.openSpinWheelBtn}</span>
-        </button>
-      );
-    }
-
-    if (tool.id === 'updater') {
-      return (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(onOpenUpdater || onCheckForUpdates) && (
-            <button
-              type="button"
-              onClick={() => (onOpenUpdater ? onOpenUpdater() : onCheckForUpdates?.())}
-              className="sa-btn-primary min-h-[36px] px-3 py-1.5 text-[12px]"
-            >
-              <ArrowClockwise className="w-3.5 h-3.5" />
-              <span>{th.openUpdaterBtn}</span>
-            </button>
-          )}
-          {onOpenUpdateHistory && (
-            <button
-              type="button"
-              onClick={onOpenUpdateHistory}
-              className="sa-btn-secondary min-h-[36px] px-2.5 py-1.5 text-[12px]"
-            >
-              <ClockCounterClockwise className="w-3.5 h-3.5" />
-              <span>{tr.updateHistory.openHistoryBtn}</span>
-            </button>
-          )}
-          {onOpenNotifications && (
-            <button
-              type="button"
-              onClick={onOpenNotifications}
-              aria-label={tr.notificationCenter.title}
-              title={tr.notificationCenter.title}
-              className="sa-btn-secondary min-h-[36px] px-2.5 py-1.5"
-            >
-              <Bell className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {onReplayOnboarding && (
-            <button
-              type="button"
-              onClick={onReplayOnboarding}
-              className="sa-btn-secondary min-h-[36px] px-2.5 py-1.5 text-[12px]"
-            >
-              <span>{t.replaySetupBtn}</span>
-            </button>
-          )}
-        </div>
-      );
-    }
-
-    return null;
-  };
-
   const filterTabs: { id: ToolsHubFilter; label: string; count: number }[] = [
     { id: 'all', label: th.hubFilterAll, count: filterCounts.all },
     { id: 'hardware', label: th.hubFilterHardware, count: filterCounts.hardware },
     { id: 'downloads', label: th.hubFilterDownloads, count: filterCounts.downloads },
     { id: 'deals', label: th.hubFilterDeals, count: filterCounts.deals },
-    { id: 'utilities', label: th.hubFilterUtilities, count: filterCounts.utilities },
   ];
 
   return (
@@ -1861,26 +1864,22 @@ export function ToolsHubSection({
               </div>
 
               <div className="pt-3.5 mt-3.5 border-t border-slate-200/70 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
-                {tool.hasInlineConfig ? (
-                  <button
-                    type="button"
-                    aria-expanded={isExpanded}
-                    onClick={() => setExpanded(isExpanded ? null : tool.id)}
-                    className={`min-h-[36px] px-3 py-1.5 text-[12px] ${
-                      isExpanded ? 'sa-btn-secondary' : 'sa-btn-primary'
-                    }`}
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span>{isExpanded ? th.hubHideConfigBtn : th.hubConfigureBtn}</span>
-                    {isExpanded ? (
-                      <CaretUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <CaretDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                ) : (
-                  renderQuickActionForTool(tool)
-                )}
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() => setExpanded(isExpanded ? null : tool.id)}
+                  className={`min-h-[36px] px-3 py-1.5 text-[12px] ${
+                    isExpanded ? 'sa-btn-secondary' : 'sa-btn-primary'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>{isExpanded ? th.hubHideConfigBtn : th.hubConfigureBtn}</span>
+                  {isExpanded ? (
+                    <CaretUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <CaretDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
 
               {isExpanded && tool.hasInlineConfig && renderInlineToolConfig(tool.id)}

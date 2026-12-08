@@ -253,6 +253,8 @@ export interface TorrentIntegrationConfig {
   apiKey?: string;
   hasSavedPassword?: boolean;
   hasSavedApiKey?: boolean;
+  clearPassword?: boolean;
+  clearApiKey?: boolean;
   pollIntervalMs?: number;
 }
 
@@ -779,10 +781,21 @@ export type Aria2ActionNeeded =
   | 'up_to_date'
   | 'newer_installed'
   | 'update_available'
+  | 'manual_update'
   | 'install_required'
   | 'repair_required'
   | 'manual_required'
   | 'unknown';
+
+export type Aria2RpcState =
+  | 'not_installed'
+  | 'binary_unhealthy'
+  | 'daemon_stopped'
+  | 'daemon_starting'
+  | 'rpc_verified'
+  | 'rpc_unreachable'
+  | 'startup_timeout'
+  | 'daemon_crashed';
 
 export interface Aria2ReleaseInfo {
   version: string;
@@ -810,6 +823,9 @@ export interface Aria2SetupState {
   actionNeeded: Aria2ActionNeeded;
   updateAvailable: boolean;
   newerInstalled: boolean;
+  supportsAutoInstall?: boolean;
+  supportsAutoUpdate?: boolean;
+  manualInstallCommand?: string | null;
   platform: string;
   arch: string;
   licenseId: string;
@@ -824,6 +840,7 @@ export interface Aria2SetupState {
   lastCheckedAt: number | null;
   lastVerifiedAt: number | null;
   rpcReady: boolean;
+  rpcState?: Aria2RpcState;
   processRunning: boolean;
   recentlyInstalled: boolean;
   recentlyUpdated: boolean;
@@ -910,3 +927,11 @@ export interface ComponentManagerSnapshot {
   migration: ComponentMigrationState;
 }
 
+export interface DiskDriveSpaceInfo {
+  id: string;
+  label: string;
+  mount: string;
+  freeSpaceGB: number;
+  totalSpaceGB: number;
+  isDownloadDrive?: boolean;
+}

@@ -821,6 +821,7 @@ function createDownloadManager({
   let managedQbitByApp = false;
   let userRequestedQuit = false;
   let userQuitGeneration = 0;
+  let connectGeneration = 0;
   let activeConnectPromise = null;
   let activeLaunchPromise = null;
   let activeShutdownPromise = null;
@@ -5989,9 +5990,22 @@ function createDownloadManager({
     if (isShuttingDown) {
       return { ok: false, state: torrentConnectionState, reasonCode: 'shutting_down' };
     }
-    if (activeConnectPromise) {
+    const forceSupersede = Boolean(options.fromSaveConfig);
+    if (activeConnectPromise && !forceSupersede) {
       return activeConnectPromise;
     }
+
+    if (forceSupersede && typeof options.generation !== 'number') {
+      connectGeneration += 1;
+    }
+    const myConnectGen =
+      typeof options.generation === 'number' ? options.generation : connectGeneration;
+    const isSuperseded = () => isShuttingDown || connectGeneration !== myConnectGen;
+    const guardedSetQbitState = (nextState, nextError, detailPatch = {}, forceEmit = true) => {
+      if (!isSuperseded()) {
+        setQbitConnectionState(nextState, nextError, detailPatch, forceEmit);
+      }
+    };
 
     const trigger = options.trigger || 'manual';
     const allowAutoStart =
@@ -6002,7 +6016,7 @@ function createDownloadManager({
     const ignoreUserQuit = Boolean(options.ignoreUserQuit);
     const maxAttempts = retryBackoffSchedule.length + 1;
 
-    activeConnectPromise = (async () => {
+    const runPromise = (async () => {
       try {
         if (ignoreUserQuit) {
           userRequestedQuit = false;
@@ -6010,7 +6024,7 @@ function createDownloadManager({
         const startQuitGen = userQuitGeneration;
 
         if (!torrentConfig.enabled && trigger === 'startup') {
-          setQbitConnectionState('idle', null, {
+          guardedSetQbitState('idle', null, {
             reasonCode: 'disabled',
             hint: null,
             attempt: 0,
@@ -6020,7 +6034,7 @@ function createDownloadManager({
         }
 
         if (userRequestedQuit && !ignoreUserQuit) {
-          setQbitConnectionState('failed', 'qBittorrent was stopped by user request.', {
+          guardedSetQbitState('failed', 'qBittorrent was stopped by user request.', {
             reasonCode: 'user_stopped',
             hint: 'Click Start in Background or Reconnect to start qBittorrent again.',
             processRunning: false,
@@ -6032,14 +6046,14 @@ function createDownloadManager({
           assertSafeLoopbackConfig(torrentConfig);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          setQbitConnectionState('failed', msg, {
+          guardedSetQbitState('failed', msg, {
             reasonCode: 'loopback_blocked',
             hint: 'Set Host to 127.0.0.1 so qBittorrent Web UI stays private on this computer.',
           });
           return { ok: false, state: 'failed', reasonCode: 'loopback_blocked' };
         }
 
-        setQbitConnectionState('checking', null, {
+        guardedSetQbitState('checking', null, {
           reasonCode: 'checking',
           hint: null,
           attempt: 0,
@@ -6049,14 +6063,24 @@ function createDownloadManager({
         let iniInfo = inspectLocalQbitIni();
         const probeTimeoutMs = trigger === 'manual' ? 1200 : 750;
         const portAlreadyOpen = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, probeTimeoutMs);
+        if (isSuperseded()) {
+          return { ok: false, state: torrentConnectionState, reasonCode: 'superseded' };
+        }
         let qbitWebUiReady = portAlreadyOpen
           ? await isQbitWebUiListening(torrentConfig.host, torrentConfig.port, probeTimeoutMs, true)
           : false;
+        if (isSuperseded()) {
+          return { ok: false, state: torrentConnectionState, reasonCode: 'superseded' };
+        }
         let procBefore = qbitWebUiReady
           ? { running: true, processName: torrentConnectionDetail.processName || null }
           : await detectQbitProcess();
+        if (isSuperseded()) {
+          return { ok: false, state: torrentConnectionState, reasonCode: 'superseded' };
+        }
         let installInfo = null;
         let hasAttemptedSelfHeal = false;
+        let didSpawnQbit = false;
         let foreignPortConflictPort = portAlreadyOpen && !qbitWebUiReady ? torrentConfig.port : null;
 
         async function resolveInstallInfo() {
@@ -6166,6 +6190,9 @@ function createDownloadManager({
           const launchRes = await launchQbitBackgroundInternal(detected);
           if (!launchRes.ok) {
             return { ok: false, reason: 'launch_failed', launchRes };
+          }
+          if (launchRes.launched) {
+            didSpawnQbit = true;
           }
           procBefore = await detectQbitProcess();
           return { ok: true, launchRes };
@@ -6336,9 +6363,12 @@ function createDownloadManager({
               });
 
               const launchRes = await launchQbitBackgroundInternal(installInfo);
+              if (isSuperseded()) {
+                return { ok: false, state: torrentConnectionState, reasonCode: 'superseded' };
+              }
               if (!launchRes.ok) {
                 lastAutoRecoveryFailedAt = Date.now();
-                setQbitConnectionState(
+                guardedSetQbitState(
                   'failed',
                   launchRes.error || 'Could not start qBittorrent in the background.',
                   {
@@ -6348,6 +6378,9 @@ function createDownloadManager({
                   }
                 );
                 return { ok: false, state: 'failed', reasonCode: 'launch_failed' };
+              }
+              if (launchRes.launched) {
+                didSpawnQbit = true;
               }
             }
           } else if (autoEnableWebUi || (iniInfo.configFound && iniInfo.webUiEnabled === false)) {
@@ -6441,16 +6474,18 @@ function createDownloadManager({
         async function runPhase3ConnectLoop() {
           const startedAt = Date.now();
           const attemptQuitGen = typeof userQuitGeneration === 'number' ? userQuitGeneration : 0;
-          for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          const quickFailNoSpawn = forceSupersede && !didSpawnQbit;
+          const loopMaxAttempts = quickFailNoSpawn ? Math.min(maxAttempts, 2) : maxAttempts;
+          for (let attempt = 0; attempt < loopMaxAttempts; attempt += 1) {
             if (
-              isShuttingDown ||
+              isSuperseded() ||
               userQuitGeneration !== attemptQuitGen ||
               (userRequestedQuit && !ignoreUserQuit)
             ) {
-              return { done: true, result: { ok: false, state: torrentConnectionState, reasonCode: 'aborted' } };
+              return { done: true, result: { ok: false, state: torrentConnectionState, reasonCode: isSuperseded() ? 'superseded' : 'aborted' } };
             }
 
-            setQbitConnectionState('connecting', null, {
+            guardedSetQbitState('connecting', null, {
               reasonCode: 'connecting_webui',
               hint: null,
               processRunning: true,
@@ -6459,17 +6494,23 @@ function createDownloadManager({
               webUiEnabledInConfig: iniInfo.configFound ? iniInfo.webUiEnabled : null,
               detectedConfigPort: iniInfo.configFound ? iniInfo.port : null,
               attempt: attempt + 1,
-              maxAttempts,
+              maxAttempts: loopMaxAttempts,
             });
 
             const portReady = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, 450);
+            if (isSuperseded()) {
+              return { done: true, result: { ok: false, state: torrentConnectionState, reasonCode: 'superseded' } };
+            }
             if (portReady) {
               try {
                 const verified = await verifyAuthenticatedWebUi(torrentConfig);
+                if (isSuperseded()) {
+                  return { done: true, result: { ok: false, state: torrentConnectionState, reasonCode: 'superseded' } };
+                }
                 torrentVersion = verified.version || torrentVersion;
                 torrentWebApiVersion = verified.webApiVersion || torrentWebApiVersion;
                 qbitConfigSyncAfterConnect(verified.list);
-                setQbitConnectionState('connected', null, {
+                guardedSetQbitState('connected', null, {
                   reasonCode: 'ok',
                   hint: null,
                   processRunning: true,
@@ -6478,7 +6519,7 @@ function createDownloadManager({
                   detectedConfigPort: iniInfo.configFound ? iniInfo.port : torrentConfig.port,
                   detectedOpenPorts: [torrentConfig.port],
                   attempt: attempt + 1,
-                  maxAttempts,
+                  maxAttempts: loopMaxAttempts,
                   lastConnectedAt: Date.now(),
                 });
                 resubmitPendingQbitTasks(mapRemoteTorrentList(verified.list));
@@ -6493,16 +6534,19 @@ function createDownloadManager({
                   },
                 };
               } catch (err) {
+                if (isSuperseded()) {
+                  return { done: true, result: { ok: false, state: torrentConnectionState, reasonCode: 'superseded' } };
+                }
                 lastErr = err;
                 if (isAuthRelatedError(err)) {
                   lastAutoRecoveryFailedAt = Date.now();
                   const diagnosed = diagnoseQbitError(err, torrentConfig);
-                  setQbitConnectionState('auth_required', diagnosed.message, {
+                  guardedSetQbitState('auth_required', diagnosed.message, {
                     reasonCode: diagnosed.reasonCode,
                     hint: diagnosed.hint,
                     processRunning: true,
                     attempt: attempt + 1,
-                    maxAttempts,
+                    maxAttempts: loopMaxAttempts,
                   });
                   // CRITICAL: stop immediately so we do not trigger qBittorrent's 403 localhost IP ban!
                   return { done: true, result: { ok: false, state: 'auth_required', reasonCode: diagnosed.reasonCode } };
@@ -6513,14 +6557,15 @@ function createDownloadManager({
               }
             }
 
-            if (attempt < retryBackoffSchedule.length) {
+            if (attempt + 1 < loopMaxAttempts && attempt < retryBackoffSchedule.length) {
               const elapsed = Date.now() - startedAt;
               if (elapsed >= startupMaxWait) {
                 break;
               }
               const baseWait = retryBackoffSchedule[attempt];
               const jitter = Math.min(120, Math.round(baseWait * 0.1));
-              const waitMs = Math.min(baseWait + jitter, Math.max(20, startupMaxWait - elapsed));
+              const rawWait = Math.min(baseWait + jitter, Math.max(20, startupMaxWait - elapsed));
+              const waitMs = quickFailNoSpawn ? Math.min(rawWait, 200) : rawWait;
               await sleepMs(waitMs);
             }
           }
@@ -6530,6 +6575,9 @@ function createDownloadManager({
         const firstPhase3 = await runPhase3ConnectLoop();
         if (firstPhase3.done) {
           return firstPhase3.result;
+        }
+        if (isSuperseded()) {
+          return { ok: false, state: torrentConnectionState, reasonCode: 'superseded' };
         }
 
         // Self-heal once automatically when WebUI still didn't respond (e.g. stuck modal, stale INI, or port conflict)
@@ -6635,11 +6683,14 @@ function createDownloadManager({
           return { ok: false, state: 'failed', reasonCode: 'https_enabled' };
         }
 
+        if (isSuperseded()) {
+          return { ok: false, state: torrentConnectionState, reasonCode: 'superseded' };
+        }
         const diagnosed = diagnoseQbitError(
           lastErr || new Error(`Timed out waiting for WebUI at http://${torrentConfig.host}:${torrentConfig.port}`),
           torrentConfig
         );
-        setQbitConnectionState('failed', diagnosed.message, {
+        guardedSetQbitState('failed', diagnosed.message, {
           reasonCode: lastErr ? diagnosed.reasonCode : 'timeout',
           hint: diagnosed.hint,
           processRunning: procAfter.running,
@@ -6650,11 +6701,14 @@ function createDownloadManager({
         });
         return { ok: false, state: 'failed', reasonCode: 'timeout' };
       } finally {
-        activeConnectPromise = null;
+        if (activeConnectPromise === runPromise) {
+          activeConnectPromise = null;
+        }
       }
     })();
 
-    return activeConnectPromise;
+    activeConnectPromise = runPromise;
+    return runPromise;
   }
 
   function qbitConfigSyncAfterConnect(rawList) {
@@ -8964,14 +9018,16 @@ function createDownloadManager({
     const rawHost = typeof nextInput?.host === 'string' ? nextInput.host.trim() : '';
     const safeHost = isLoopbackHost(rawHost) ? rawHost : '127.0.0.1';
     const rawUsername = typeof nextInput?.username === 'string' ? nextInput.username.trim() : '';
-    const rawPassword =
-      typeof nextInput?.password === 'string' && nextInput.password.length > 0
-        ? nextInput.password
-        : torrentConfig.password;
-    const rawApiKey =
-      typeof nextInput?.apiKey === 'string' && nextInput.apiKey.length > 0
-        ? nextInput.apiKey.trim()
-        : torrentConfig.apiKey;
+    const rawPassword = nextInput?.clearPassword
+      ? ''
+      : typeof nextInput?.password === 'string' && nextInput.password.length > 0
+      ? nextInput.password
+      : torrentConfig.password;
+    const rawApiKey = nextInput?.clearApiKey
+      ? ''
+      : typeof nextInput?.apiKey === 'string' && nextInput.apiKey.length > 0
+      ? nextInput.apiKey.trim()
+      : torrentConfig.apiKey;
 
     if (
       hasHeaderControlChars(rawUsername) ||
@@ -9001,6 +9057,8 @@ function createDownloadManager({
       });
     }
 
+    connectGeneration += 1;
+    const saveGen = connectGeneration;
     torrentConfig = nextCfg;
     qbitCookie = '';
     torrentVersion = null;
@@ -9013,6 +9071,8 @@ function createDownloadManager({
     if (nextCfg.enabled) {
       await ensureQbitConnected({
         trigger: 'manual',
+        fromSaveConfig: true,
+        generation: saveGen,
         allowAutoStart: qbitLifecyclePrefs.autoStartQbit,
         ignoreUserQuit: true,
       });

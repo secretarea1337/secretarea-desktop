@@ -99,7 +99,11 @@ export const EMPTY_ARIA2_SETUP_STATE: Aria2SetupState = {
   lastCheckedAt: null,
   lastVerifiedAt: null,
   rpcReady: false,
+  rpcState: 'not_installed',
   processRunning: false,
+  supportsAutoInstall: typeof navigator !== 'undefined' ? detectRuntimePlatform() === 'win32' : true,
+  supportsAutoUpdate: typeof navigator !== 'undefined' ? detectRuntimePlatform() === 'win32' : true,
+  manualInstallCommand: null,
   recentlyInstalled: false,
   recentlyUpdated: false,
   checksumVerified: false,
@@ -173,6 +177,12 @@ export function createWebFallbackComponentSnapshot(): ComponentManagerSnapshot {
       officialUrl: ARIA2_OFFICIAL_RELEASES_URL,
       lastCheckedAt: null,
       verifiedAt: null,
+      metadata: {
+        rpcReady: false,
+        rpcState: 'not_installed',
+        supportsAutoInstall: isWin,
+        supportsAutoUpdate: isWin,
+      },
     },
   ];
 

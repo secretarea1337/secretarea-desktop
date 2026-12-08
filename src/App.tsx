@@ -19,6 +19,7 @@ import type {
   CloseBehaviorMode,
   ComponentId,
   ComponentManagerSnapshot,
+  DiskDriveSpaceInfo,
   DownloadHistoryRecord,
   DownloadLimitsConfig,
   DownloadManagerSnapshot,
@@ -556,8 +557,8 @@ export default function App() {
           setDismissedMigrationVersion(desktopSettings.dismissedUpgradeBannerVersion);
           setLocalDismissedUpgradeBannerVersion(desktopSettings.dismissedUpgradeBannerVersion);
         }
-        if (desktopCompleted || isLocalOnboardingCompleted()) {
-          setLocalOnboardingCompleted(true);
+        setLocalOnboardingCompleted(desktopCompleted);
+        if (desktopCompleted) {
           setOnboardingPhase('completed');
 
           if (!hasCheckedPostUpdateNoticeRef.current) {
@@ -1713,8 +1714,15 @@ export default function App() {
   const handleChooseDownloadFolder = useCallback(async () => {
     if (!downloadsBridge) return;
     const next = await downloadsBridge.chooseFolder();
-    if (next) setDownloadSnapshot(next);
-  }, [downloadsBridge]);
+    if (next) {
+      setDownloadSnapshot(next);
+      if (systemSpecs.source !== 'custom') {
+        void detectAutoSystemSpecs(false).then((detected) => {
+          setSystemSpecs(detected);
+        });
+      }
+    }
+  }, [downloadsBridge, systemSpecs.source]);
 
   const handleOpenDownloadFolder = useCallback(
     async (id?: string) => {
@@ -1805,21 +1813,55 @@ export default function App() {
     }, [downloadsBridge]);
 
   const handleSaveTorrentConfig = useCallback(
-    async (cfg: Partial<TorrentIntegrationConfig>) => {
+    async (
+      cfg: Partial<TorrentIntegrationConfig>
+    ): Promise<DownloadManagerSnapshot | null> => {
       if (downloadsBridge) {
-        const next = await downloadsBridge.saveTorrentConfig(cfg);
-        if (next) setDownloadSnapshot(next);
-        notify(t.settings.torrentSavedToast, 'success');
-        return;
+        try {
+          const next = await downloadsBridge.saveTorrentConfig(cfg);
+          if (next) {
+            setDownloadSnapshot(next);
+            if (next.torrentConfig.enabled && !next.torrentConnected && next.torrentError) {
+              notify(next.torrentError, 'error');
+            } else {
+              notify(t.settings.torrentSavedToast, 'success');
+            }
+          } else {
+            notify(t.settings.torrentSavedToast, 'success');
+          }
+          return next;
+        } catch (err) {
+          notify(
+            err instanceof Error && err.message ? err.message : t.settings.torrentStatusFailed,
+            'error'
+          );
+          return null;
+        }
       }
       saveWebFallbackTorrentConfig(cfg);
-      setDownloadSnapshot((prev) => ({
-        ...prev,
-        torrentConfig: { ...prev.torrentConfig, ...cfg, password: '', apiKey: '' },
-      }));
+      let nextFallback: DownloadManagerSnapshot | null = null;
+      setDownloadSnapshot((prev) => {
+        nextFallback = {
+          ...prev,
+          torrentConfig: {
+            ...prev.torrentConfig,
+            ...cfg,
+            password: '',
+            apiKey: '',
+            hasSavedPassword: cfg.clearPassword
+              ? false
+              : Boolean(cfg.password) || Boolean(prev.torrentConfig.hasSavedPassword),
+            hasSavedApiKey: cfg.clearApiKey
+              ? false
+              : Boolean(cfg.apiKey) || Boolean(prev.torrentConfig.hasSavedApiKey),
+          },
+        };
+        return nextFallback;
+      });
       notify(t.settings.torrentSavedToast, 'success');
+      return nextFallback;
     },
-    [downloadsBridge, notify, t.settings.torrentSavedToast]
+    [downloadsBridge, notify, t.settings.torrentSavedToast, t.settings.torrentStatusFailed]
   );
 
   const handleTestTorrentConnection = useCallback(
@@ -3098,6 +3140,36 @@ export default function App() {
               historyRecords={downloadHistory}
               isDesktopApp={Boolean(downloadsBridge)}
               freeSpaceGB={systemSpecs.freeSpaceGB ?? null}
+              totalSpaceGB={systemSpecs.totalSpaceGB ?? null}
+              spaceDrive={systemSpecs.spaceDrive ?? null}
+              diskDrives={
+                Array.isArray(systemSpecs.diskDrives) && systemSpecs.diskDrives.length > 0
+                  ? systemSpecs.diskDrives
+                  : hardwareSnapshot?.storage
+                      ?.filter(
+                        (d): d is typeof d & { freeBytes: number; totalBytes: number } =>
+                          typeof d.freeBytes === 'number' &&
+                          typeof d.totalBytes === 'number' &&
+                          d.totalBytes > 0
+                      )
+                      .map((d) => {
+                        const rawLabel =
+                          (d.mount || d.name || d.id || 'Disk').replace(/[\\/]+$/, '') || '/';
+                        return {
+                          id: rawLabel,
+                          label: rawLabel,
+                          mount: d.mount || rawLabel,
+                          freeSpaceGB: Number(
+                            (Math.max(0, d.freeBytes) / 1024 ** 3).toFixed(1)
+                          ),
+                          totalSpaceGB: Math.max(1, Math.round(d.totalBytes / 1024 ** 3)),
+                          isDownloadDrive:
+                            Boolean(systemSpecs.spaceDrive) &&
+                            rawLabel.toUpperCase() ===
+                              systemSpecs.spaceDrive!.replace(/[\\/]+$/, '').toUpperCase(),
+                        } satisfies DiskDriveSpaceInfo;
+                      })
+              }
               language={launcherSettings.language}
               reduceVisualEffects={effectivePerformance.reduceVisualEffects}
               onStartDownload={handleStartDownloadPayload}

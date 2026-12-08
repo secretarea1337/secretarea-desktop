@@ -1,4 +1,7 @@
+import type { DiskDriveSpaceInfo } from '../types';
 import { getDesktopSystemBridge } from './desktopUpdater';
+
+export type { DiskDriveSpaceInfo };
 
 export interface SystemHardwareSpecs {
   source: 'electron' | 'browser' | 'custom';
@@ -14,6 +17,7 @@ export interface SystemHardwareSpecs {
   freeSpaceGB: number | null;
   totalSpaceGB: number | null;
   spaceDrive: string | null;
+  diskDrives?: DiskDriveSpaceInfo[];
   detectedAt: string;
 }
 
@@ -133,6 +137,7 @@ export function loadSavedCustomSystemSpecs(): SystemHardwareSpecs | null {
       freeSpaceGB: typeof parsed.freeSpaceGB === 'number' && parsed.freeSpaceGB >= 0 ? parsed.freeSpaceGB : null,
       totalSpaceGB: typeof parsed.totalSpaceGB === 'number' && parsed.totalSpaceGB > 0 ? parsed.totalSpaceGB : null,
       spaceDrive: typeof parsed.spaceDrive === 'string' && parsed.spaceDrive ? parsed.spaceDrive : null,
+      diskDrives: Array.isArray(parsed.diskDrives) ? parsed.diskDrives : undefined,
       detectedAt: parsed.detectedAt || new Date().toISOString(),
     };
   } catch {

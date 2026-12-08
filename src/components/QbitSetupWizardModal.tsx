@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowClockwise,
   ArrowSquareOut,
@@ -106,6 +106,12 @@ export function QbitSetupWizardModal({
   const [isVerifyingWebUi, setIsVerifyingWebUi] = useState(false);
   const [isLaunchingClient, setIsLaunchingClient] = useState(false);
   const [webUiTestResult, setWebUiTestResult] = useState<TorrentConnectionTestResult | null>(null);
+  const verifyAttemptSeqRef = useRef(0);
+
+  const invalidatePendingVerify = () => {
+    verifyAttemptSeqRef.current += 1;
+    setIsVerifyingWebUi(false);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -177,6 +183,7 @@ export function QbitSetupWizardModal({
   }
 
   const handleGeneratePwd = async () => {
+    invalidatePendingVerify();
     const generated = await onGeneratePassword();
     if (generated) {
       setPassword(generated);
@@ -185,6 +192,7 @@ export function QbitSetupWizardModal({
   };
 
   const handleVerifyWebUi = async () => {
+    const seq = ++verifyAttemptSeqRef.current;
     setIsVerifyingWebUi(true);
     setWebUiTestResult(null);
     try {
@@ -195,11 +203,14 @@ export function QbitSetupWizardModal({
         username: username.trim() || 'admin',
         password,
       });
+      if (verifyAttemptSeqRef.current !== seq) return;
       if (res) {
         setWebUiTestResult(res);
       }
     } finally {
-      setIsVerifyingWebUi(false);
+      if (verifyAttemptSeqRef.current === seq) {
+        setIsVerifyingWebUi(false);
+      }
     }
   };
 
@@ -542,7 +553,10 @@ export function QbitSetupWizardModal({
                         min={1}
                         max={65535}
                         value={port}
-                        onChange={(e) => setPort(Number(e.target.value) || 8080)}
+                        onChange={(e) => {
+                          invalidatePendingVerify();
+                          setPort(Number(e.target.value) || 8080);
+                        }}
                         className="sa-search-input w-full min-h-[38px] px-2.5 py-1.5 text-[12px] font-mono-tabular"
                       />
                     </div>
@@ -555,7 +569,10 @@ export function QbitSetupWizardModal({
                         type="text"
                         dir="ltr"
                         value={username}
-                        onChange={(e) => setUsername(e.target.value)}
+                        onChange={(e) => {
+                          invalidatePendingVerify();
+                          setUsername(e.target.value);
+                        }}
                         placeholder="admin"
                         className="sa-search-input w-full min-h-[38px] px-2.5 py-1.5 text-[12px]"
                       />
@@ -570,7 +587,10 @@ export function QbitSetupWizardModal({
                           type={showPassword ? 'text' : 'password'}
                           dir="ltr"
                           value={password}
-                          onChange={(e) => setPassword(e.target.value)}
+                          onChange={(e) => {
+                            invalidatePendingVerify();
+                            setPassword(e.target.value);
+                          }}
                           placeholder={
                             torrentConfig.hasSavedPassword
                               ? ts.torrentPasswordSavedPlaceholder

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   applyDocumentThemeSettings,
+  CUSTOM_THEME_SURFACE_PALETTES,
   DEFAULT_LAUNCHER_SETTINGS,
   loadLauncherSettings,
   resolveActiveOsTheme,
@@ -369,4 +372,39 @@ test('Ambient calm soundscape, PS5, and Xbox audio engines handle start/stop/vol
     setXboxVolume(0);
     stopXboxAmbientSound();
   });
+});
+
+function extractRgbaAlpha(colorStr: string): number {
+  const m = colorStr.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)/i);
+  return m ? Number(m[1]) : 1;
+}
+
+test('Cross-platform theme presets, custom palettes, and index.css enforce opaque backgrounds, readable select options, and valid Eco selectors', () => {
+  for (const mode of ['light', 'dark'] as const) {
+    assert.ok(extractRgbaAlpha(OS_THEME_PRESETS.macos[mode].surface) >= 0.85);
+    assert.ok(extractRgbaAlpha(OS_THEME_PRESETS.macos[mode].subsurface) >= 0.85);
+  }
+
+  for (const palette of Object.values(CUSTOM_THEME_SURFACE_PALETTES)) {
+    assert.ok(extractRgbaAlpha(palette.surfaceGlass) >= 0.85);
+    assert.ok(extractRgbaAlpha(palette.subsurfaceGlass) >= 0.85);
+  }
+
+  const indexCss = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+
+  // Linux & macOS theme roots must never make <body> transparent (prevents X11/Wayland wallpaper bleed-through)
+  assert.equal(/html\.theme-os-(?:linux|macos)[^{]*body[^{]*\{[^}]*background-color:\s*transparent/i.test(indexCss), false);
+  assert.match(indexCss, /html\.theme-os-linux\.dark\s+body[^}]*background-color:\s*#242933/);
+  assert.match(indexCss, /html\.theme-os-macos\.dark\s+body[^}]*background-color:\s*#11132e/);
+
+  // Native <select> option contrast rules must exist across themes
+  assert.match(indexCss, /html\.dark select option,\s*html\.dark select optgroup/);
+  assert.match(indexCss, /html\.theme-os-linux\.dark select option/);
+
+  // Compound class selectors required because .sa-reduce-effects and .theme-* both sit on <html>
+  assert.equal(/html\.sa-reduce-effects\s+\.theme-/.test(indexCss), false);
+  assert.equal(/html\.sa-window-inactive\s+\.theme-/.test(indexCss), false);
+  assert.match(indexCss, /html\.sa-reduce-effects\.theme-os-linux\s+main\s*>\s*aside/);
+  assert.match(indexCss, /html\.sa-reduce-effects\.theme-os-windows\.dark\s+\.sa-ps5-panel/);
+  assert.match(indexCss, /html\.sa-reduce-effects\.theme-custom:not\(\.theme-ps5\):not\(\.theme-xbox\)\s+\.sa-ps5-panel/);
 });

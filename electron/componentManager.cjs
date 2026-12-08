@@ -142,7 +142,16 @@ function createComponentManager({
     const as = aria2Manager ? aria2Manager.getState() : null;
     const installed = Boolean(as?.installed);
     const healthy = Boolean(as?.healthy);
-    const verified = Boolean(as?.verified && (as?.rpcReady || as?.lastVerifiedAt));
+    const rpcReady = Boolean(as?.rpcReady);
+    const verified = Boolean(as?.verified && (rpcReady || as?.rpcState === 'rpc_verified'));
+    const supportsAutoInstall =
+      typeof as?.supportsAutoInstall === 'boolean'
+        ? as.supportsAutoInstall
+        : effectivePlatform === 'win32';
+    const supportsAutoUpdate =
+      typeof as?.supportsAutoUpdate === 'boolean'
+        ? as.supportsAutoUpdate
+        : effectivePlatform === 'win32';
     const busy = Boolean(
       as?.stage && !['idle', 'ready', 'cancelled', 'error'].includes(as.stage)
     );
@@ -160,19 +169,24 @@ function createComponentManager({
 
     if (as?.stage === 'error') {
       status = 'Failed';
-      actionNeeded = installed && !healthy ? 'repair' : 'install';
+      actionNeeded = installed && !healthy ? 'repair' : supportsAutoInstall ? 'install' : 'manual';
     } else if (!installed) {
       status = 'Optional';
-      actionNeeded = as?.actionNeeded === 'manual_required' ? 'manual' : 'install';
+      actionNeeded =
+        as?.actionNeeded === 'manual_required' || !supportsAutoInstall ? 'manual' : 'install';
     } else if (!healthy) {
       status = 'Failed';
-      actionNeeded = 'repair';
+      actionNeeded = supportsAutoInstall ? 'repair' : 'manual';
     } else if (!verified) {
       status = 'Installed';
       actionNeeded = 'verify';
     } else {
       status = as?.recentlyUpdated || recentActions.aria2.updated ? 'Updated' : 'Ready';
-      actionNeeded = updateAvailable ? 'update' : 'none';
+      actionNeeded = updateAvailable
+        ? supportsAutoUpdate && as?.actionNeeded !== 'manual_update'
+          ? 'update'
+          : 'manual'
+        : 'none';
     }
 
     return {
@@ -205,7 +219,11 @@ function createComponentManager({
       verifiedAt: as?.lastVerifiedAt || recentActions.aria2.verifiedAt || null,
       metadata: {
         installSource: as?.installSource || null,
-        rpcReady: Boolean(as?.rpcReady),
+        rpcReady,
+        rpcState: as?.rpcState || (installed ? (healthy ? (verified ? 'rpc_verified' : 'daemon_stopped') : 'binary_unhealthy') : 'not_installed'),
+        supportsAutoInstall,
+        supportsAutoUpdate,
+        manualInstallCommand: as?.manualInstallCommand || null,
         processRunning: Boolean(as?.processRunning),
         checksumVerified: Boolean(as?.checksumVerified),
         sha256Actual: as?.sha256Actual || null,

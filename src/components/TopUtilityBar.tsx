@@ -128,10 +128,10 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
   const getLoadColorClass = (pct: number | null | undefined) => {
     if (!isValidMetric(pct)) {
       return isPs5Theme
-        ? 'text-white/55'
+        ? 'text-white/78'
         : isXboxTheme
-        ? 'text-[#b7dab9]/70'
-        : 'text-slate-400 dark:text-[#7c8da6]';
+        ? 'text-[#b7dab9]/85'
+        : 'text-slate-600 dark:text-[#94a3b8]';
     }
     if (pct >= 88) return 'text-rose-500 dark:text-[#fb7185]';
     if (pct >= 70) return 'text-amber-500 dark:text-[#fbbf24]';
@@ -151,10 +151,10 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
   const getTempColorClass = (temp: number | null | undefined) => {
     if (!isValidMetric(temp) || temp <= 0) {
       return isPs5Theme
-        ? 'text-white/55'
+        ? 'text-white/78'
         : isXboxTheme
-        ? 'text-[#b7dab9]/70'
-        : 'text-slate-400 dark:text-[#7c8da6]';
+        ? 'text-[#b7dab9]/85'
+        : 'text-slate-600 dark:text-[#94a3b8]';
     }
     if (temp >= 85) return 'text-rose-500 dark:text-[#fb7185]';
     if (temp >= 72) return 'text-amber-500 dark:text-[#fbbf24]';
@@ -297,7 +297,7 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
             className={
               pcTemp === null
                 ? `font-medium ${
-                    hasConsoleAudio ? 'text-white/60' : 'text-slate-400 dark:text-[#7c8da6]'
+                    hasConsoleAudio ? 'text-white/80' : 'text-slate-600 dark:text-[#94a3b8]'
                   }`
                 : valueTextClass
             }
@@ -369,15 +369,15 @@ export const TopUtilityBar = memo(function TopUtilityBar({
     <div
       className={`sa-topbar relative z-30 h-9 shrink-0 select-none border-b transition-colors duration-200 ${
         isPs5Theme
-          ? 'bg-[#020f2b]/85 border-white/[0.12] text-white/90 backdrop-blur-md shadow-[0_4px_20px_rgba(0,6,20,0.45)]'
+          ? 'bg-[#020f2b]/92 border-white/[0.14] text-white/95 backdrop-blur-md shadow-[0_4px_20px_rgba(0,6,20,0.45)]'
           : isXboxTheme
-          ? 'bg-[#071509]/88 border-[#52e042]/22 text-[#e8f8ea] backdrop-blur-md shadow-[0_4px_20px_rgba(2,14,4,0.5)]'
+          ? 'bg-[#071509]/92 border-[#52e042]/24 text-[#e8f8ea] backdrop-blur-md shadow-[0_4px_20px_rgba(2,14,4,0.5)]'
           : isLinuxDefault
-          ? 'bg-[#dfe5ef] border-slate-300/80 text-slate-700 dark:bg-[#191d24] dark:border-[#d8dee9]/10 dark:text-[#b8c4d6]'
+          ? 'bg-[#dfe5ef] border-slate-300/80 text-slate-700 dark:bg-[#191d24] dark:border-[#d8dee9]/12 dark:text-[#d8dee9]'
           : isMacDefault
-          ? 'bg-[#f8faff]/78 border-slate-900/[0.08] text-slate-700 dark:bg-[#0d102c]/76 dark:border-white/[0.12] dark:text-[#cbd5e1] backdrop-blur-2xl'
+          ? 'bg-[#f8faff]/90 border-slate-900/[0.09] text-slate-700 dark:bg-[#0d102c]/88 dark:border-white/[0.14] dark:text-[#cbd5e1] backdrop-blur-2xl'
           : isWindowsDefault
-          ? 'bg-[#f1f5fb]/86 border-slate-200/85 text-slate-700 dark:bg-[#0b1017]/84 dark:border-white/[0.08] dark:text-[#a8b8ce] backdrop-blur-xl'
+          ? 'bg-[#f1f5fb]/92 border-slate-200/85 text-slate-700 dark:bg-[#0b1017]/90 dark:border-white/[0.08] dark:text-[#b8c6d8] backdrop-blur-xl'
           : 'bg-slate-50/95 border-slate-200/80 text-slate-600 dark:bg-[#0b0f16]/95 dark:border-white/[0.06] dark:text-[#9fb0c7]'
       }`}
     >
@@ -522,7 +522,7 @@ export const TopUtilityBar = memo(function TopUtilityBar({
               : isLinuxDefault
               ? 'rounded-md bg-[#eceff4] hover:bg-[#e2e8f0] border-slate-300/80 text-slate-700 hover:text-slate-900 dark:bg-[#272d38] dark:hover:bg-[#3b4252] dark:border-[#d8dee9]/12 dark:text-[#d8dee9] dark:hover:text-white'
               : isMacDefault
-              ? 'rounded-xl bg-white/65 hover:bg-white/95 border-slate-900/10 text-slate-700 hover:text-slate-950 dark:bg-white/[0.08] dark:hover:bg-white/[0.15] dark:border-white/[0.15] dark:text-[#e2e8f0] dark:hover:text-white'
+              ? 'rounded-xl bg-white/82 hover:bg-white/98 border-slate-900/12 text-slate-700 hover:text-slate-950 dark:bg-white/[0.11] dark:hover:bg-white/[0.18] dark:border-white/[0.16] dark:text-[#e2e8f0] dark:hover:text-white'
               : 'rounded bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border border-slate-300 dark:bg-[#1a222d] dark:hover:bg-[#243040] dark:text-[#c7d5e8] dark:hover:text-white dark:border-white/[0.08]'
           }`}
         >
@@ -602,7 +602,7 @@ export const TopUtilityBar = memo(function TopUtilityBar({
                     : isMacDefault
                     ? isActive
                       ? 'rounded-xl bg-[#0066cc]/15 border-[#0066cc]/40 text-[#0066cc] dark:bg-[#2563eb]/35 dark:border-[#60a5fa]/55 dark:text-white font-semibold shadow-[0_2px_10px_rgba(37,99,235,0.28)]'
-                      : 'rounded-xl bg-white/65 hover:bg-white/95 border-slate-900/10 text-slate-700 hover:text-slate-950 dark:bg-white/[0.08] dark:hover:bg-white/[0.15] dark:border-white/[0.15] dark:text-[#e2e8f0] dark:hover:text-white font-medium'
+                      : 'rounded-xl bg-white/82 hover:bg-white/98 border-slate-900/12 text-slate-700 hover:text-slate-950 dark:bg-white/[0.11] dark:hover:bg-white/[0.18] dark:border-white/[0.16] dark:text-[#e2e8f0] dark:hover:text-white font-medium'
                     : isActive
                     ? 'rounded bg-sky-500/[0.14] border-sky-500/35 text-[#0284c7] dark:bg-[#1a9fff]/20 dark:border-[#38bdf8]/40 dark:text-[#38bdf8] font-semibold'
                     : 'rounded bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700 hover:text-slate-900 dark:bg-[#1a222d] dark:hover:bg-[#243040] dark:border-white/[0.08] dark:text-[#c7d5e8] dark:hover:text-white font-medium'

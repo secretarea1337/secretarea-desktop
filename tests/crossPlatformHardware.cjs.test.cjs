@@ -5,6 +5,7 @@ const path = require('node:path');
 
 const {
   METRIC_AVAILABILITY_STATES,
+  isRealUserMount,
   parseMacVmStatOutput,
   parseMacSysctlOutput,
   parseMacSystemProfilerDisplaysJson,
@@ -173,4 +174,42 @@ test('preload.cjs keeps contextBridge strict and never leaks raw ipcRenderer or 
   assert.ok(preloadSrc.includes('getSystemAppearance'));
   assert.equal(/ipcRenderer\s*,/.test(preloadSrc.split('exposeInMainWorld')[1] || ''), false);
   assert.equal(preloadSrc.includes('child_process'), false);
+});
+
+test('isRealUserMount filters Linux virtual, Snap, and portal mounts while preserving real drives and /run/media USB mounts', () => {
+  const realMounts = [
+    { mount: '/', type: 'ext4', size: 256e9 },
+    { mount: '/home', type: 'btrfs', size: 512e9 },
+    { mount: '/mnt/games', type: 'ext4', size: 1e12 },
+    { mount: '/media/user/SteamDrive', type: 'ntfs3', size: 2e12 },
+    { mount: '/run/media/user/USB_SSD', type: 'exfat', size: 128e9 },
+  ];
+  for (const vol of realMounts) {
+    assert.equal(isRealUserMount(vol, 'linux'), true, `Expected real mount kept: ${vol.mount}`);
+  }
+
+  const virtualMounts = [
+    { mount: '/snap/core22/1234', type: 'squashfs', size: 60e6 },
+    { mount: '/boot/efi', type: 'vfat', size: 512e6 },
+    { mount: '/sys/firmware/efi/efivars', type: 'efivarfs', size: 128e3 },
+    { mount: '/run/user/1000/doc', type: 'fuse.portal', size: 100e6 },
+    { mount: '/run/user/1000/gvfs', type: 'fuse.gvfsd-fuse', size: 100e6 },
+    { mount: '/dev/shm', type: 'tmpfs', size: 8e9 },
+    { mount: '/var/lib/docker/overlay2/abc/merged', type: 'overlay', size: 100e9 },
+  ];
+  for (const vol of virtualMounts) {
+    assert.equal(isRealUserMount(vol, 'linux'), false, `Expected virtual mount filtered: ${vol.mount} (${vol.type})`);
+  }
+
+  // Darwin sealed system volumes stay filtered while real APFS data/external volumes stay kept
+  assert.equal(isRealUserMount({ mount: '/System/Volumes/Data/home', type: 'apfs', size: 500e9 }, 'darwin'), false);
+  assert.equal(isRealUserMount({ mount: '/Volumes/GamesSSD', type: 'apfs', size: 1e12 }, 'darwin'), true);
+});
+
+test('electron/main.cjs uses opaque BrowserWindow and disables Linux enable-transparent-visuals to prevent wallpaper bleed', () => {
+  const mainSrc = fs.readFileSync(path.resolve(__dirname, '../electron/main.cjs'), 'utf8');
+  assert.equal(mainSrc.includes('enable-transparent-visuals'), false);
+  assert.equal(mainSrc.includes("backgroundColor: '#00000000'"), false);
+  assert.match(mainSrc, /transparent:\s*false/);
+  assert.match(mainSrc, /backgroundColor:\s*'#0e141b'/);
 });

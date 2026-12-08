@@ -170,6 +170,39 @@ function parseQbitIniWebUi(iniContent) {
   return result;
 }
 
+function hasFlatpakQbitInstalledSync(deps = {}) {
+  const platform = deps.platform || process.platform;
+  if (platform !== 'linux') return false;
+  const fsModule = deps.fsModule || fs;
+  const homeDir = deps.homeDir || (deps.osModule || os).homedir();
+  const posixOrHost = String(homeDir || '').startsWith('/') ? path.posix : path;
+  const nativePaths = [
+    '/usr/bin/qbittorrent',
+    '/usr/local/bin/qbittorrent',
+    '/usr/bin/qbittorrent-nox',
+    '/usr/local/bin/qbittorrent-nox',
+  ];
+  const flatpakPaths = [
+    '/var/lib/flatpak/exports/bin/org.qbittorrent.qBittorrent',
+    posixOrHost.join(
+      homeDir,
+      '.local',
+      'share',
+      'flatpak',
+      'exports',
+      'bin',
+      'org.qbittorrent.qBittorrent'
+    ),
+  ];
+  try {
+    const hasNative = nativePaths.some((p) => fsModule.existsSync(p));
+    if (hasNative) return false;
+    return flatpakPaths.some((p) => fsModule.existsSync(p));
+  } catch {
+    return false;
+  }
+}
+
 function resolveQbitIniCandidates(deps = {}) {
   const platform = deps.platform || process.platform;
   const env = deps.env || process.env;
@@ -202,13 +235,43 @@ function resolveQbitIniCandidates(deps = {}) {
     : posixOrHost.join(homeDir, '.config');
   const xdgPathImpl = xdgConfig.startsWith('/') ? path.posix : path;
 
-  const candidates = [
+  const nativeCandidates = [
     xdgPathImpl.join(xdgConfig, 'qBittorrent', 'qBittorrent.conf'),
     posixOrHost.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.conf'),
     posixOrHost.join(homeDir, '.config', 'qBittorrent', 'qBittorrent.ini'),
-    posixOrHost.join(homeDir, '.var', 'app', 'org.qbittorrent.qBittorrent', 'config', 'qBittorrent', 'qBittorrent.conf'),
   ];
-  return Array.from(new Set(candidates));
+  const flatpakCandidates = [
+    posixOrHost.join(
+      homeDir,
+      '.var',
+      'app',
+      'org.qbittorrent.qBittorrent',
+      'config',
+      'qBittorrent',
+      'qBittorrent.conf'
+    ),
+    posixOrHost.join(
+      homeDir,
+      '.var',
+      'app',
+      'org.qbittorrent.qBittorrent',
+      'config',
+      'qBittorrent',
+      'qBittorrent.ini'
+    ),
+  ];
+
+  const preferFlatpak =
+    typeof deps.preferFlatpak === 'boolean'
+      ? deps.preferFlatpak
+      : deps.fsModule
+      ? hasFlatpakQbitInstalledSync(deps)
+      : false;
+
+  const ordered = preferFlatpak
+    ? [...flatpakCandidates, ...nativeCandidates]
+    : [...nativeCandidates, ...flatpakCandidates];
+  return Array.from(new Set(ordered));
 }
 
 function inspectQbitWebUiConfig(deps = {}) {
@@ -251,10 +314,11 @@ function inspectQbitWebUiConfig(deps = {}) {
       iniPath,
       ...parseQbitIniWebUi(content),
     };
-  } catch {
+  } catch (err) {
     return {
       iniPath,
       configFound: false,
+      readError: err?.code || (err instanceof Error ? err.message : String(err || 'Read failed')),
       webUiEnabled: false,
       address: '127.0.0.1',
       port: 8080,
@@ -586,10 +650,32 @@ async function detectQbitProcessStatus(deps = {}) {
     }
   }
 
+  if (processes.length === 0) {
+    const flatpakPsRes = await execPromise(
+      'flatpak',
+      ['ps', '--columns=application,pid'],
+      { timeoutMs: 2000 }
+    );
+    if (flatpakPsRes.ok && flatpakPsRes.stdout) {
+      for (const rawLine of flatpakPsRes.stdout.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line.toLowerCase().includes('org.qbittorrent.qbittorrent')) continue;
+        const pidMatch = line.match(/(\d+)\s*$/);
+        const pid = pidMatch ? parseInt(pidMatch[1], 10) : null;
+        processes.push({
+          name: 'org.qbittorrent.qBittorrent',
+          pid: Number.isFinite(pid) ? pid : null,
+          kind: 'flatpak',
+        });
+      }
+    }
+  }
+
   return {
     running: processes.length > 0,
     processName: processes[0]?.name || null,
     viaSystemdUser: processes.some((p) => p.kind === 'systemd'),
+    viaFlatpak: processes.some((p) => p.kind === 'flatpak'),
     processes,
   };
 }
@@ -830,12 +916,33 @@ async function detectInstalledQbitPaths(deps = {}) {
   const hasDisplay = Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
   const preferredPath = (!hasDisplay && noxPath) ? noxPath : (guiPath || noxPath);
 
+  const isFlatpak = Boolean(preferredPath && preferredPath.toLowerCase().includes('flatpak'));
   let installedVersion = null;
   const verTarget = preferredPath || noxPath || guiPath;
-  if (verTarget && !verTarget.includes('flatpak')) {
-    const out = await execPromise(verTarget, ['--version'], { timeoutMs: 2500 });
-    if (out.ok && out.stdout) {
-      installedVersion = normalizeVersionString(out.stdout) || null;
+  if (verTarget) {
+    if (isFlatpak) {
+      const fpInfo = await execPromise(
+        'flatpak',
+        ['info', 'org.qbittorrent.qBittorrent'],
+        { timeoutMs: 2500 }
+      );
+      if (fpInfo.ok && fpInfo.stdout) {
+        const verLine = fpInfo.stdout.match(/^\s*Version\s*:\s*(.+)$/im);
+        if (verLine && verLine[1]) {
+          installedVersion = normalizeVersionString(verLine[1]) || null;
+        }
+      }
+      if (!installedVersion) {
+        const out = await execPromise(verTarget, ['--version'], { timeoutMs: 2500 });
+        if (out.ok && out.stdout) {
+          installedVersion = normalizeVersionString(out.stdout) || null;
+        }
+      }
+    } else {
+      const out = await execPromise(verTarget, ['--version'], { timeoutMs: 2500 });
+      if (out.ok && out.stdout) {
+        installedVersion = normalizeVersionString(out.stdout) || null;
+      }
     }
   }
 
@@ -844,6 +951,7 @@ async function detectInstalledQbitPaths(deps = {}) {
     executablePath: preferredPath,
     noxExecutablePath: noxPath,
     installedVersion,
+    isFlatpak,
   };
 }
 
@@ -1073,6 +1181,8 @@ async function stopQbitProcessGracefully(deps = {}) {
   } else {
     if (before.viaSystemdUser) {
       await execPromise('systemctl', ['--user', 'stop', 'qbittorrent-nox'], { timeoutMs: 4000 });
+    } else if (before.viaFlatpak) {
+      await execPromise('flatpak', ['kill', 'org.qbittorrent.qBittorrent'], { timeoutMs: 4000 });
     } else {
       await Promise.all([
         execPromise('pkill', ['-TERM', '-x', 'qbittorrent'], { timeoutMs: 3000 }),
@@ -1099,6 +1209,8 @@ async function stopQbitProcessGracefully(deps = {}) {
         execPromise('pkill', ['-KILL', '-ix', 'qbittorrent'], { timeoutMs: 3000 }),
         execPromise('pkill', ['-KILL', '-x', 'qbittorrent-nox'], { timeoutMs: 3000 }),
       ]);
+    } else if (before.viaFlatpak) {
+      await execPromise('flatpak', ['kill', 'org.qbittorrent.qBittorrent'], { timeoutMs: 4000 });
     } else {
       await Promise.all([
         execPromise('pkill', ['-KILL', '-x', 'qbittorrent'], { timeoutMs: 3000 }),

@@ -14,6 +14,7 @@ const {
 } = require('./hardware/displayLaptopAdapter.cjs');
 const { createWinTelemetryWorker } = require('./hardware/winTelemetryWorker.cjs');
 const {
+  isRealUserMount,
   buildAppleGpuProfile,
   readLinuxLiveHwmonSensorsAsync,
   probeLinuxRaplEnergyAsync,
@@ -2141,35 +2142,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         ? fsStatsRes.wx_sec
         : null;
 
-    const cleanFsList = fsList.filter((vol) => {
-      if (!vol || !vol.size || vol.size <= 0) return false;
-      const mount = String(vol.mount || '');
-      const fsType = String(vol.type || '').toLowerCase();
-      if (isLinux) {
-        if (
-          fsType === 'squashfs' ||
-          fsType === 'tmpfs' ||
-          fsType === 'devtmpfs' ||
-          (fsType === 'overlay' && mount !== '/') ||
-          mount.startsWith('/snap') ||
-          mount.startsWith('/boot/efi')
-        ) {
-          return false;
-        }
-      } else if (isDarwin) {
-        if (
-          fsType === 'devfs' ||
-          fsType === 'autofs' ||
-          mount === '/dev' ||
-          /^\/System\/Volumes\/(VM|Preboot|Update|xarts|iSCPreboot|Hardware|FieldService|Recovery|Basebits|Data\/home)/i.test(
-            mount
-          )
-        ) {
-          return false;
-        }
-      }
-      return true;
-    });
+    const cleanFsList = fsList.filter((vol) => isRealUserMount(vol, process.platform));
 
     const storage = cleanFsList.map((vol, idx) => {
       const mount = vol.mount ? String(vol.mount) : null;

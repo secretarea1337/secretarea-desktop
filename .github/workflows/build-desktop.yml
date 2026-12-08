@@ -247,7 +247,7 @@ jobs:
 
           Write-Host "=== Starting CJS test suite ==="
 
-          node --test --test-force-exit tests/*.cjs.test.cjs
+          node --test --test-force-exit tests/*.cjs.test.cjs tests/aria2AndComponentSetup.test.cjs
           if ($LASTEXITCODE -ne 0) {
             throw "CJS test suite failed with exit code $LASTEXITCODE"
           }
@@ -397,7 +397,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -euo pipefail
-          node --test --test-force-exit tests/*.cjs.test.cjs
+          node --test --test-force-exit tests/*.cjs.test.cjs tests/aria2AndComponentSetup.test.cjs
           node --import tsx --test --test-force-exit tests/*.ts.test.ts
 
       - name: Install Electron & Electron Builder
@@ -553,7 +553,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -euo pipefail
-          node --test --test-force-exit tests/*.cjs.test.cjs
+          node --test --test-force-exit tests/*.cjs.test.cjs tests/aria2AndComponentSetup.test.cjs
           node --import tsx --test --test-force-exit tests/*.ts.test.ts
 
       - name: Install Electron & Electron Builder and rebuild native deps
@@ -773,7 +773,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -euo pipefail
-          node --test --test-force-exit tests/*.cjs.test.cjs
+          node --test --test-force-exit tests/*.cjs.test.cjs tests/aria2AndComponentSetup.test.cjs
           node --import tsx --test --test-force-exit tests/*.ts.test.ts
 
       - name: Install Electron & Electron Builder and rebuild native deps
@@ -949,6 +949,9 @@ jobs:
         shell: bash
         env:
           EXPECTED_VERSION: ${{ needs.check-version.outputs.version }}
+          BUILD_COMMIT_SHA: ${{ github.sha }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
 
@@ -1129,9 +1132,29 @@ jobs:
           mergedLines.push(`releaseDate: '${releaseDate}'`, '');
           const mergedYml = mergedLines.join('\n');
 
-          fs.writeFileSync('artifacts/macos/latest-mac.yml', mergedYml, 'utf8');
+          const commitSha = String(process.env.BUILD_COMMIT_SHA || '').trim();
+          const runId = String(process.env.WORKFLOW_RUN_ID || '').trim();
+          const runAttempt = String(process.env.WORKFLOW_RUN_ATTEMPT || '').trim();
+          const appendProvenanceToYml = (rawYml) => {
+            const stripped = String(rawYml || '')
+              .split(/\r?\n/)
+              .filter((line) => !/^(?:buildCommitSha|workflowRunId|workflowRunAttempt):/.test(line.trim()));
+            while (stripped.length > 0 && stripped[stripped.length - 1] === '') {
+              stripped.pop();
+            }
+            if (commitSha) stripped.push(`buildCommitSha: '${commitSha}'`);
+            if (runId) stripped.push(`workflowRunId: '${runId}'`);
+            if (runAttempt) stripped.push(`workflowRunAttempt: '${runAttempt}'`);
+            stripped.push('');
+            return stripped.join('\n');
+          };
+
+          fs.writeFileSync('artifacts/windows/latest.yml', appendProvenanceToYml(winYml), 'utf8');
+          fs.writeFileSync('artifacts/linux/latest-linux.yml', appendProvenanceToYml(linuxYml), 'utf8');
+          const finalMacYml = appendProvenanceToYml(mergedYml);
+          fs.writeFileSync('artifacts/macos/latest-mac.yml', finalMacYml, 'utf8');
           console.log('--- merged artifacts/macos/latest-mac.yml ---');
-          console.log(mergedYml);
+          console.log(finalMacYml);
           EOF
 
           # Always start with a clean alias directory so older release files can never leak in
@@ -1287,6 +1310,9 @@ jobs:
           RELEASE_TAG: ${{ needs.check-version.outputs.tag }}
           RELEASE_ID: ${{ steps.gh_release.outputs.id }}
           EXPECTED_VERSION: ${{ needs.check-version.outputs.version }}
+          BUILD_COMMIT_SHA: ${{ github.sha }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
           node << 'EOF'
@@ -1396,6 +1422,19 @@ jobs:
               }
             }
 
+            // Embed deterministic build provenance into release body & finalize as latest
+            const provenanceMeta = {
+              version,
+              commitSha: String(process.env.BUILD_COMMIT_SHA || '').trim() || null,
+              workflowRunId: String(process.env.WORKFLOW_RUN_ID || '').trim() || null,
+              workflowRunAttempt: String(process.env.WORKFLOW_RUN_ATTEMPT || '').trim() || null,
+            };
+            const provenanceMarker = `<!-- secretarea-build-meta:${JSON.stringify(provenanceMeta)} -->`;
+            const existingBody = String(rel.body || '')
+              .replace(/\s*<!--\s*secretarea-build-meta:[\s\S]*?-->\s*/g, '\n')
+              .trim();
+            const updatedBody = existingBody ? `${existingBody}\n\n${provenanceMarker}` : provenanceMarker;
+
             // Now that every original asset, update metadata file, and stable alias is remotely verified, mark release published & latest
             const publishRes = await fetch(`https://api.github.com/repos/${repo}/releases/${rel.id}`, {
               method: 'PATCH',
@@ -1406,6 +1445,7 @@ jobs:
               body: JSON.stringify({
                 draft: false,
                 make_latest: 'true',
+                body: updatedBody,
               }),
             });
             if (!publishRes.ok) {

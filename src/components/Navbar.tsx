@@ -168,15 +168,15 @@ export const Navbar = memo(function Navbar({
       <header
         className={`relative z-30 shrink-0 select-none border-b transition-colors duration-200 ${
           isPs5Theme
-            ? 'bg-[#021233]/80 border-white/[0.12] backdrop-blur-md shadow-[0_8px_28px_rgba(0,6,20,0.42)]'
+            ? 'bg-[#021233]/90 border-white/[0.14] backdrop-blur-md shadow-[0_8px_28px_rgba(0,6,20,0.42)]'
             : isXboxTheme
-            ? 'bg-[#081a0b]/84 border-[#52e042]/20 backdrop-blur-md shadow-[0_8px_28px_rgba(2,14,4,0.48)]'
+            ? 'bg-[#081a0b]/92 border-[#52e042]/22 backdrop-blur-md shadow-[0_8px_28px_rgba(2,14,4,0.48)]'
             : isLinuxDefault
             ? 'bg-[#eef1f6]/97 dark:bg-[#272d38]/97 border-slate-300/80 dark:border-[#d8dee9]/12 shadow-[0_2px_14px_rgba(14,17,24,0.22)]'
             : isMacDefault
-            ? 'bg-white/75 dark:bg-[#101434]/72 border-slate-900/10 dark:border-white/[0.14] backdrop-blur-2xl shadow-[0_8px_28px_rgba(4,6,24,0.34)]'
+            ? 'bg-white/90 dark:bg-[#101434]/88 border-slate-900/10 dark:border-white/[0.15] backdrop-blur-2xl shadow-[0_8px_28px_rgba(4,6,24,0.34)]'
             : isWindowsDefault
-            ? 'bg-white/85 dark:bg-[#131a24]/82 border-slate-200/85 dark:border-white/[0.1] backdrop-blur-xl shadow-[0_4px_18px_rgba(15,23,42,0.05)] dark:shadow-[0_8px_24px_rgba(0,4,14,0.36)]'
+            ? 'bg-white/92 dark:bg-[#131a24]/90 border-slate-200/85 dark:border-white/[0.1] backdrop-blur-xl shadow-[0_4px_18px_rgba(15,23,42,0.05)] dark:shadow-[0_8px_24px_rgba(0,4,14,0.36)]'
             : 'bg-white/[0.97] dark:bg-[#0f141c]/[0.97] border-slate-200/85 dark:border-white/[0.08] shadow-[0_1px_16px_rgba(15,23,42,0.05)] dark:shadow-[0_6px_24px_rgba(0,0,0,0.35)]'
         }`}
       >
@@ -270,8 +270,8 @@ export const Navbar = memo(function Navbar({
                           ? 'p-2.5 bg-white/[0.16] border border-white/[0.34] font-bold text-white shadow-[0_0_18px_rgba(96,178,255,0.38)]'
                           : 'px-2.5 lg:px-3.5 py-1.5 lg:py-2 bg-white/[0.15] border border-white/[0.3] font-bold text-white shadow-[0_0_18px_rgba(96,178,255,0.35)]'
                         : compactNavbar
-                        ? 'p-2.5 font-medium text-white/65 hover:text-white hover:bg-white/[0.08]'
-                        : 'px-2 lg:px-3 py-1.5 lg:py-2 font-medium text-white/65 hover:text-white hover:bg-white/[0.08]'
+                        ? 'p-2.5 font-medium text-white/82 hover:text-white hover:bg-white/[0.1]'
+                        : 'px-2 lg:px-3 py-1.5 lg:py-2 font-medium text-white/82 hover:text-white hover:bg-white/[0.1]'
                     }`}
                   >
                     <Icon className={compactNavbar ? 'w-4.5 h-4.5 shrink-0' : 'w-4 h-4 shrink-0'} />
@@ -331,7 +331,7 @@ export const Navbar = memo(function Navbar({
                     } ${
                       isActive
                         ? 'bg-gradient-to-b from-[#3b82f6] to-[#2563eb] border border-[#93c5fd]/55 font-semibold text-white shadow-[0_6px_18px_rgba(37,99,235,0.38)]'
-                        : 'border border-transparent font-medium text-slate-700 hover:text-slate-950 hover:bg-white/75 dark:text-[#cbd5e1] dark:hover:text-white dark:hover:bg-white/[0.11]'
+                        : 'border border-transparent font-medium text-slate-700 hover:text-slate-950 hover:bg-white/90 dark:text-[#cbd5e1] dark:hover:text-white dark:hover:bg-white/[0.14]'
                     }`}
                   >
                     <Icon
@@ -558,7 +558,7 @@ export const Navbar = memo(function Navbar({
                         isPs5Theme
                           ? isActive
                             ? 'bg-white/[0.16] border border-white/[0.28] font-bold text-white'
-                            : 'font-medium text-white/75 hover:bg-white/[0.08] hover:text-white'
+                            : 'font-medium text-white/85 hover:bg-white/[0.1] hover:text-white'
                           : isXboxTheme
                           ? isActive
                             ? 'bg-[#107C10]/75 border border-[#6ee755]/75 font-bold text-white'
@@ -570,7 +570,7 @@ export const Navbar = memo(function Navbar({
                           : isMacDefault
                           ? isActive
                             ? 'bg-gradient-to-r from-[#3b82f6] to-[#2563eb] border border-[#93c5fd]/50 text-white font-semibold'
-                            : 'font-medium text-slate-700 hover:bg-white/75 dark:text-[#cbd5e1] dark:hover:bg-white/[0.1] dark:hover:text-white'
+                            : 'font-medium text-slate-700 hover:bg-white/90 dark:text-[#cbd5e1] dark:hover:bg-white/[0.12] dark:hover:text-white'
                           : isActive
                           ? 'bg-sky-500/[0.1] dark:bg-[#38bdf8]/[0.12] text-[#0284c7] dark:text-[#38bdf8] font-semibold'
                           : 'font-medium text-slate-700 hover:bg-slate-100 dark:text-[#c7d4e5] dark:hover:bg-white/[0.06] dark:hover:text-white'

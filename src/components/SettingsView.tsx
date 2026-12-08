@@ -57,6 +57,7 @@ import type {
   ComponentManagerSnapshot,
   DownloadEngineBucket,
   DownloadLimitsConfig,
+  DownloadManagerSnapshot,
   DownloadQueueStats,
   EffectivePerformanceConfig,
   InternalPerfMetricsSnapshot,
@@ -144,7 +145,9 @@ interface SettingsViewProps {
   onOpenDownloadFolder?: () => void;
   onOpenExternal?: (url: string) => void;
   onDetectTorrentClient?: () => Promise<TorrentDetectionResult | null>;
-  onSaveTorrentConfig?: (cfg: Partial<TorrentIntegrationConfig>) => Promise<void>;
+  onSaveTorrentConfig?: (
+    cfg: Partial<TorrentIntegrationConfig>
+  ) => Promise<DownloadManagerSnapshot | void | null>;
   onTestTorrentConnection?: (
     cfg?: Partial<TorrentIntegrationConfig>
   ) => Promise<TorrentConnectionTestResult | null>;
@@ -478,7 +481,7 @@ export function SettingsView({
   };
 
   const readyToolsCount = useMemo(() => {
-    let count = 4; // deals_api, hypervisor, spinwheel, updater are built-in
+    let count = 1; // deals_api is built-in
     if (torrentConnected) count += 1;
     const aria2Comp = componentSnapshot?.components.find((c) => c.id === 'aria2');
     if (aria2Comp && (aria2Comp.status === 'Ready' || aria2Comp.status === 'Updated')) count += 1;
@@ -513,13 +516,7 @@ export function SettingsView({
         th.toolDealsApiPurpose,
         th.toolCanRunItName,
         th.toolCanRunItPurpose,
-        th.toolHypervisorName,
-        th.toolHypervisorPurpose,
-        th.toolSpinWheelName,
-        th.toolSpinWheelPurpose,
-        th.toolUpdaterName,
-        th.toolUpdaterPurpose,
-        'qbittorrent aria2 ftp download engine torrent webui deals api credentials key steam opencritic metacritic can run it specs vram gpu ram hypervisor spin wheel updater',
+        'qbittorrent aria2 ftp download engine torrent webui deals api credentials key steam opencritic metacritic can run it specs vram gpu ram',
       ]
         .join(' ')
         .toLowerCase(),
@@ -649,7 +646,7 @@ export function SettingsView({
     badge?: string;
   }[] = [
     { id: 'all', label: th.catAll, icon: SlidersHorizontal },
-    { id: 'tools', label: th.catTools, icon: Wrench, badge: `${readyToolsCount}/7` },
+    { id: 'tools', label: th.catTools, icon: Wrench, badge: `${readyToolsCount}/4` },
     { id: 'language', label: th.catLanguage, icon: Globe, badge: activeLanguageOption.shortLabel },
     { id: 'startup', label: th.catStartup, icon: Power },
     { id: 'appearance', label: th.catAppearance, icon: Swatches },
@@ -822,7 +819,7 @@ export function SettingsView({
             </div>
             <div className="text-[14px] font-bold text-slate-900 dark:text-white truncate">
               <span dir="ltr" className="font-mono-tabular text-[#0284c7] dark:text-[#38bdf8]">
-                {readyToolsCount}/7
+                {readyToolsCount}/4
               </span>{' '}
               {th.toolsReadySuffix}
             </div>

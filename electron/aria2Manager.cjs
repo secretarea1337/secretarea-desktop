@@ -436,6 +436,35 @@ function scrubAria2Secrets(text, secret) {
     .replace(/(token:)[^\s"',]+/gi, '$1[redacted]');
 }
 
+function detectManualAria2Command(platform, fsAdapter = fs) {
+  if (platform === 'darwin') {
+    return 'brew install aria2';
+  }
+  if (platform !== 'linux') {
+    return null;
+  }
+  try {
+    if (fsAdapter.existsSync('/etc/os-release')) {
+      const content = String(fsAdapter.readFileSync('/etc/os-release', 'utf8')).toLowerCase();
+      if (/\b(fedora|rhel|centos|rocky|almalinux)\b/.test(content)) {
+        return 'sudo dnf install -y aria2';
+      }
+      if (/\b(arch|manjaro|endeavouros|cachyos)\b/.test(content)) {
+        return 'sudo pacman -S --needed aria2';
+      }
+      if (/\b(opensuse|suse|sles)\b/.test(content)) {
+        return 'sudo zypper install -y aria2';
+      }
+      if (/\balpine\b/.test(content)) {
+        return 'sudo apk add aria2';
+      }
+    }
+  } catch {
+    // Fallback cleanly to apt command
+  }
+  return 'sudo apt update && sudo apt install -y aria2';
+}
+
 function createAria2Manager({
   getMainWindow,
   getUserDataPath,
@@ -476,9 +505,12 @@ function createAria2Manager({
     installSource: null, // 'managed' | 'system' | null
     installedVersion: null,
     latestRelease: null,
-    actionNeeded: 'unknown', // 'up_to_date' | 'newer_installed' | 'update_available' | 'install_required' | 'repair_required' | 'manual_required' | 'unknown'
+    actionNeeded: 'unknown', // 'up_to_date' | 'newer_installed' | 'update_available' | 'manual_update' | 'install_required' | 'repair_required' | 'manual_required' | 'unknown'
     updateAvailable: false,
     newerInstalled: false,
+    supportsAutoInstall: effectivePlatform === 'win32' || hasHomebrewAvailableSync(),
+    supportsAutoUpdate: effectivePlatform === 'win32' || hasHomebrewAvailableSync(),
+    manualInstallCommand: detectManualAria2Command(effectivePlatform, fsImpl),
     platform: effectivePlatform,
     arch: effectiveArch,
     licenseId: ARIA2_LICENSE_ID,
@@ -493,6 +525,7 @@ function createAria2Manager({
     lastCheckedAt: null,
     lastVerifiedAt: null,
     rpcReady: false,
+    rpcState: 'not_installed',
     processRunning: false,
     recentlyInstalled: false,
     recentlyUpdated: false,
@@ -907,6 +940,57 @@ function createAria2Manager({
     return selected;
   }
 
+  function readMatchingVerifiedMeta(detected) {
+    if (!detected?.installed || !detected?.healthy || !detected?.executablePath) {
+      return null;
+    }
+    const settings = typeof readSettings === 'function' ? readSettings() : {};
+    const meta = settings?.aria2Manager?.verifiedBinaryMeta;
+    if (!meta || typeof meta !== 'object') return null;
+    if (String(meta.executablePath || '') !== String(detected.executablePath)) {
+      return null;
+    }
+    if (
+      detected.installedVersion &&
+      meta.version &&
+      String(meta.version) !== String(detected.installedVersion)
+    ) {
+      return null;
+    }
+    const verifiedAt = Number(meta.verifiedAt);
+    return Number.isFinite(verifiedAt) && verifiedAt > 0
+      ? { executablePath: meta.executablePath, version: meta.version || detected.installedVersion || null, verifiedAt }
+      : null;
+  }
+
+  function persistVerifiedMeta(executablePath, version, verifiedAt = Date.now()) {
+    if (typeof writeSettings !== 'function' || !executablePath) return;
+    try {
+      const settings = typeof readSettings === 'function' ? readSettings() : {};
+      const lastMeta = settings?.aria2Manager || {};
+      writeSettings({
+        aria2Manager: {
+          ...lastMeta,
+          installedVersion: version || lastMeta.installedVersion || null,
+          verifiedBinaryMeta: {
+            executablePath: String(executablePath),
+            version: version ? String(version) : null,
+            verifiedAt,
+          },
+        },
+      });
+    } catch {
+      // ignore settings write error
+    }
+  }
+
+  function classifyRpcFailureState(err) {
+    const msg = String(err instanceof Error ? err.message : err || '').toLowerCase();
+    if (/timed out|timeout/.test(msg)) return 'startup_timeout';
+    if (/exited|terminated unexpectedly|enoent|eacces/.test(msg)) return 'daemon_crashed';
+    return 'rpc_unreachable';
+  }
+
   async function checkStatus({ force = false } = {}) {
     if (activeCheckPromise) return activeCheckPromise;
 
@@ -945,8 +1029,13 @@ function createAria2Manager({
         latestVersion: latestRelease?.version || null,
       });
 
-      const rpcAlive = await pingDaemonSafe();
+      const rpcAlive = detected.installed && detected.healthy ? await pingDaemonSafe() : false;
       const now = Date.now();
+      const canAutoInstall = effectivePlatform === 'win32' || hasHomebrewAvailableSync() || typeof systemPackageInstallFn === 'function';
+      const canAutoUpdate = effectivePlatform === 'win32' || hasHomebrewAvailableSync() || typeof systemPackageInstallFn === 'function';
+      const manualCmd = detectManualAria2Command(effectivePlatform, fsImpl);
+      const matchedVerifiedMeta = readMatchingVerifiedMeta(detected);
+
       if (typeof writeSettings === 'function') {
         try {
           writeSettings({
@@ -954,6 +1043,13 @@ function createAria2Manager({
               ...lastMeta,
               lastCheckedAt: now,
               installedVersion: detected.installedVersion || null,
+              verifiedBinaryMeta: rpcAlive
+                ? {
+                    executablePath: detected.executablePath,
+                    version: detected.installedVersion || null,
+                    verifiedAt: state.lastVerifiedAt || now,
+                  }
+                : matchedVerifiedMeta || null,
             },
           });
         } catch {
@@ -962,33 +1058,69 @@ function createAria2Manager({
       }
 
       let finalAction = evalRes.actionNeeded;
-      if (
-        finalAction === 'install_required' &&
-        effectivePlatform !== 'win32' &&
-        !hasHomebrewAvailableSync()
-      ) {
+      if (finalAction === 'install_required' && !canAutoInstall) {
         finalAction = 'manual_required';
+      } else if (finalAction === 'update_available' && !canAutoUpdate) {
+        finalAction = 'manual_update';
       }
 
-      const readyNow = Boolean(detected.installed && detected.healthy);
-      const statusMessage = !detected.installed
-        ? lookupError ||
+      let rpcState = 'not_installed';
+      if (!detected.installed) {
+        rpcState = 'not_installed';
+      } else if (!detected.healthy) {
+        rpcState = 'binary_unhealthy';
+      } else if (rpcAlive) {
+        rpcState = 'rpc_verified';
+      } else if (
+        state.executablePath === detected.executablePath &&
+        (state.rpcState === 'rpc_unreachable' ||
+          state.rpcState === 'startup_timeout' ||
+          state.rpcState === 'daemon_crashed')
+      ) {
+        rpcState = state.rpcState;
+      } else {
+        rpcState = 'daemon_stopped';
+      }
+
+      const lastVerifiedAt = rpcAlive
+        ? state.lastVerifiedAt || now
+        : matchedVerifiedMeta?.verifiedAt || null;
+
+      const installedVerLabel = detected.installedVersion ? `v${detected.installedVersion}` : 'detected';
+      let statusMessage;
+      if (!detected.installed) {
+        statusMessage =
+          lookupError ||
           (finalAction === 'manual_required'
-            ? 'Install aria2 via your OS package manager (e.g. brew install aria2 or apt install aria2).'
-            : 'aria2 is not installed yet.')
-        : !detected.healthy
-        ? detected.issue || 'aria2 binary failed verification and needs repair.'
-        : evalRes.updateAvailable
-        ? `aria2 v${latestRelease.version} update is available (installed v${detected.installedVersion || '?'}).`
-        : evalRes.newerInstalled
-        ? `aria2 v${detected.installedVersion} is installed (newer than release v${latestRelease?.version}).`
-        : `aria2 v${detected.installedVersion || 'detected'} is installed and verified.`;
+            ? `aria2 is not installed. Install via your package manager (${manualCmd || 'apt install aria2'}) and click Check Status.`
+            : 'aria2 is not installed yet.');
+      } else if (!detected.healthy) {
+        statusMessage = detected.issue || 'aria2 binary failed verification and needs repair.';
+      } else if (rpcAlive) {
+        if (evalRes.updateAvailable) {
+          statusMessage = canAutoUpdate
+            ? `aria2 ${installedVerLabel} RPC verified; update v${latestRelease?.version} available.`
+            : `aria2 ${installedVerLabel} RPC verified (release v${latestRelease?.version} available via system package manager: ${manualCmd}).`;
+        } else if (evalRes.newerInstalled) {
+          statusMessage = `aria2 ${installedVerLabel} installed and live JSON-RPC verified (newer than release v${latestRelease?.version}).`;
+        } else {
+          statusMessage = `aria2 ${installedVerLabel} is installed and live JSON-RPC is verified.`;
+        }
+      } else if (evalRes.updateAvailable && !canAutoUpdate) {
+        statusMessage = `aria2 ${installedVerLabel} is installed (daemon stopped${matchedVerifiedMeta ? '; previously verified' : ''}; release v${latestRelease?.version} available via ${manualCmd}).`;
+      } else if (evalRes.updateAvailable) {
+        statusMessage = `aria2 v${latestRelease?.version} update is available (installed ${installedVerLabel}; daemon stopped${matchedVerifiedMeta ? '; previously verified' : ''}).`;
+      } else if (matchedVerifiedMeta) {
+        statusMessage = `aria2 ${installedVerLabel} is installed (daemon stopped; previously verified). Click Verify to probe local JSON-RPC.`;
+      } else {
+        statusMessage = `aria2 ${installedVerLabel} is installed (daemon stopped; RPC not started yet).`;
+      }
 
       return patchState({
         stage: 'ready',
         installed: detected.installed,
         healthy: detected.healthy,
-        verified: Boolean(detected.installed && detected.healthy && (rpcAlive || state.lastVerifiedAt)),
+        verified: Boolean(detected.installed && detected.healthy && rpcAlive),
         executablePath: detected.executablePath,
         installSource: detected.installSource,
         installedVersion: detected.installedVersion,
@@ -996,11 +1128,16 @@ function createAria2Manager({
         actionNeeded: finalAction,
         updateAvailable: evalRes.updateAvailable,
         newerInstalled: evalRes.newerInstalled,
+        supportsAutoInstall: canAutoInstall,
+        supportsAutoUpdate: canAutoUpdate,
+        manualInstallCommand: manualCmd,
         checksumVerified: detected.checksumVerified,
         sha256Actual: detected.sha256Actual,
         rpcReady: rpcAlive,
+        rpcState,
         processRunning: Boolean(daemonProcess && !daemonProcess.killed) || rpcAlive,
         lastCheckedAt: now,
+        lastVerifiedAt,
         error: lookupError && !detected.installed ? lookupError : null,
         statusMessage,
       });
@@ -1130,18 +1267,33 @@ function createAria2Manager({
       return activeDaemonStartPromise;
     }
     if (daemonProcess && !daemonProcess.killed && (await pingDaemonSafe())) {
-      patchState({ rpcReady: true, processRunning: true }, false);
+      patchState(
+        {
+          verified: true,
+          rpcReady: true,
+          rpcState: 'rpc_verified',
+          processRunning: true,
+          error: null,
+        },
+        false
+      );
       return { ok: true, version: state.installedVersion };
     }
 
     activeDaemonStartPromise = (async () => {
+      patchState({
+        rpcState: 'daemon_starting',
+        error: null,
+      });
       const detected = await detectInstalledAria2();
       if (!detected.installed || !detected.healthy || !detected.executablePath) {
         patchState({
           installed: detected.installed,
           healthy: detected.healthy,
+          verified: false,
           executablePath: detected.executablePath,
           rpcReady: false,
+          rpcState: detected.installed ? 'binary_unhealthy' : 'not_installed',
           processRunning: false,
         });
         throw new Error(
@@ -1220,7 +1372,12 @@ function createAria2Manager({
           rpcPort = null;
           rpcSecret = null;
           removePidFileSafe();
-          patchState({ rpcReady: false, processRunning: false });
+          patchState({
+            verified: false,
+            rpcReady: false,
+            rpcState: code && code !== 0 ? 'daemon_crashed' : 'daemon_stopped',
+            processRunning: false,
+          });
         }
         if (!earlyExitErr && code !== 0 && code !== null) {
           earlyExitErr = new Error(
@@ -1237,7 +1394,15 @@ function createAria2Manager({
       while (Date.now() < deadline) {
         if (earlyExitErr) break;
         if (!daemonProcess || daemonProcess.killed) {
-          throw earlyExitErr || new Error('aria2c daemon terminated unexpectedly during startup.');
+          const exitErr =
+            earlyExitErr || new Error('aria2c daemon terminated unexpectedly during startup.');
+          patchState({
+            verified: false,
+            rpcReady: false,
+            rpcState: 'daemon_crashed',
+            processRunning: false,
+          });
+          throw exitErr;
         }
         try {
           const ver = await callRpcHttp('aria2.getVersion', [], 900);
@@ -1253,11 +1418,20 @@ function createAria2Manager({
 
       if (!lastVersionRes) {
         await stopDaemonInternal();
-        throw earlyExitErr || new Error('Timed out waiting for aria2 local JSON-RPC server.');
+        const timeoutOrCrashErr =
+          earlyExitErr || new Error('Timed out waiting for aria2 local JSON-RPC server.');
+        patchState({
+          verified: false,
+          rpcReady: false,
+          rpcState: earlyExitErr ? 'daemon_crashed' : 'startup_timeout',
+          processRunning: false,
+        });
+        throw timeoutOrCrashErr;
       }
 
       const verifiedVersion = normalizeVersionString(lastVersionRes.version) || detected.installedVersion;
       const now = Date.now();
+      persistVerifiedMeta(binPath, verifiedVersion, now);
       patchState({
         installed: true,
         healthy: true,
@@ -1266,6 +1440,7 @@ function createAria2Manager({
         installSource: detected.installSource,
         installedVersion: verifiedVersion,
         rpcReady: true,
+        rpcState: 'rpc_verified',
         processRunning: true,
         lastVerifiedAt: now,
         error: null,
@@ -1282,30 +1457,79 @@ function createAria2Manager({
   }
 
   async function verifyInstallation({ downloadFolder } = {}) {
+    const canAutoInstall = effectivePlatform === 'win32' || hasHomebrewAvailableSync() || typeof systemPackageInstallFn === 'function';
+    const manualCmd = detectManualAria2Command(effectivePlatform, fsImpl);
+    patchState({
+      stage: 'verifying',
+      error: null,
+      statusMessage: 'Probing aria2 binary and local JSON-RPC endpoint...',
+    });
     const detected = await detectInstalledAria2();
     if (!detected.installed || !detected.healthy) {
+      const nextAction = !detected.installed
+        ? canAutoInstall
+          ? 'install_required'
+          : 'manual_required'
+        : 'repair_required';
+      const nextRpcState = detected.installed ? 'binary_unhealthy' : 'not_installed';
+      const errMsg =
+        detected.issue ||
+        (!detected.installed && !canAutoInstall
+          ? `aria2 is not installed. Install via your package manager (${manualCmd}).`
+          : 'aria2 binary is missing or failed integrity check.');
       patchState({
+        stage: 'ready',
         installed: detected.installed,
         healthy: detected.healthy,
         verified: false,
         executablePath: detected.executablePath,
         installedVersion: detected.installedVersion,
         rpcReady: false,
+        rpcState: nextRpcState,
         processRunning: false,
-        actionNeeded: detected.installed ? 'repair_required' : 'install_required',
-        error: detected.issue || 'aria2 binary is missing or failed integrity check.',
+        actionNeeded: nextAction,
+        supportsAutoInstall: canAutoInstall,
+        supportsAutoUpdate: canAutoInstall,
+        manualInstallCommand: manualCmd,
+        error: errMsg,
+        statusMessage: errMsg,
       });
-      return { ok: false, error: detected.issue || 'aria2 verification failed.', state: getState() };
+      return { ok: false, error: errMsg, state: getState() };
     }
 
     try {
       const startRes = await ensureRunning({ downloadFolder });
-      return { ok: true, version: startRes.version, state: getState() };
+      // Explicitly confirm live RPC responsiveness via aria2.getVersion without spawning a duplicate daemon
+      const liveVer = await callRpcHttp('aria2.getVersion', [], 2500);
+      if (!liveVer || !liveVer.version) {
+        throw new Error('aria2 JSON-RPC returned an incomplete version response.');
+      }
+      const verifiedVersion =
+        normalizeVersionString(liveVer.version) || startRes.version || detected.installedVersion;
+      const now = Date.now();
+      persistVerifiedMeta(detected.executablePath, verifiedVersion, now);
+      patchState({
+        stage: 'ready',
+        installed: true,
+        healthy: true,
+        verified: true,
+        installedVersion: verifiedVersion,
+        rpcReady: true,
+        rpcState: 'rpc_verified',
+        processRunning: true,
+        lastVerifiedAt: now,
+        error: null,
+        statusMessage: `aria2 v${verifiedVersion} is installed and live JSON-RPC is verified.`,
+      });
+      return { ok: true, version: verifiedVersion, state: getState() };
     } catch (err) {
       const msg = scrubAria2Secrets(err?.message || 'aria2 RPC health verification failed.', rpcSecret);
+      const failureRpcState = classifyRpcFailureState(err);
       patchState({
+        stage: 'ready',
         verified: false,
         rpcReady: false,
+        rpcState: failureRpcState,
         processRunning: false,
         error: msg,
         statusMessage: msg,
@@ -1489,9 +1713,24 @@ function createAria2Manager({
             }
             return { ok: true, state: getState() };
           }
-          throw new Error(
-            'Automatic binary installation is only shipped for Windows; install aria2 using your OS package manager (e.g. brew install aria2 or sudo apt install aria2) and click Recheck.'
-          );
+          const manualCmd = detectManualAria2Command(effectivePlatform, fsImpl);
+          const guidanceMsg = beforeDetected.installed
+            ? `aria2 v${beforeDetected.installedVersion || '?'} uses your system package manager on Linux. Update with: ${manualCmd}`
+            : `Automatic aria2 installation is only shipped for Windows/Homebrew. Install using your package manager (${manualCmd}) and click Check Status.`;
+          return {
+            ok: false,
+            manualRequired: true,
+            error: guidanceMsg,
+            state: patchState({
+              stage: 'ready',
+              actionNeeded: beforeDetected.installed ? 'manual_update' : 'manual_required',
+              supportsAutoInstall: false,
+              supportsAutoUpdate: false,
+              manualInstallCommand: manualCmd,
+              error: null,
+              statusMessage: guidanceMsg,
+            }),
+          };
         }
 
         if (!release.downloadUrl) {
@@ -1685,7 +1924,15 @@ function createAria2Manager({
     rpcPort = null;
     rpcSecret = null;
     removePidFileSafe();
-    patchState({ rpcReady: false, processRunning: false }, false);
+    patchState(
+      {
+        verified: false,
+        rpcReady: false,
+        rpcState: state.installed ? (state.healthy ? 'daemon_stopped' : 'binary_unhealthy') : 'not_installed',
+        processRunning: false,
+      },
+      false
+    );
   }
 
   async function shutdown() {
@@ -1857,6 +2104,7 @@ module.exports = {
   scrubAria2Secrets,
   clampAria2Connections,
   extractZipArchiveSafely,
+  detectManualAria2Command,
   GITHUB_ARIA2_API_LATEST,
   OFFICIAL_ARIA2_RELEASES_URL,
 };

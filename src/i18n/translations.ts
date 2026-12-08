@@ -901,6 +901,10 @@ export interface LauncherTranslations {
     aria2WhyDesc: string;
     aria2RpcVerified: string;
     aria2RpcNotStarted: string;
+    aria2RpcDaemonStopped: string;
+    aria2RpcPreviouslyVerified: string;
+    aria2RpcUnreachable: string;
+    aria2ManualPackageHint: string;
     aria2StepGuide: string;
     presentMonTitle: string;
     presentMonSubtitle: string;
@@ -2663,8 +2667,12 @@ const EN: LauncherTranslations = {
     aria2Subtitle: 'Secondary multi-connection download engine with localhost-only JSON-RPC security.',
     aria2Desc: 'aria2 helps SecretArea download large direct files more efficiently using multiple connections. It also supports FTP downloads and provides an additional download engine when needed.',
     aria2WhyDesc: 'Direct HTTP downloads stay on the built-in primary engine by default, while large Range-supported files and FTP transfers automatically benefit from aria2 multi-connection speed—with BitTorrent, DHT, and remote RPC strictly disabled.',
-    aria2RpcVerified: 'Local JSON-RPC verified & healthy',
-    aria2RpcNotStarted: 'Not verified yet',
+    aria2RpcVerified: 'Local JSON-RPC live & verified',
+    aria2RpcNotStarted: 'RPC not verified yet',
+    aria2RpcDaemonStopped: 'Binary ready · Daemon stopped',
+    aria2RpcPreviouslyVerified: 'Daemon stopped · Previously verified',
+    aria2RpcUnreachable: 'Local JSON-RPC unreachable',
+    aria2ManualPackageHint: 'Manage installation/updates on this OS via:',
     aria2StepGuide: 'Detects existing aria2c installations, verifies SHA-256 checksums for official Windows releases, configures a random secret over localhost-only JSON-RPC, and confirms RPC responsiveness.',
     presentMonTitle: 'Intel PresentMon Setup (FPS & Frame Time)',
     presentMonSubtitle: 'Low-overhead ETW capture for real-time FPS, 1% Low, and frame-time analytics.',
@@ -4445,8 +4453,12 @@ const FR: LauncherTranslations = {
     aria2Subtitle: 'Moteur secondaire multi-connexions sécurisé par JSON-RPC local uniquement.',
     aria2Desc: 'aria2 permet à SecretArea de télécharger les gros fichiers directs plus efficacement grâce aux connexions multiples. Il gère aussi les téléchargements FTP et offre un moteur supplémentaire si besoin.',
     aria2WhyDesc: 'Les liens HTTP directs utilisent le moteur principal par défaut, tandis que les gros fichiers compatibles Range et les liens FTP profitent d’aria2 — sans BitTorrent ni RPC distant.',
-    aria2RpcVerified: 'JSON-RPC local vérifié et actif',
-    aria2RpcNotStarted: 'Pas encore vérifié',
+    aria2RpcVerified: 'JSON-RPC local actif et vérifié',
+    aria2RpcNotStarted: 'RPC non vérifié',
+    aria2RpcDaemonStopped: 'Binaire prêt · Service arrêté',
+    aria2RpcPreviouslyVerified: 'Service arrêté · Vérifié précédemment',
+    aria2RpcUnreachable: 'JSON-RPC local inaccessible',
+    aria2ManualPackageHint: 'Installez ou mettez à jour sur cet OS via :',
     aria2StepGuide: 'Détecte aria2c existant, vérifie les empreintes SHA-256 sur Windows, génère un jeton RPC aléatoire local et valide la réponse du service.',
     presentMonTitle: 'Configuration Intel PresentMon (FPS & Frame Time)',
     presentMonSubtitle: 'Capture ETW légère pour FPS en temps réel, 1% Low et temps d’image.',
@@ -6227,8 +6239,12 @@ const ES: LauncherTranslations = {
     aria2Subtitle: 'Motor secundario multiconexión con JSON-RPC seguro solo en localhost.',
     aria2Desc: 'aria2 ayuda a SecretArea a descargar archivos directos grandes de forma más eficiente usando múltiples conexiones. También admite descargas FTP y ofrece un motor adicional cuando hace falta.',
     aria2WhyDesc: 'Las descargas HTTP normales usan el motor principal, mientras que archivos grandes con soporte Range y enlaces FTP aprovechan aria2 — con BitTorrent y RPC remoto desactivados.',
-    aria2RpcVerified: 'JSON-RPC local verificado y operativo',
-    aria2RpcNotStarted: 'Sin verificar aún',
+    aria2RpcVerified: 'JSON-RPC local activo y verificado',
+    aria2RpcNotStarted: 'RPC sin verificar aún',
+    aria2RpcDaemonStopped: 'Binario listo · Servicio detenido',
+    aria2RpcPreviouslyVerified: 'Servicio detenido · Verificado antes',
+    aria2RpcUnreachable: 'JSON-RPC local inaccesible',
+    aria2ManualPackageHint: 'Instala o actualiza en este sistema mediante:',
     aria2StepGuide: 'Detecta instalaciones de aria2c, verifica SHA-256 en Windows, configura un token aleatorio en localhost y comprueba el estado RPC.',
     presentMonTitle: 'Intel PresentMon (FPS y Frame Time)',
     presentMonSubtitle: 'Captura ETW ligera para FPS reales, 1% Low y tiempos de fotograma.',
@@ -8010,7 +8026,11 @@ const AR: LauncherTranslations = {
     aria2Desc: 'يساعد aria2 تطبيق SecretArea على تنزيل الملفات المباشرة الكبيرة بكفاءة أكبر باستخدام عدة اتصالات متوازية، كما يدعم تنزيلات FTP ويوفر محركاً إضافياً عند الحاجة.',
     aria2WhyDesc: 'تستمر الروابط المباشرة الاعتيادية على المحرك الأساسي، بينما تستفيد الملفات الكبيرة الداعمة للـ Range وروابط FTP من سرعة aria2 المتوازية — مع تعطيل BitTorrent والاتصال الخارجي تماماً.',
     aria2RpcVerified: 'خدمة JSON-RPC المحلية نشطة وموثقة',
-    aria2RpcNotStarted: 'لم يتم التحقق بعد',
+    aria2RpcNotStarted: 'لم يتم التحقق من RPC بعد',
+    aria2RpcDaemonStopped: 'الملف جاهز · الخدمة متوقفة',
+    aria2RpcPreviouslyVerified: 'الخدمة متوقفة · تم التحقق سابقاً',
+    aria2RpcUnreachable: 'تعذر الوصول إلى JSON-RPC المحلي',
+    aria2ManualPackageHint: 'أدر التثبيت والتحديث على هذا النظام عبر:',
     aria2StepGuide: 'يكتشف aria2c المثبت مسبقاً، يتحقق من بصمة SHA-256 للنسخة الرسمية على ويندوز، ينشئ رمزاً عشوائياً محلياً ويختبر استجابة JSON-RPC.',
     presentMonTitle: 'إعداد Intel PresentMon (الإطارات وزمن الإطار)',
     presentMonSubtitle: 'التقاط ETW خفيف لقياس FPS الحقيقي و 1% Low وزمن الإطار.',
