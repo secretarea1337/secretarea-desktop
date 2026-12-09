@@ -703,7 +703,7 @@ export function SettingsView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {onReplayOnboarding && (
+              {!isDesktopApp && onReplayOnboarding && (
                 <button
                   type="button"
                   onClick={onReplayOnboarding}
@@ -1018,7 +1018,7 @@ export function SettingsView({
                 onCheckForUpdates={onCheckForUpdates}
                 onOpenUpdateHistory={onOpenUpdateHistory}
                 onOpenNotifications={onOpenNotifications}
-                onReplayOnboarding={onReplayOnboarding}
+                onReplayOnboarding={!isDesktopApp ? onReplayOnboarding : undefined}
                 onOpenSpinWheel={onOpenSpinWheel}
                 onOpenHypervisorGuide={onOpenHypervisorGuide}
                 onNavigateSection={onNavigateSection}
