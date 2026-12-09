@@ -174,20 +174,7 @@ Choose your operating system:
 
 ## 🧭 How the Ecosystem Works
 
-```mermaid
-flowchart TD
-    A["🌌 SecretArea"] --> B["🌐 Web Version"]
-    A --> C["🖥️ Desktop Version"]
-    B --> D["🌍 Browser Experience"]
-    C --> E["🎮 Game Discovery"]
-    C --> F["📥 Download Manager"]
-    C --> G["📊 Hardware Monitor"]
-    C --> H["📚 Personal Library"]
-    C --> I["⚡ Performance Modes"]
-    C --> J["🔄 Auto-Updater"]
-```
-
----
+![SecretArea Ecosystem](assets/secretarea-ecosystem.svg)
 
 ## 🛠️ Technology Stack
 
