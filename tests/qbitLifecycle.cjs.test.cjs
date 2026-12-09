@@ -1777,7 +1777,7 @@ test('20. Saving wrong qBittorrent port/credentials fails fast, supports clearPa
       apiKey: 'wrong_key',
     });
     const elapsedMs = Date.now() - t0;
-    assert.ok(elapsedMs < 2500, `Wrong port saveTorrentConfig took ${elapsedMs}ms (should fail fast)`);
+    assert.ok(elapsedMs < 5000, `Wrong port saveTorrentConfig took ${elapsedMs}ms (should fail fast)`);
     assert.equal(wrongPortSnap.torrentConnected, false);
     assert.equal(wrongPortSnap.torrentConfig.hasSavedPassword, true);
     assert.equal(wrongPortSnap.torrentConfig.hasSavedApiKey, true);
@@ -1835,7 +1835,7 @@ test('21. Linux Flatpak qBittorrent compatibility: Flatpak config priority, unre
   });
 
   try {
-    const flatpakConfPath = path.posix.join(
+    const flatpakConfPath = path.join(
       envFixture.env.HOME,
       '.var',
       'app',

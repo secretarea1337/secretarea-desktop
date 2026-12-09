@@ -5535,7 +5535,8 @@ function createDownloadManager({
 
   async function probeOpenQbitWebUiPorts(
     candidatePorts = [8080, 8081, 8085, 9090],
-    portProbeTimeoutMs = 300
+    portProbeTimeoutMs = 300,
+    fetchTimeoutMs = 2000
   ) {
     const uniquePorts = Array.from(
       new Set(candidatePorts.filter((p) => Number.isFinite(p) && p > 0 && p <= 65535))
@@ -5550,7 +5551,7 @@ function createDownloadManager({
         const res = await fetchImpl(`http://127.0.0.1:${p}/api/v2/app/version`, {
           headers: { Referer: `http://127.0.0.1:${p}` },
           redirect: 'manual',
-          signal: AbortSignal.timeout(2000),
+          signal: AbortSignal.timeout(fetchTimeoutMs),
         });
         if (await isQbitVersionResponse(res)) {
           verifiedPort = p;
@@ -6064,7 +6065,7 @@ function createDownloadManager({
         });
 
         let iniInfo = inspectLocalQbitIni();
-        const probeTimeoutMs = forceSupersede ? 250 : trigger === 'manual' ? 600 : 500;
+        const probeTimeoutMs = forceSupersede ? 150 : trigger === 'manual' ? 600 : 500;
         const portAlreadyOpen = await isLocalPortOpen(torrentConfig.host, torrentConfig.port, probeTimeoutMs);
         if (isSuperseded()) {
           return { ok: false, state: torrentConnectionState, reasonCode: 'superseded' };
@@ -6503,7 +6504,7 @@ function createDownloadManager({
             const portReady = await isLocalPortOpen(
               torrentConfig.host,
               torrentConfig.port,
-              quickFailNoSpawn ? 220 : 450
+              quickFailNoSpawn ? 150 : 450
             );
             if (isSuperseded()) {
               return { done: true, result: { ok: false, state: torrentConnectionState, reasonCode: 'superseded' } };
@@ -6572,7 +6573,7 @@ function createDownloadManager({
               const baseWait = retryBackoffSchedule[attempt];
               const jitter = Math.min(120, Math.round(baseWait * 0.1));
               const rawWait = Math.min(baseWait + jitter, Math.max(20, startupMaxWait - elapsed));
-              const waitMs = quickFailNoSpawn ? Math.min(rawWait, 100) : rawWait;
+              const waitMs = quickFailNoSpawn ? Math.min(rawWait, 50) : rawWait;
               await sleepMs(waitMs);
             }
           }
@@ -6627,7 +6628,11 @@ function createDownloadManager({
           8085,
           9090,
         ].filter((p) => p !== torrentConfig.port);
-        const probe = await probeOpenQbitWebUiPorts(probePorts, forceSupersede ? 220 : 300);
+        const probe = await probeOpenQbitWebUiPorts(
+          probePorts,
+          forceSupersede ? 150 : 300,
+          forceSupersede ? 600 : 2000
+        );
         const procAfter = await detectQbitProcess();
 
         if (probe.verifiedPort) {

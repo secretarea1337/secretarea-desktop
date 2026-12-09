@@ -830,7 +830,9 @@ function prepareInstallerAssets(options = {}) {
     try {
       const icoBuf = fs.readFileSync(sourceIcoPath);
       if (icoBuf.length >= 22 && icoBuf.readUInt16LE(0) === 0 && icoBuf.readUInt16LE(2) === 1 && icoBuf.readUInt16LE(4) >= 1) {
-        fs.copyFileSync(sourceIcoPath, TARGET_INSTALLER_ICO);
+        if (path.resolve(sourceIcoPath) !== path.resolve(TARGET_INSTALLER_ICO)) {
+          fs.copyFileSync(sourceIcoPath, TARGET_INSTALLER_ICO);
+        }
         report.usedCustomInstallerIcon = true;
         copiedCustomIco = true;
       }

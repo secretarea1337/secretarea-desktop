@@ -189,7 +189,11 @@ test('secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand pale
   assert.match(content, /SA_LVM_SETCOLUMNWIDTH 0x101E[\s\S]*SetWindowTheme\(p \$mui\.InstFilesPage\.Log, w " ", w " "\)[\s\S]*SendMessage \$mui\.InstFilesPage\.Log \$\{SA_LVM_SETCOLUMNWIDTH\} 0 \$0[\s\S]*SetDetailsPrint listonly[\s\S]*DetailPrint "\$\(SA_PROGRESS_CARD_TITLE\)"[\s\S]*SetWindowTheme\(p \$0, w " ", w " "\)[\s\S]*SendMessage \$0 \$\{SA_LVM_SETCOLUMNWIDTH\} 0 \$1/, 'Both installer and uninstaller details ListView (1016) must disable interfering visual theme, set column width, and log initial DetailPrint lines');
   assert.match(content, /GetDlgItem \$R0 \$HWNDPARENT 1039[\s\S]{0,120}ShowWindow \$R0 \$\{SW_HIDE\}/, 'Chrome layout must hide built-in IDD_INST icon 1039 so no duplicate wolf icon overlaps header text');
   assert.match(content, /!else[\s\S]*!define MUI_FINISHPAGE_NOAUTOCLOSE[\s\S]*!macro customUnWelcomePage/, 'Uninstaller branch must define MUI_FINISHPAGE_NOAUTOCLOSE so MUI_UNPAGE_INSTFILES runs un.SecretAreaUnInstFilesLeave and enters finish chrome cleanly before MUI_UNPAGE_FINISH');
-  const installerBranch = content.slice(content.indexOf('!ifndef BUILD_UNINSTALLER\n  Var /GLOBAL saGdipToken'), content.indexOf('!else\n  !ifdef MUI_UNWELCOMEFINISHPAGE_BITMAP'));
+  const normalizedContent = content.replace(/\r\n/g, '\n');
+  const branchStart = normalizedContent.indexOf('!ifndef BUILD_UNINSTALLER\n  Var /GLOBAL saGdipToken');
+  const branchEnd = normalizedContent.indexOf('!else\n  !ifdef MUI_UNWELCOMEFINISHPAGE_BITMAP');
+  assert.ok(branchStart !== -1 && branchEnd > branchStart, 'Expected !ifndef BUILD_UNINSTALLER and !else branch markers');
+  const installerBranch = normalizedContent.slice(branchStart, branchEnd);
   assert.doesNotMatch(installerBranch, /MUI_FINISHPAGE_NOAUTOCLOSE/, 'Installer branch must not define MUI_FINISHPAGE_NOAUTOCLOSE');
   assert.match(content, /Function un\.SecretAreaStyleUnInstFiles[\s\S]*StrCpy \$saUnInstStyled 1[\s\S]{0,160}!insertmacro SA_UN_MapRightRect \$HWNDPARENT 115 42 211 147[\s\S]{0,220}SetWindowPos\(p R0, p 0/, 'Uninstaller progress page must explicitly position and raise the InstFiles dialog inside the compact 332u right pane');
   assert.match(content, /Function un\.SecretAreaUnGuiInit[\s\S]*!insertmacro SA_MapRect \$HWNDPARENT 0 0 332 214[\s\S]*!insertmacro SA_MapRect \$HWNDPARENT 0 0 109 193[\s\S]*SA_WS_CLIPSIBLINGS/, 'Uninstaller chrome must match MUI2 Finish 1044 (332u x 214u window, 109u x 193u sidebar) with WS_CLIPSIBLINGS so nothing leaks outside Finish bounds');
