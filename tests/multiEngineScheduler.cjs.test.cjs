@@ -62,6 +62,24 @@ function makeTempEnv(initialSettings = {}) {
   };
 }
 
+function makeEmptyQbitIsolation(env) {
+  return {
+    osModule: { ...os, homedir: () => path.join(env.root, 'empty-home') },
+    envOverride: {
+      PATH: '',
+      HOME: path.join(env.root, 'empty-home'),
+      XDG_CONFIG_HOME: path.join(env.root, 'empty-xdg'),
+      XDG_DATA_HOME: path.join(env.root, 'empty-xdg-data'),
+      LOCALAPPDATA: path.join(env.root, 'empty-local'),
+      APPDATA: path.join(env.root, 'empty-appdata'),
+      ProgramFiles: path.join(env.root, 'empty-pf'),
+      'ProgramFiles(x86)': path.join(env.root, 'empty-pf86'),
+      ProgramData: path.join(env.root, 'empty-pd'),
+    },
+    execFileFn: (_file, _args, _opts, cb) => cb(new Error('not found'), '', ''),
+  };
+}
+
 function makeFakeMainWindow() {
   const sent = [];
   return {
@@ -135,6 +153,10 @@ function createMockAria2Engine({
       if (!ready || entry.status !== 'active') return;
       if (simulateRpcCrashAfterStart && simulateRpcCrashAfterStart === entry.url && entry.completedLength > 0) {
         ready = false;
+        if (entry.timer) {
+          clearInterval(entry.timer);
+          entry.timer = null;
+        }
         return;
       }
       const nextStep = Math.max(4096, Math.ceil(entry.totalLength / 6));
@@ -637,14 +659,7 @@ test('simultaneous 8-task mixed-engine scenario runs concurrently under raised l
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
-    envOverride: {
-      ...process.env,
-      APPDATA: env.userDataDir,
-      LOCALAPPDATA: env.userDataDir,
-      HOME: env.userDataDir,
-      USERPROFILE: env.userDataDir,
-    },
-    execFileFn: (_cmd, _args, _opts, cb) => cb(new Error('mock qBittorrent CLI unavailable'), '', ''),
+    ...makeEmptyQbitIsolation(env),
     backoffDelaysMs: [25, 50, 100],
     fetchFn: (url, opts) => {
       if (String(url).includes(`127.0.0.1:${qbitPort}`)) {
@@ -811,6 +826,7 @@ test('per-engine limits cap MediaFire at 3 by default while allowing MEGA, aria2
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     fetchFn: (url, opts) => {
       const m = String(url).match(/\/mf-(?:direct|payload)\/k(\d+)/);
       if (m && opts?.method !== 'HEAD') {
@@ -922,6 +938,7 @@ test('engine failure, pause, resume, and cancel isolation do not leak slots or c
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     fetchFn: makePublicSafeFetch(httpPort),
     dnsLookupFn: makePublicDnsLookup(),
     megaFileFactory: mockMega.factory,
@@ -1048,6 +1065,7 @@ test('scheduler enforces global FIFO, prevents cross-engine starvation, handles 
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     fetchFn: (url, opts) => {
       const m = String(url).match(/\/p(\d+)\.bin/);
       if (m) dispatchSequence.push(`p${m[1]}`);
@@ -1130,6 +1148,7 @@ test('primary->aria2 handoff obeys aria2 limit, respects configured connections,
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     fetchFn: makePublicSafeFetch(httpPort),
     dnsLookupFn: makePublicDnsLookup(),
     aria2Manager: mockAria2,
@@ -1191,6 +1210,7 @@ test('aria2 RPC crash fails task cleanly without breaking sibling downloads or l
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     fetchFn: makePublicSafeFetch(httpPort),
     dnsLookupFn: makePublicDnsLookup(),
     aria2Manager: mockAria2,
@@ -1263,15 +1283,8 @@ test('qBittorrent counts only downloading/resolving tasks plus unmatched active 
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
-    envOverride: {
-      ...process.env,
-      APPDATA: env.userDataDir,
-      LOCALAPPDATA: env.userDataDir,
-      HOME: env.userDataDir,
-      USERPROFILE: env.userDataDir,
-    },
+    ...makeEmptyQbitIsolation(env),
     fetchFn: (url, opts) => globalThis.fetch(url, opts),
-    execFileFn: (_cmd, _args, _opts, cb) => cb(new Error('mock qBittorrent CLI unavailable'), '', ''),
     backoffDelaysMs: [25, 50, 100],
   });
 
@@ -1344,6 +1357,7 @@ test('legacy maxConcurrent migration, restoreDefaultDownloadLimits, and shutdown
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     fetchFn: makePublicSafeFetch(httpPort),
     dnsLookupFn: makePublicDnsLookup(),
     startupResumeDelayMs: 50,
@@ -1380,6 +1394,7 @@ test('legacy maxConcurrent migration, restoreDefaultDownloadLimits, and shutdown
       readSettings: env.readSettings,
       writeSettings: env.writeSettings,
       userDataPath: env.userDataDir,
+      ...makeEmptyQbitIsolation(env),
       fetchFn: makePublicSafeFetch(httpPort),
       dnsLookupFn: makePublicDnsLookup(),
       startupResumeDelayMs: 50,

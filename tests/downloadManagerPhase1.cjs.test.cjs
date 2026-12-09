@@ -37,6 +37,24 @@ function makeTempEnv() {
   };
 }
 
+function makeEmptyQbitIsolation(env) {
+  return {
+    osModule: { ...os, homedir: () => path.join(env.root, 'empty-home') },
+    envOverride: {
+      PATH: '',
+      HOME: path.join(env.root, 'empty-home'),
+      XDG_CONFIG_HOME: path.join(env.root, 'empty-xdg'),
+      XDG_DATA_HOME: path.join(env.root, 'empty-xdg-data'),
+      LOCALAPPDATA: path.join(env.root, 'empty-local'),
+      APPDATA: path.join(env.root, 'empty-appdata'),
+      ProgramFiles: path.join(env.root, 'empty-pf'),
+      'ProgramFiles(x86)': path.join(env.root, 'empty-pf86'),
+      ProgramData: path.join(env.root, 'empty-pd'),
+    },
+    execFileFn: (_file, _args, _opts, cb) => cb(new Error('not found'), '', ''),
+  };
+}
+
 function makeFakeMainWindow() {
   const sent = [];
   return {
@@ -248,6 +266,7 @@ test('HTTP Resume with Range 206 appends remaining bytes cleanly and promotes ve
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     fetchFn: async (_url, opts = {}) => {
       requestCount += 1;
       const rangeHeader = opts.headers?.Range || '';
@@ -329,6 +348,7 @@ test('HTTP Resume when server ignores Range (returns HTTP 200) preserves existin
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     fetchFn: async (_url, opts = {}) => {
       assert.equal(opts.headers?.Range, `bytes=${partialPrefix.length}-`);
       if (failMidFallback) {
@@ -420,6 +440,7 @@ test('HTTP Resume rejects mismatched Content-Range, changed ETag, and HTTP 416 p
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     fetchFn: async (_url, opts = {}) => {
       if (mode === 'bad-offset') {
         return new Response(Buffer.from('ZZZZ'), {
@@ -541,6 +562,7 @@ test('MEGA pause, resume, duplicate guard, and cancel during active writes relea
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     megaFileFactory: () => ({
       name: 'mega-archive.bin',
       size: fullMegaData.length,
@@ -649,6 +671,7 @@ test('MEGA pause followed by complete resume produces exact uncorrupted file', a
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     megaFileFactory: () => {
       return {
         name: 'mega-full.bin',
@@ -725,6 +748,7 @@ test('Browser download isolation prevents cross-assignment with out-of-order red
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     sessionModule: harness.sessionModule,
     browserWindowFactory: harness.browserWindowFactory,
     dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
@@ -918,6 +942,7 @@ test('Persistence reconciles completed/incomplete/missing files, deduplicates ID
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
   });
 
   try {
@@ -1145,6 +1170,7 @@ test('Security PoC 1: SSRF obfuscated IPs, DNS rebinding, private redirect targe
       readSettings: env.readSettings,
       writeSettings: env.writeSettings,
       userDataPath: env.userDataDir,
+      ...makeEmptyQbitIsolation(env),
       dnsLookupFn: async () => [{ address: '169.254.169.254', family: 4 }],
       fetchFn: async () => {
         fetchedDuringRebind += 1;
@@ -1169,6 +1195,7 @@ test('Security PoC 1: SSRF obfuscated IPs, DNS rebinding, private redirect targe
       readSettings: env.readSettings,
       writeSettings: env.writeSettings,
       userDataPath: env.userDataDir,
+      ...makeEmptyQbitIsolation(env),
       dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
       fetchFn: async () =>
         new Response('', {
@@ -1223,6 +1250,7 @@ test('Security PoC 2: MediaFire data-scrambled-url extraction + Download Browser
       readSettings: env.readSettings,
       writeSettings: env.writeSettings,
       userDataPath: env.userDataDir,
+      ...makeEmptyQbitIsolation(env),
       sessionModule: harness.sessionModule,
       browserWindowFactory: harness.browserWindowFactory,
       dnsLookupFn: async () => [{ address: '104.16.1.1', family: 4 }],
@@ -1388,6 +1416,7 @@ test('Security PoC 3: openFile / openFolder block traversal, system dirs, out-of
       readSettings: env.readSettings,
       writeSettings: env.writeSettings,
       userDataPath: env.userDataDir,
+      ...makeEmptyQbitIsolation(env),
       shellModule: {
         openPath: async (p) => {
           openedPaths.push(p);

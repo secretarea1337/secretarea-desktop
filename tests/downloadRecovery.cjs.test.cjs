@@ -55,6 +55,24 @@ function makeTempEnv(prefix = 'secretarea-recovery-') {
   };
 }
 
+function makeEmptyQbitIsolation(env) {
+  return {
+    osModule: { ...os, homedir: () => path.join(env.root, 'empty-home') },
+    envOverride: {
+      PATH: '',
+      HOME: path.join(env.root, 'empty-home'),
+      XDG_CONFIG_HOME: path.join(env.root, 'empty-xdg'),
+      XDG_DATA_HOME: path.join(env.root, 'empty-xdg-data'),
+      LOCALAPPDATA: path.join(env.root, 'empty-local'),
+      APPDATA: path.join(env.root, 'empty-appdata'),
+      ProgramFiles: path.join(env.root, 'empty-pf'),
+      'ProgramFiles(x86)': path.join(env.root, 'empty-pf86'),
+      ProgramData: path.join(env.root, 'empty-pd'),
+    },
+    execFileFn: (_file, _args, _opts, cb) => cb(new Error('not found'), '', ''),
+  };
+}
+
 function makeFakeMainWindow() {
   const sent = [];
   return {
@@ -369,8 +387,8 @@ test('HTTP Range survives multi-stage drops at 3%, 35% stall, 60% manual pause, 
       readSettings: env.readSettings,
       writeSettings: env.writeSettings,
       userDataPath: env.userDataDir,
-      dialogImpl: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
-      resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+      ...makeEmptyQbitIsolation(env),
+      dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
       fetchFn: makeHttpTestFetch(),
       transientRetryDelaysMs: [40, 60, 80],
       streamStallTimeoutMs: 120,
@@ -559,8 +577,8 @@ test('Wi-Fi outage exhausts transient retries, preserves .part while offline, an
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
-    dialogImpl: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    ...makeEmptyQbitIsolation(env),
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: offlineAwareFetch,
     transientRetryDelaysMs: [30, 40],
     networkRecoveryIntervalMs: 60000, // Keep poll long so we specifically prove notifyNetworkOnline triggers resume!
@@ -617,8 +635,8 @@ test('Wi-Fi outage exhausts transient retries, preserves .part while offline, an
     readSettings: env2.readSettings,
     writeSettings: env2.writeSettings,
     userDataPath: env2.userDataDir,
-    dialogImpl: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    ...makeEmptyQbitIsolation(env2),
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: offlineAwareFetch,
     transientRetryDelaysMs: [25],
     networkRecoveryIntervalMs: 80,
@@ -753,8 +771,8 @@ test('HTTP non-resumable 200 fallback preserves partial .part cleanly, ETag chan
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
-    dialogImpl: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    ...makeEmptyQbitIsolation(env),
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: makeHttpTestFetch(),
     transientRetryDelaysMs: [30, 30],
     networkRecoveryIntervalMs: 60000,
@@ -842,7 +860,8 @@ test('HTTP non-resumable 200 fallback preserves partial .part cleanly, ETag chan
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    ...makeEmptyQbitIsolation(env),
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: makeHttpTestFetch(),
   });
   dmPromote.init();
@@ -926,8 +945,8 @@ test('MediaFire temporary CDN link expiry clears stale resolvedUrl, re-extracts 
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
-    dialogImpl: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    ...makeEmptyQbitIsolation(env),
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: makeHttpTestFetch(),
     transientRetryDelaysMs: [35, 35, 35],
     networkRecoveryIntervalMs: 80,
@@ -1037,6 +1056,7 @@ test('MEGA recovers across stream error at 35%, premature socket close at 60%, s
       readSettings: env.readSettings,
       writeSettings: env.writeSettings,
       userDataPath: env.userDataDir,
+      ...makeEmptyQbitIsolation(env),
       megaFileFactory: () => new MockMegaFile(),
       transientRetryDelaysMs: [35, 35, 35],
       streamStallTimeoutMs: 5000,
@@ -1142,9 +1162,10 @@ test('Electron in-app browser downloads recover interrupted partial files via cr
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    ...makeEmptyQbitIsolation(env),
     browserWindowFactory: harnessA.browserWindowFactory,
     sessionModule: harnessA.sessionModule,
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: browserTestFetch,
     transientRetryDelaysMs: [40],
     isNetworkOnlineFn: async () => true,
@@ -1188,9 +1209,10 @@ test('Electron in-app browser downloads recover interrupted partial files via cr
     readSettings: envB.readSettings,
     writeSettings: envB.writeSettings,
     userDataPath: envB.userDataDir,
+    ...makeEmptyQbitIsolation(envB),
     browserWindowFactory: harnessB.browserWindowFactory,
     sessionModule: harnessB.sessionModule,
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: browserTestFetch,
     startupResumeDelayMs: 50,
     isNetworkOnlineFn: async () => true,
@@ -1228,9 +1250,10 @@ test('Electron in-app browser downloads recover interrupted partial files via cr
     readSettings: envB.readSettings,
     writeSettings: envB.writeSettings,
     userDataPath: envB.userDataDir,
+    ...makeEmptyQbitIsolation(envB),
     browserWindowFactory: harnessB.browserWindowFactory,
     sessionModule: { defaultSession: new EventEmitter(), fromPartition: () => new EventEmitter() },
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: browserTestFetch,
     startupResumeDelayMs: 50,
     isNetworkOnlineFn: async () => true,
@@ -1320,38 +1343,48 @@ test('qBittorrent queued magnet recovers after temporary WebUI disconnect withou
     env.cleanup();
   });
 
+  fs.mkdirSync(path.join(env.root, 'xdg-cfg', 'qBittorrent'), { recursive: true });
+  fs.writeFileSync(
+    path.join(env.root, 'xdg-cfg', 'qBittorrent', 'qBittorrent.ini'),
+    `[Preferences]\nWebUI\\Enabled=true\nWebUI\\Port=${qbitPort}\n`
+  );
+
   const makeDm = () =>
     createDownloadManager({
       getMainWindow: () => win,
       readSettings: env.readSettings,
       writeSettings: env.writeSettings,
       userDataPath: env.userDataDir,
-      platform: 'linux',
-      fsImpl: fs,
-      shellImpl: {
+      platformOverride: 'linux',
+      osModule: { ...os, homedir: () => env.root },
+      envOverride: {
+        PATH: path.join(env.root, 'empty-bin'),
+        HOME: env.root,
+        XDG_CONFIG_HOME: path.join(env.root, 'xdg-cfg'),
+        XDG_DATA_HOME: path.join(env.root, 'xdg-data'),
+      },
+      fsModule: {
+        ...fs,
+        existsSync: (p) => (String(p) === '/usr/bin/qbittorrent' ? true : fs.existsSync(p)),
+      },
+      shellModule: {
         openExternal: async () => {
           throw new Error('Must NOT discard queued magnet to openExternal during temporary disconnect');
         },
         openPath: async () => '',
         showItemInFolder: () => {},
       },
-      detectTorrentClientFn: async () => ({
-        installed: true,
-        running: qbitOnline,
-        processName: 'qbittorrent',
-        executablePath: '/usr/bin/qbittorrent',
-        managedByApp: false,
-        webUiEnabledInConfig: true,
-        detectedConfigPort: qbitPort,
-        detectedOpenPorts: qbitOnline ? [qbitPort] : [],
-        httpsEnabledInConfig: false,
-        configPath: null,
-        qbtCommand: null,
-      }),
-      launchQbitFn: async () =>
-        qbitOnline
-          ? { ok: true, pid: 1234 }
-          : { ok: false, error: 'qBittorrent temporarily offline during outage' },
+      execFileFn: (_file, _args, _opts, cb) => {
+        if (qbitOnline) return cb(null, '1234\n', '');
+        return cb(new Error('qBittorrent temporarily offline during outage'), '', '');
+      },
+      spawnFn: () => {
+        if (!qbitOnline) {
+          throw new Error('qBittorrent temporarily offline during outage');
+        }
+        return { pid: 1234, unref() {} };
+      },
+      netTcpConnectFn: async (_host, port) => Boolean(qbitOnline && port === qbitPort),
       backoffDelaysMs: [20, 20, 20],
       maxStartupWaitMs: 120,
       reconnectCooldownMs: 20,
@@ -1529,29 +1562,32 @@ test('Partial file preservation: cancel, unconfirmed remove, clearCompleted, dup
     },
   };
 
+  fs.mkdirSync(path.join(env.root, 'xdg-cfg', 'qBittorrent'), { recursive: true });
+  fs.writeFileSync(
+    path.join(env.root, 'xdg-cfg', 'qBittorrent', 'qBittorrent.ini'),
+    `[Preferences]\nWebUI\\Enabled=true\nWebUI\\Port=${qbitPort}\n`
+  );
+
   const dm = createDownloadManager({
     getMainWindow: () => win,
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    platformOverride: 'linux',
+    osModule: { ...os, homedir: () => env.root },
+    envOverride: {
+      PATH: path.join(env.root, 'empty-bin'),
+      HOME: env.root,
+      XDG_CONFIG_HOME: path.join(env.root, 'xdg-cfg'),
+      XDG_DATA_HOME: path.join(env.root, 'xdg-data'),
+    },
     fsModule: wrappedFs,
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: makeHttpTestFetch(),
     transientRetryDelaysMs: [35, 35],
     networkRecoveryIntervalMs: 60000,
-    detectTorrentClientFn: async () => ({
-      installed: true,
-      running: true,
-      processName: 'qbittorrent',
-      executablePath: '/usr/bin/qbittorrent',
-      managedByApp: false,
-      webUiEnabledInConfig: true,
-      detectedConfigPort: qbitPort,
-      detectedOpenPorts: [qbitPort],
-      httpsEnabledInConfig: false,
-      configPath: null,
-      qbtCommand: null,
-    }),
+    execFileFn: (_file, _args, _opts, cb) => cb(null, '1234\n', ''),
+    netTcpConnectFn: async (_host, p) => p === qbitPort,
     backoffDelaysMs: [15],
   });
   dm.init();

@@ -475,6 +475,7 @@ function createAria2Manager({
   fsModule,
   osModule,
   envOverride,
+  disableSystemCandidates = false,
   execFileFn,
   spawnFn,
   fetchFn,
@@ -802,29 +803,60 @@ function createAria2Manager({
       }
     };
 
-    const pathVal = String(envImpl.PATH || envImpl.Path || '');
-    const sep = effectivePlatform === 'win32' ? ';' : ':';
-    for (const entry of pathVal.split(sep)) {
+    const rawPathVal = envImpl.PATH ?? envImpl.Path ?? '';
+    const entries = [];
+    if (Array.isArray(rawPathVal)) {
+      for (const item of rawPathVal) {
+        entries.push(String(item || ''));
+      }
+    } else {
+      const pathVal = String(rawPathVal);
+      if (effectivePlatform === 'win32') {
+        entries.push(...pathVal.split(';'));
+      } else {
+        let current = '';
+        for (let i = 0; i < pathVal.length; i += 1) {
+          const ch = pathVal[i];
+          if (
+            ch === ':' &&
+            !(
+              current.length === 1 &&
+              /[A-Za-z]/.test(current[0]) &&
+              (pathVal[i + 1] === '\\' || pathVal[i + 1] === '/')
+            )
+          ) {
+            entries.push(current);
+            current = '';
+          } else {
+            current += ch;
+          }
+        }
+        if (current) entries.push(current);
+      }
+    }
+    for (const entry of entries) {
       const clean = entry.trim().replace(/^"|"$/g, '');
       if (!clean) continue;
       push(path.join(clean, binaryFilename));
     }
 
-    if (effectivePlatform === 'darwin') {
-      push('/opt/homebrew/bin/aria2c');
-      push('/usr/local/bin/aria2c');
-      push('/opt/local/bin/aria2c');
-    } else if (effectivePlatform === 'linux') {
-      push('/usr/bin/aria2c');
-      push('/usr/local/bin/aria2c');
-      push('/snap/bin/aria2c');
-    } else if (effectivePlatform === 'win32') {
-      const localAppData = envImpl.LOCALAPPDATA || path.join(osImpl.homedir(), 'AppData', 'Local');
-      const programFiles = envImpl.ProgramFiles || 'C:\\Program Files';
-      push(path.join(programFiles, 'aria2', 'aria2c.exe'));
-      push(path.join(localAppData, 'Programs', 'aria2', 'aria2c.exe'));
-      push(path.join(osImpl.homedir(), 'scoop', 'apps', 'aria2', 'current', 'aria2c.exe'));
-      push('C:\\ProgramData\\chocolatey\\bin\\aria2c.exe');
+    if (!disableSystemCandidates) {
+      if (effectivePlatform === 'darwin') {
+        push('/opt/homebrew/bin/aria2c');
+        push('/usr/local/bin/aria2c');
+        push('/opt/local/bin/aria2c');
+      } else if (effectivePlatform === 'linux') {
+        push('/usr/bin/aria2c');
+        push('/usr/local/bin/aria2c');
+        push('/snap/bin/aria2c');
+      } else if (effectivePlatform === 'win32') {
+        const localAppData = envImpl.LOCALAPPDATA || path.join(osImpl.homedir(), 'AppData', 'Local');
+        const programFiles = envImpl.ProgramFiles || 'C:\\Program Files';
+        push(path.join(programFiles, 'aria2', 'aria2c.exe'));
+        push(path.join(localAppData, 'Programs', 'aria2', 'aria2c.exe'));
+        push(path.join(osImpl.homedir(), 'scoop', 'apps', 'aria2', 'current', 'aria2c.exe'));
+        push('C:\\ProgramData\\chocolatey\\bin\\aria2c.exe');
+      }
     }
 
     return candidates;

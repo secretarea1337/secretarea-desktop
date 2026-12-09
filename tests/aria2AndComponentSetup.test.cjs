@@ -336,6 +336,8 @@ test('aria2Manager lifecycle: confirmation guard, SHA-256 mismatch abort, Zip-Sl
   const mgr = createAria2Manager({
     platformOverride: 'win32',
     archOverride: 'x64',
+    envOverride: { PATH: '', LOCALAPPDATA: tmpRoot, ProgramFiles: tmpRoot },
+    disableSystemCandidates: true,
     getUserDataPath: () => tmpRoot,
     execFileFn: fakeExecFile,
     spawnFn: fakeSpawn,
@@ -580,7 +582,16 @@ test('downloadManager intelligent routing: FTP and large Range HTTP use aria2; s
       settings = { ...next };
     },
     userDataPath: userDataDir,
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    osModule: { ...os, homedir: () => path.join(root, 'empty-home') },
+    envOverride: {
+      PATH: '',
+      LOCALAPPDATA: path.join(root, 'empty-local'),
+      ProgramFiles: path.join(root, 'empty-pf'),
+      'ProgramFiles(x86)': path.join(root, 'empty-pf86'),
+      ProgramData: path.join(root, 'empty-pd'),
+    },
+    execFileFn: (_file, _args, _opts, cb) => cb(new Error('not found'), '', ''),
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: makeHttpTestFetch(),
     aria2Manager: fakeAria2Manager,
     aria2RouteThresholdBytes: 64 * 1024, // 64 KiB threshold for test
@@ -726,7 +737,16 @@ test('downloadManager refuses unsafe partial handoff to aria2 when server change
       settings = { ...next };
     },
     userDataPath: userDataDir,
-    resolveHostnameFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    osModule: { ...os, homedir: () => path.join(root, 'empty-home') },
+    envOverride: {
+      PATH: '',
+      LOCALAPPDATA: path.join(root, 'empty-local'),
+      ProgramFiles: path.join(root, 'empty-pf'),
+      'ProgramFiles(x86)': path.join(root, 'empty-pf86'),
+      ProgramData: path.join(root, 'empty-pd'),
+    },
+    execFileFn: (_file, _args, _opts, cb) => cb(new Error('not found'), '', ''),
+    dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: makeHttpTestFetch(),
     aria2Manager: fakeAria2Manager,
     aria2RouteThresholdBytes: 1024 * 1024, // Keep on primary first so stall hits catch fallback
@@ -907,6 +927,8 @@ test('aria2Manager audit: honest checksumVerified when digest omitted, unhealthy
     getUserDataPath: () => path.join(tmpRoot, 'ud1'),
     platformOverride: 'win32',
     archOverride: 'x64',
+    envOverride: { PATH: '', LOCALAPPDATA: tmpRoot, ProgramFiles: tmpRoot },
+    disableSystemCandidates: true,
     execFileFn: (_file, _args, _opts, cb) => cb(null, 'aria2 version 1.37.0\n', ''),
     spawnFn: () => {
       const proc = new EventEmitter();
@@ -998,6 +1020,7 @@ test('aria2Manager audit: honest checksumVerified when digest omitted, unhealthy
     platformOverride: 'linux',
     archOverride: 'x64',
     envOverride: { PATH: `${pathDir1}:${pathDir2}` },
+    disableSystemCandidates: true,
     execFileFn: (file, _args, _opts, cb) => {
       if (file === badBin) return cb(new Error('exec format error'), '', 'broken');
       return cb(null, 'aria2 version 1.37.0\n', '');
@@ -1022,6 +1045,8 @@ test('aria2Manager audit: honest checksumVerified when digest omitted, unhealthy
   const orphanMgr = createAria2Manager({
     getUserDataPath: () => orphanUd,
     platformOverride: 'linux',
+    envOverride: { PATH: '' },
+    disableSystemCandidates: true,
     execFileFn: (_file, _args, _opts, cb) => cb(new Error('no process'), '', ''),
     fetchFn: async () => ({ ok: false, status: 503 }),
   });
@@ -1156,6 +1181,15 @@ test('downloadManager + aria2 audit: restart recovery preserves partial bytes sa
       settings = { ...next };
     },
     userDataPath: userDataDir,
+    osModule: { ...os, homedir: () => path.join(root, 'empty-home') },
+    envOverride: {
+      PATH: '',
+      LOCALAPPDATA: path.join(root, 'empty-local'),
+      ProgramFiles: path.join(root, 'empty-pf'),
+      'ProgramFiles(x86)': path.join(root, 'empty-pf86'),
+      ProgramData: path.join(root, 'empty-pd'),
+    },
+    execFileFn: (_file, _args, _opts, cb) => cb(new Error('not found'), '', ''),
     fetchFn: makeHttpTestFetch(),
     aria2Manager: makeFakeAria2(),
     aria2RouteThresholdBytes: 32 * 1024,
@@ -1225,6 +1259,15 @@ test('downloadManager + aria2 audit: restart recovery preserves partial bytes sa
       settings = { ...next };
     },
     userDataPath: userDataDir,
+    osModule: { ...os, homedir: () => path.join(root, 'empty-home') },
+    envOverride: {
+      PATH: '',
+      LOCALAPPDATA: path.join(root, 'empty-local'),
+      ProgramFiles: path.join(root, 'empty-pf'),
+      'ProgramFiles(x86)': path.join(root, 'empty-pf86'),
+      ProgramData: path.join(root, 'empty-pd'),
+    },
+    execFileFn: (_file, _args, _opts, cb) => cb(new Error('not found'), '', ''),
     fetchFn: makeHttpTestFetch(),
     aria2Manager: makeFakeAria2(),
     aria2RouteThresholdBytes: 32 * 1024,
@@ -1368,6 +1411,7 @@ test('aria2 real RPC verification audit: live handshake vs daemon_stopped, verif
     platformOverride: 'linux',
     archOverride: 'x64',
     envOverride: { PATH: path.join(tmpRoot, 'empty-path') },
+    disableSystemCandidates: true,
     readSettings: () => persistedLinuxMissing,
     writeSettings: (patch) => {
       persistedLinuxMissing = { ...persistedLinuxMissing, ...patch };
@@ -1418,6 +1462,7 @@ test('aria2 real RPC verification audit: live handshake vs daemon_stopped, verif
     platformOverride: 'linux',
     archOverride: 'x64',
     envOverride: { PATH: binDir },
+    disableSystemCandidates: true,
     readSettings: () => persistedLinux,
     writeSettings: (patch) => {
       persistedLinux = { ...persistedLinux, ...patch };
@@ -1518,6 +1563,7 @@ test('aria2 real RPC verification audit: live handshake vs daemon_stopped, verif
     platformOverride: 'linux',
     archOverride: 'x64',
     envOverride: { PATH: binDir },
+    disableSystemCandidates: true,
     readSettings: () => persistedLinux,
     writeSettings: (patch) => {
       persistedLinux = { ...persistedLinux, ...patch };
@@ -1548,6 +1594,7 @@ test('aria2 real RPC verification audit: live handshake vs daemon_stopped, verif
     platformOverride: 'linux',
     archOverride: 'x64',
     envOverride: { PATH: binDir },
+    disableSystemCandidates: true,
     readSettings: () => ({}),
     execFileFn: (_file, _args, _opts, cb) => cb(null, 'aria2 version 1.36.0\n', ''),
     portFinderFn: async () => 56299,

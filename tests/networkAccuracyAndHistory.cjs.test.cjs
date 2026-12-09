@@ -259,6 +259,15 @@ test('Phase 4 Backend: durable download-history.json records completions, recove
     readSettings: env.readSettings,
     writeSettings: env.writeSettings,
     userDataPath: env.userDataDir,
+    osModule: { ...os, homedir: () => path.join(env.root, 'empty-home') },
+    envOverride: {
+      PATH: '',
+      LOCALAPPDATA: path.join(env.root, 'empty-local'),
+      ProgramFiles: path.join(env.root, 'empty-pf'),
+      'ProgramFiles(x86)': path.join(env.root, 'empty-pf86'),
+      ProgramData: path.join(env.root, 'empty-pd'),
+    },
+    execFileFn: (_file, _args, _opts, cb) => cb(new Error('not found'), '', ''),
     dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchFn: async () =>
       new Response(payload, {
