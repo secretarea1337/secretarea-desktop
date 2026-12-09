@@ -3275,7 +3275,7 @@ export default function App() {
               onOpenComponentOfficial={handleOpenComponentOfficial}
               onOpenUpdateHistory={() => setIsUpdateHistoryOpen(true)}
               onOpenNotifications={() => setIsNotificationCenterOpen(true)}
-              onReplayOnboarding={handleReplayOnboarding}
+              onReplayOnboarding={isDesktopApp ? undefined : handleReplayOnboarding}
               effectivePerformance={effectivePerformance}
               onChangePerformanceMode={handleChangePerformanceMode}
               onUpdatePerformanceAdvanced={handleUpdatePerformanceAdvanced}
