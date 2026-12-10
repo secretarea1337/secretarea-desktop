@@ -39,6 +39,24 @@ function createComponentManager({
     qbittorrent: { installed: false, updated: false, verifiedAt: null },
     aria2: { installed: false, updated: false, verifiedAt: null },
   };
+  const lastRuntimeErrors = {
+    qbittorrent: null,
+    aria2: null,
+  };
+
+  function logComponent(level, message, meta = null) {
+    try {
+      const clean = sanitizeComponentError(message);
+      if (meta && typeof meta === 'object') {
+        const safeMeta = JSON.parse(sanitizeComponentError(JSON.stringify(meta)));
+        console[level](`[component-manager] ${clean}`, safeMeta);
+      } else {
+        console[level](`[component-manager] ${clean}`);
+      }
+    } catch {
+      // ignore logging error
+    }
+  }
 
   function getPersistedSetupMeta() {
     const raw = typeof readSettings === 'function' ? readSettings() : {};
@@ -167,7 +185,11 @@ function createComponentManager({
     let status = 'Optional';
     let actionNeeded = 'install';
 
-    if (as?.stage === 'error') {
+    const aria2Error = as?.error
+      ? sanitizeComponentError(as.error)
+      : lastRuntimeErrors.aria2 || null;
+
+    if (as?.stage === 'error' || lastRuntimeErrors.aria2) {
       status = 'Failed';
       actionNeeded = installed && !healthy ? 'repair' : supportsAutoInstall ? 'install' : 'manual';
     } else if (!installed) {
@@ -209,8 +231,8 @@ function createComponentManager({
       actionNeeded,
       busy,
       progress: typeof as?.progressPercent === 'number' ? as.progressPercent : null,
-      error: as?.error ? sanitizeComponentError(as.error) : null,
-      statusMessage: as?.statusMessage || null,
+      error: aria2Error,
+      statusMessage: as?.statusMessage || aria2Error || null,
       limitations,
       privilegesNote: 'Runs strictly as an unprivileged localhost-only JSON-RPC process with a random per-session token.',
       licenseId: as?.licenseId || 'GPL-2.0-or-later',
@@ -294,20 +316,57 @@ function createComponentManager({
     if (!COMPONENT_IDS.includes(id)) {
       throw new Error(`Unknown component id: ${id}`);
     }
-    if (id === 'qbittorrent' && qbitSetupManager) {
-      await qbitSetupManager.checkStatus({ isStartup: false });
-    } else if (id === 'aria2' && aria2Manager) {
-      await aria2Manager.checkStatus({ force });
+    lastRuntimeErrors[id] = null;
+    logComponent('info', `checkComponent(${id}) requested`, {
+      force,
+      platform: effectivePlatform,
+    });
+    try {
+      if (id === 'qbittorrent' && qbitSetupManager) {
+        await qbitSetupManager.checkStatus({ isStartup: false });
+      } else if (id === 'aria2') {
+        if (!aria2Manager) {
+          throw new Error('aria2 manager is unavailable in main process.');
+        }
+        await aria2Manager.checkStatus({ force, verifyRpc: true });
+      }
+    } catch (err) {
+      const cleanErr = sanitizeComponentError(
+        err instanceof Error ? err.message : `Failed to check status for ${id}.`
+      );
+      lastRuntimeErrors[id] = cleanErr;
+      logComponent('error', `checkComponent(${id}) failed`, { error: cleanErr });
     }
     emitSnapshot();
-    return getSnapshot();
+    const snap = getSnapshot();
+    const dto = snap.components.find((c) => c.id === id);
+    logComponent('info', `checkComponent(${id}) finished`, {
+      status: dto?.status || null,
+      installed: Boolean(dto?.installed),
+      verified: Boolean(dto?.verified),
+      executablePath: dto?.executablePath || null,
+      rpcState: dto?.metadata?.rpcState || null,
+      error: dto?.error || null,
+    });
+    return snap;
   }
 
   async function checkAll({ force = true } = {}) {
-    await Promise.allSettled([
+    lastRuntimeErrors.qbittorrent = null;
+    lastRuntimeErrors.aria2 = null;
+    logComponent('info', 'checkAll requested', { force, platform: effectivePlatform });
+    const [qbitRes, aria2Res] = await Promise.allSettled([
       qbitSetupManager ? qbitSetupManager.checkStatus({ isStartup: false }) : Promise.resolve(),
-      aria2Manager ? aria2Manager.checkStatus({ force }) : Promise.resolve(),
+      aria2Manager
+        ? aria2Manager.checkStatus({ force, verifyRpc: Boolean(force) })
+        : Promise.resolve(),
     ]);
+    if (qbitRes.status === 'rejected') {
+      lastRuntimeErrors.qbittorrent = sanitizeComponentError(qbitRes.reason);
+    }
+    if (aria2Res.status === 'rejected') {
+      lastRuntimeErrors.aria2 = sanitizeComponentError(aria2Res.reason);
+    }
     emitSnapshot();
     return getSnapshot();
   }
@@ -316,15 +375,32 @@ function createComponentManager({
     if (!COMPONENT_IDS.includes(id)) {
       return { ok: false, error: `Unknown component: ${id}`, state: getSnapshot() };
     }
+    lastRuntimeErrors[id] = null;
+    logComponent('info', `verifyComponent(${id}) requested`, { platform: effectivePlatform });
 
     if (id === 'aria2') {
       if (!aria2Manager) {
+        lastRuntimeErrors.aria2 = 'aria2 manager unavailable.';
+        emitSnapshot();
         return { ok: false, error: 'aria2 manager unavailable.', state: getSnapshot() };
       }
-      const res = await aria2Manager.verifyInstallation();
-      if (res.ok) recentActions.aria2.verifiedAt = Date.now();
-      emitSnapshot();
-      return { ...res, state: getSnapshot() };
+      try {
+        const res = await aria2Manager.verifyInstallation();
+        if (res.ok) recentActions.aria2.verifiedAt = Date.now();
+        else if (res.error) lastRuntimeErrors.aria2 = sanitizeComponentError(res.error);
+        emitSnapshot();
+        logComponent('info', 'verifyComponent(aria2) finished', {
+          ok: Boolean(res.ok),
+          error: res.error || null,
+        });
+        return { ...res, state: getSnapshot() };
+      } catch (err) {
+        const cleanErr = sanitizeComponentError(err);
+        lastRuntimeErrors.aria2 = cleanErr;
+        emitSnapshot();
+        logComponent('error', 'verifyComponent(aria2) threw unexpected error', { error: cleanErr });
+        return { ok: false, error: cleanErr, state: getSnapshot() };
+      }
     }
 
     if (id === 'qbittorrent') {
@@ -468,17 +544,33 @@ function createComponentManager({
 
   function registerIpc(ipcMain, isTrustedSender) {
     ipcMain.handle('component-manager:get-state', (event) => {
-      if (!isTrustedSender(event)) return null;
+      if (!isTrustedSender(event)) {
+        logComponent('warn', 'Blocked untrusted IPC caller for component-manager:get-state');
+        return null;
+      }
       return getSnapshot();
     });
 
     ipcMain.handle('component-manager:check-all', async (event, opts) => {
-      if (!isTrustedSender(event)) return null;
+      if (!isTrustedSender(event)) {
+        logComponent('warn', 'Blocked untrusted IPC caller for component-manager:check-all');
+        return null;
+      }
+      logComponent('info', 'IPC component-manager:check-all received', {
+        force: Boolean(opts?.force ?? true),
+      });
       return checkAll({ force: Boolean(opts?.force ?? true) });
     });
 
     ipcMain.handle('component-manager:check-one', async (event, opts) => {
-      if (!isTrustedSender(event)) return null;
+      if (!isTrustedSender(event)) {
+        logComponent('warn', 'Blocked untrusted IPC caller for component-manager:check-one');
+        return null;
+      }
+      logComponent('info', 'IPC component-manager:check-one received', {
+        id: opts?.id || null,
+        force: Boolean(opts?.force ?? true),
+      });
       return checkComponent(opts?.id, { force: Boolean(opts?.force ?? true) });
     });
 
@@ -499,7 +591,11 @@ function createComponentManager({
     });
 
     ipcMain.handle('component-manager:verify', async (event, opts) => {
-      if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
+      if (!isTrustedSender(event)) {
+        logComponent('warn', 'Blocked untrusted IPC caller for component-manager:verify');
+        return { ok: false, error: 'Unauthorized' };
+      }
+      logComponent('info', 'IPC component-manager:verify received', { id: opts?.id || null });
       return verifyComponent(opts?.id);
     });
 

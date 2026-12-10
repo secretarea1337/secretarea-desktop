@@ -250,7 +250,19 @@ export function ToolsHubSection({
   const [testResult, setTestResult] = useState<TorrentConnectionTestResult | null>(null);
   const [hostError, setHostError] = useState<string | null>(null);
   const [showTorrentGuide, setShowTorrentGuide] = useState(!torrentConnected);
+  const [isCheckingAria2, setIsCheckingAria2] = useState(false);
   const saveAttemptSeqRef = useRef(0);
+
+  const handleCheckAria2Status = async () => {
+    if (isCheckingAria2 || !onCheckComponent) return;
+    console.info('[aria2][ui] Settings Hub Check Status clicked');
+    setIsCheckingAria2(true);
+    try {
+      await onCheckComponent('aria2', { force: true });
+    } finally {
+      setIsCheckingAria2(false);
+    }
+  };
 
   const markTorrentDraftEdited = () => {
     saveAttemptSeqRef.current += 1;
@@ -1361,12 +1373,12 @@ export function ToolsHubSection({
               {isDesktopApp && onCheckComponent && (
                 <button
                   type="button"
-                  disabled={Boolean(aria2Comp?.busy)}
-                  onClick={() => void onCheckComponent('aria2', { force: true })}
+                  disabled={Boolean(aria2Comp?.busy || isCheckingAria2)}
+                  onClick={() => void handleCheckAria2Status()}
                   className="sa-btn-secondary min-h-[36px] px-3 py-1.5 text-[12px] disabled:opacity-55"
                 >
                   <ArrowCounterClockwise
-                    className={`w-3.5 h-3.5 ${aria2Comp?.busy ? 'motion-safe:animate-spin' : ''}`}
+                    className={`w-3.5 h-3.5 ${aria2Comp?.busy || isCheckingAria2 ? 'motion-safe:animate-spin' : ''}`}
                   />
                   <span>{to.checkStatusBtn}</span>
                 </button>
@@ -1572,7 +1584,17 @@ export function ToolsHubSection({
           </div>
 
           {systemSpecs && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
+                <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">{tr.detail.osLabel}</div>
+                <div className="mt-0.5 text-[12px] font-semibold text-slate-900 dark:text-white truncate" title={systemSpecs.osName}>
+                  {systemSpecs.osName || thw.naValue}
+                  {systemSpecs.osArch &&
+                  !(systemSpecs.osName || '').toLowerCase().includes(systemSpecs.osArch.toLowerCase())
+                    ? ` (${systemSpecs.osArch})`
+                    : ''}
+                </div>
+              </div>
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#10151c] border border-slate-200 dark:border-white/[0.06]">
                 <div className="text-[11px] text-slate-500 dark:text-[#8b9bb4]">{th.specsCpuLabel}</div>
                 <div className="mt-0.5 text-[12px] font-semibold text-slate-900 dark:text-white truncate" title={systemSpecs.cpuName}>

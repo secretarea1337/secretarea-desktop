@@ -726,7 +726,7 @@ export const StoreView = memo(function StoreView({
   const [popularPage, setPopularPage] = useState(0);
   const [popularFilter, setPopularFilter] = useState<PopularFilterMode>('all');
   const [popularSort, setPopularSort] = useState<PopularSortMode>('newest');
-  const [pcCompatTab, setPcCompatTab] = useState<'can-run' | 'cannot-run'>('can-run');
+  const [pcCompatTab, setPcCompatTab] = useState<'can-run' | 'minimum-only' | 'cannot-run'>('can-run');
   const [pcCompatScope, setPcCompatScope] = useState<
     'all' | 'game' | 'hypervisor' | 'steamtools' | 'ps5' | 'architect'
   >('all');
@@ -809,6 +809,7 @@ export const StoreView = memo(function StoreView({
     if (!systemSpecs) {
       return {
         canRun: [] as { item: GameItem; evalRes: CanRunEvaluation }[],
+        minimumOnly: [] as { item: GameItem; evalRes: CanRunEvaluation }[],
         cannotRun: [] as { item: GameItem; evalRes: CanRunEvaluation }[],
         scopeCounts: emptyCounts,
       };
@@ -824,11 +825,13 @@ export const StoreView = memo(function StoreView({
 
     const scopeCounts = { ...emptyCounts };
     const canRun: { item: GameItem; evalRes: CanRunEvaluation }[] = [];
+    const minimumOnly: { item: GameItem; evalRes: CanRunEvaluation }[] = [];
     const cannotRun: { item: GameItem; evalRes: CanRunEvaluation }[] = [];
 
     for (const item of combinedPool) {
       const evalRes = evaluateCanRunGame(item, systemSpecs);
-      if (!evalRes.hasRequirements || evalRes.status === 'unknown') continue;
+      // Only include items that actually have evaluable specs (insufficient-data must never appear as Ready)
+      if (!evalRes.hasRequirements || evalRes.tierStatus === 'insufficient-data') continue;
 
       scopeCounts.all += 1;
       if (item.tab in scopeCounts) {
@@ -837,9 +840,11 @@ export const StoreView = memo(function StoreView({
 
       if (pcCompatScope !== 'all' && item.tab !== pcCompatScope) continue;
 
-      if (evalRes.status === 'can-run') {
+      if (evalRes.tierStatus === 'recommended') {
         canRun.push({ item, evalRes });
-      } else if (evalRes.status === 'cannot-run') {
+      } else if (evalRes.tierStatus === 'minimum-only') {
+        minimumOnly.push({ item, evalRes });
+      } else if (evalRes.tierStatus === 'cannot-run') {
         cannotRun.push({ item, evalRes });
       }
     }
@@ -854,19 +859,53 @@ export const StoreView = memo(function StoreView({
       Number(b.item.id) - Number(a.item.id);
 
     canRun.sort(sortNewestFirst);
+    minimumOnly.sort(sortNewestFirst);
     cannotRun.sort(sortNewestFirst);
 
-    return { canRun, cannotRun, scopeCounts };
+    return { canRun, minimumOnly, cannotRun, scopeCounts };
   }, [catalog, pcCompatScope, systemSpecs]);
 
   const activePcCompatList =
     pcCompatTab === 'can-run'
       ? pcCompatibilityData.canRun.slice(0, 30)
+      : pcCompatTab === 'minimum-only'
+      ? pcCompatibilityData.minimumOnly.slice(0, 30)
       : pcCompatibilityData.cannotRun.slice(0, 30);
 
   useEffect(() => {
     pcCompatScrollerRef.current?.scrollTo({ left: 0 });
   }, [pcCompatScope, pcCompatTab]);
+
+  // Automatically jump to a populated compatibility tab so the section never stalls on (0)
+  useEffect(() => {
+    if (pcCompatTab === 'can-run' && pcCompatibilityData.canRun.length === 0) {
+      if (pcCompatibilityData.minimumOnly.length > 0) {
+        setPcCompatTab('minimum-only');
+      } else if (pcCompatibilityData.cannotRun.length > 0) {
+        setPcCompatTab('cannot-run');
+      }
+    } else if (pcCompatTab === 'minimum-only' && pcCompatibilityData.minimumOnly.length === 0) {
+      setPcCompatTab(pcCompatibilityData.canRun.length > 0 ? 'can-run' : 'cannot-run');
+    } else if (
+      pcCompatTab === 'cannot-run' &&
+      pcCompatibilityData.cannotRun.length === 0 &&
+      pcCompatibilityData.canRun.length > 0
+    ) {
+      setPcCompatTab('can-run');
+    }
+  }, [
+    pcCompatTab,
+    pcCompatibilityData.canRun.length,
+    pcCompatibilityData.minimumOnly.length,
+    pcCompatibilityData.cannotRun.length,
+  ]);
+
+  // When hardware scan updates and finds compatible titles, default to Can Run automatically
+  useEffect(() => {
+    if (pcCompatibilityData.canRun.length > 0) {
+      setPcCompatTab('can-run');
+    }
+  }, [systemSpecs?.detectedAt, pcCompatScope, pcCompatibilityData.canRun.length]);
 
   const scrollPcCompat = (dir: -1 | 1) => {
     const el = pcCompatScrollerRef.current;
@@ -1151,8 +1190,8 @@ export const StoreView = memo(function StoreView({
                   })}
                 </div>
 
-                {/* Can Run (Green) vs Can't Run (Red) Toggle */}
-                <div className="sa-ps5-pill-group inline-flex items-center p-0.5 rounded bg-slate-200/85 dark:bg-[#141a23] border border-slate-300/80 dark:border-white/[0.08]">
+                {/* Can Run (Green) vs optional Minimum Only (Amber) vs Can't Run (Red) Toggle */}
+                <div className="sa-ps5-pill-group inline-flex flex-wrap items-center p-0.5 rounded bg-slate-200/85 dark:bg-[#141a23] border border-slate-300/80 dark:border-white/[0.08]">
                   <button
                     type="button"
                     data-active={pcCompatTab === 'can-run' ? 'true' : 'false'}
@@ -1169,6 +1208,24 @@ export const StoreView = memo(function StoreView({
                       ({pcCompatibilityData.canRun.length})
                     </span>
                   </button>
+                  {pcCompatibilityData.minimumOnly.length > 0 && (
+                    <button
+                      type="button"
+                      data-active={pcCompatTab === 'minimum-only' ? 'true' : 'false'}
+                      onClick={() => setPcCompatTab('minimum-only')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] text-[11.5px] font-bold transition-colors cursor-pointer ${
+                        pcCompatTab === 'minimum-only'
+                          ? 'bg-amber-600 dark:bg-amber-600/85 text-white shadow-sm'
+                          : 'text-amber-700 hover:bg-amber-500/10 dark:text-[#fbbf24]'
+                      }`}
+                    >
+                      <Warning className="w-3.5 h-3.5" />
+                      <span>{t.canRunMinOnlyBtn}</span>
+                      <span className="font-mono-tabular opacity-90">
+                        ({pcCompatibilityData.minimumOnly.length})
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     data-active={pcCompatTab === 'cannot-run' ? 'true' : 'false'}
@@ -1211,15 +1268,36 @@ export const StoreView = memo(function StoreView({
             {/* Detected PC Specs Ribbon */}
             <div className="sa-ps5-subpanel flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded-lg bg-white dark:bg-[#0d1219] border border-slate-200 dark:border-white/[0.06] text-[11.5px]">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-slate-700 dark:text-[#cbd5e1]">
+                {systemSpecs.osName && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Laptop className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#66c0f4] shrink-0" />
+                    <span className="text-slate-500 dark:text-[#8b9bb4]">{t.osLabel}:</span>
+                    <strong className="text-slate-900 dark:text-white font-semibold">
+                      {systemSpecs.osName}
+                      {systemSpecs.osArch &&
+                      !systemSpecs.osName.toLowerCase().includes(systemSpecs.osArch.toLowerCase())
+                        ? ` (${systemSpecs.osArch})`
+                        : ''}
+                    </strong>
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1.5">
                   <GraphicsCard className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#66c0f4] shrink-0" />
                   <span className="text-slate-500 dark:text-[#8b9bb4]">{t.gpuLabel}:</span>
-                  <strong className="text-slate-900 dark:text-white font-semibold">{systemSpecs.gpuName}</strong>
+                  <strong className="text-slate-900 dark:text-white font-semibold">
+                    {systemSpecs.gpuName}
+                    {systemSpecs.gpuVramGB ? ` (${systemSpecs.gpuVramGB} GB)` : ''}
+                  </strong>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Cpu className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#66c0f4] shrink-0" />
                   <span className="text-slate-500 dark:text-[#8b9bb4]">{t.cpuLabel}:</span>
-                  <strong className="text-slate-900 dark:text-white font-semibold">{systemSpecs.cpuName}</strong>
+                  <strong className="text-slate-900 dark:text-white font-semibold">
+                    {systemSpecs.cpuName}
+                    {systemSpecs.cpuPhysicalCores || systemSpecs.cpuCores
+                      ? ` (${systemSpecs.cpuPhysicalCores ?? '?'}C/${systemSpecs.cpuCores ?? '?'}T)`
+                      : ''}
+                  </strong>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Memory className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#66c0f4] shrink-0" />
@@ -1232,15 +1310,28 @@ export const StoreView = memo(function StoreView({
                       : 'N/A'}
                   </strong>
                 </span>
-                {systemSpecs.freeSpaceGB !== null && (
+                {(systemSpecs.freeSpaceGB !== null || (systemSpecs.physicalDisks && systemSpecs.physicalDisks.length > 0)) && (
                   <span className="inline-flex items-center gap-1.5">
                     <HardDrive className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#66c0f4] shrink-0" />
-                    <span className="text-slate-500 dark:text-[#8b9bb4]">
-                      {t.freeDriveLabel}{systemSpecs.spaceDrive ? ` (${systemSpecs.spaceDrive})` : ''}:
-                    </span>
-                    <strong className="text-slate-900 dark:text-white font-semibold font-mono-tabular">
-                      {systemSpecs.freeSpaceGB.toFixed(1)} GB
-                    </strong>
+                    {systemSpecs.physicalDisks && systemSpecs.physicalDisks.length > 0 && (
+                      <>
+                        <span className="text-slate-500 dark:text-[#8b9bb4]">{t.drivesLabel}:</span>
+                        <strong className="text-slate-900 dark:text-white font-semibold font-mono-tabular">
+                          {systemSpecs.physicalDisks.length}
+                        </strong>
+                        {systemSpecs.freeSpaceGB !== null && <span className="opacity-40">·</span>}
+                      </>
+                    )}
+                    {systemSpecs.freeSpaceGB !== null && (
+                      <>
+                        <span className="text-slate-500 dark:text-[#8b9bb4]">
+                          {t.freeDriveLabel}{systemSpecs.spaceDrive ? ` (${systemSpecs.spaceDrive})` : ''}:
+                        </span>
+                        <strong className="text-slate-900 dark:text-white font-semibold font-mono-tabular">
+                          {systemSpecs.freeSpaceGB.toFixed(1)} GB
+                        </strong>
+                      </>
+                    )}
                   </span>
                 )}
               </div>
@@ -1258,6 +1349,27 @@ export const StoreView = memo(function StoreView({
               )}
             </div>
 
+            {pcCompatTab === 'cannot-run' &&
+              pcCompatibilityData.cannotRun.some(
+                (entry) => entry.evalRes.hasRecommendedTier && !entry.evalRes.hasMinimumTier
+              ) && (
+                <div
+                  role="note"
+                  className="sa-ps5-subpanel px-3 py-2 rounded-lg border border-amber-300/80 dark:border-amber-500/35 bg-amber-50/85 dark:bg-amber-950/25 flex items-start gap-2.5 text-[11.5px] text-amber-950 dark:text-amber-100"
+                >
+                  <Info
+                    weight="fill"
+                    className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
+                  />
+                  <div className="min-w-0 leading-relaxed">
+                    <span className="font-bold">{tr.detail.recommendedOnlyNoteTitle}</span>{' '}
+                    <span className="text-amber-900/90 dark:text-amber-200/90">
+                      {tr.detail.recommendedOnlyNoteBody}
+                    </span>
+                  </div>
+                </div>
+              )}
+
             {/* Matching Cards Row */}
             {activePcCompatList.length === 0 ? (
               <div className="sa-ps5-subpanel py-8 text-center rounded bg-slate-50 dark:bg-[#0e131b] border border-slate-200 dark:border-white/[0.05] text-[13px] text-slate-600 dark:text-[#8b9bb4]">
@@ -1270,7 +1382,8 @@ export const StoreView = memo(function StoreView({
                 className="no-scrollbar flex gap-3 sm:gap-3.5 overflow-x-auto scroll-smooth snap-x snap-mandatory pb-1"
               >
                 {activePcCompatList.map(({ item, evalRes }) => {
-                  const isPass = evalRes.status === 'can-run';
+                  const isPass = evalRes.tierStatus === 'recommended';
+                  const isMinOnly = evalRes.tierStatus === 'minimum-only';
                   return (
                     <div
                       key={`compat-${item.tab}-${item.id}`}
@@ -1286,6 +1399,8 @@ export const StoreView = memo(function StoreView({
                       className={`sa-contain-card sa-game-card snap-start shrink-0 w-[142px] sm:w-[164px] md:w-[176px] lg:w-[186px] group border overflow-hidden cursor-pointer flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1a9fff] ${
                         isPass
                           ? 'sa-ps5-card-pass border-emerald-500/40 hover:border-emerald-500 dark:border-emerald-500/25 dark:hover:border-emerald-400/60'
+                          : isMinOnly
+                          ? 'border-amber-500/40 hover:border-amber-500 dark:border-amber-500/35 dark:hover:border-amber-400/70'
                           : 'sa-ps5-card-fail border-rose-500/40 hover:border-rose-500 dark:border-rose-500/35 dark:hover:border-rose-400/75'
                       }`}
                     >
@@ -1311,7 +1426,11 @@ export const StoreView = memo(function StoreView({
                         <div className="flex items-center justify-between gap-1.5">
                           <span
                             className={`inline-flex items-center gap-1 text-[11px] font-bold truncate ${
-                              isPass ? 'text-emerald-700 dark:text-[#4ade80]' : 'text-rose-700 dark:text-[#f87171]'
+                              isPass
+                                ? 'text-emerald-700 dark:text-[#4ade80]'
+                                : isMinOnly
+                                ? 'text-amber-700 dark:text-[#fbbf24]'
+                                : 'text-rose-700 dark:text-[#f87171]'
                             }`}
                           >
                             {isPass ? (

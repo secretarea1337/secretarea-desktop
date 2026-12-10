@@ -479,8 +479,8 @@ export function GameDetailModal({
     });
   };
 
-  const { os, cpu, ram, gpu, raw } = game.parsedRequirements;
-  const hasStructuredReqs = Boolean(os || cpu || ram || gpu);
+  const { os, cpu, ram, gpu, vram, storage, directX, minimum, recommended, raw } = game.parsedRequirements;
+  const hasStructuredReqs = Boolean(os || cpu || ram || gpu || vram || storage || directX);
   const rawToolsFallback = !game.parsedTools.length && game.rawFields.tools ? game.rawFields.tools : '';
   const hasSecondarySidebar = linkedCatalogItems.length > 0 && Boolean(onJumpToItem);
 
@@ -1725,80 +1725,128 @@ export function GameDetailModal({
                 )}
 
                 {hasStructuredReqs ? (
-                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 pt-1">
-                    {os && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.28, delay: 0.04 }}
-                        className="flex items-start gap-3.5 min-w-0"
-                      >
-                        <Monitor className="w-5 h-5 text-[var(--sa-accent)] mt-0.5 shrink-0" />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
-                            {t.osLabel}
-                          </dt>
-                          <dd className="text-[13.5px] sm:text-[14px] font-medium text-slate-800 dark:text-[#dce4ee] leading-relaxed break-words">
-                            {os}
-                          </dd>
-                        </div>
-                      </motion.div>
+                  <div className="space-y-4 pt-1">
+                    {minimum && recommended && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {(
+                          [
+                            { label: t.minimumTierLabel, tier: minimum, accent: 'border-slate-200 dark:border-white/[0.08]' },
+                            { label: t.recommendedTierLabel, tier: recommended, accent: 'border-[var(--sa-accent-ring)] bg-[var(--sa-accent-soft)]/25' },
+                          ] as const
+                        ).map(({ label, tier, accent }) => (
+                          <div
+                            key={label}
+                            className={`sa-ps5-subpanel rounded-lg border p-3 space-y-1.5 bg-slate-50/70 dark:bg-[#131922] ${accent}`}
+                          >
+                            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--sa-accent)]">
+                              {label}
+                            </div>
+                            <div className="text-[12.5px] text-slate-700 dark:text-[#d5e0ee] space-y-1">
+                              {tier.os && <div><span className="text-slate-500 dark:text-[#8b9bb4]">{t.osLabel}:</span> {tier.os}</div>}
+                              {tier.cpu && <div><span className="text-slate-500 dark:text-[#8b9bb4]">{t.cpuLabel}:</span> {tier.cpu}</div>}
+                              {tier.ram && <div><span className="text-slate-500 dark:text-[#8b9bb4]">{t.ramLabel}:</span> {tier.ram}</div>}
+                              {tier.gpu && <div><span className="text-slate-500 dark:text-[#8b9bb4]">{t.gpuLabel}:</span> {tier.gpu}</div>}
+                              {tier.vram && <div><span className="text-slate-500 dark:text-[#8b9bb4]">{t.vramLabel}:</span> {tier.vram}</div>}
+                              {tier.storage && <div><span className="text-slate-500 dark:text-[#8b9bb4]">{t.storageLabel}:</span> {tier.storage}</div>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     )}
-                    {ram && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.28, delay: 0.08 }}
-                        className="flex items-start gap-3.5 min-w-0"
-                      >
-                        <Memory className="w-5 h-5 text-[var(--sa-accent)] mt-0.5 shrink-0" />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
-                            {t.ramLabel}
-                          </dt>
-                          <dd className="text-[13.5px] sm:text-[14px] font-medium text-slate-800 dark:text-[#dce4ee] leading-relaxed break-words">
-                            {ram}
-                          </dd>
-                        </div>
-                      </motion.div>
-                    )}
-                    {cpu && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.28, delay: 0.12 }}
-                        className="flex items-start gap-3.5 min-w-0"
-                      >
-                        <Cpu className="w-5 h-5 text-[var(--sa-accent)] mt-0.5 shrink-0" />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
-                            {t.cpuLabel}
-                          </dt>
-                          <dd className="text-[13.5px] sm:text-[14px] font-medium text-slate-800 dark:text-[#dce4ee] leading-relaxed break-words">
-                            {cpu}
-                          </dd>
-                        </div>
-                      </motion.div>
-                    )}
-                    {gpu && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.28, delay: 0.16 }}
-                        className="flex items-start gap-3.5 min-w-0"
-                      >
-                        <GraphicsCard className="w-5 h-5 text-[var(--sa-accent)] mt-0.5 shrink-0" />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
-                            {t.gpuLabel}
-                          </dt>
-                          <dd className="text-[13.5px] sm:text-[14px] font-medium text-slate-800 dark:text-[#dce4ee] leading-relaxed break-words">
-                            {gpu}
-                          </dd>
-                        </div>
-                      </motion.div>
-                    )}
-                  </dl>
+
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5">
+                      {os && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.28, delay: 0.04 }}
+                          className="flex items-start gap-3.5 min-w-0"
+                        >
+                          <Monitor className="w-5 h-5 text-[var(--sa-accent)] mt-0.5 shrink-0" />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
+                              {t.osLabel}
+                            </dt>
+                            <dd className="text-[13.5px] sm:text-[14px] font-medium text-slate-800 dark:text-[#dce4ee] leading-relaxed break-words">
+                              {os}
+                            </dd>
+                          </div>
+                        </motion.div>
+                      )}
+                      {ram && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.28, delay: 0.08 }}
+                          className="flex items-start gap-3.5 min-w-0"
+                        >
+                          <Memory className="w-5 h-5 text-[var(--sa-accent)] mt-0.5 shrink-0" />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
+                              {t.ramLabel}
+                            </dt>
+                            <dd className="text-[13.5px] sm:text-[14px] font-medium text-slate-800 dark:text-[#dce4ee] leading-relaxed break-words">
+                              {ram}
+                            </dd>
+                          </div>
+                        </motion.div>
+                      )}
+                      {cpu && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.28, delay: 0.12 }}
+                          className="flex items-start gap-3.5 min-w-0"
+                        >
+                          <Cpu className="w-5 h-5 text-[var(--sa-accent)] mt-0.5 shrink-0" />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
+                              {t.cpuLabel}
+                            </dt>
+                            <dd className="text-[13.5px] sm:text-[14px] font-medium text-slate-800 dark:text-[#dce4ee] leading-relaxed break-words">
+                              {cpu}
+                            </dd>
+                          </div>
+                        </motion.div>
+                      )}
+                      {gpu && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.28, delay: 0.16 }}
+                          className="flex items-start gap-3.5 min-w-0"
+                        >
+                          <GraphicsCard className="w-5 h-5 text-[var(--sa-accent)] mt-0.5 shrink-0" />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
+                              {t.gpuLabel}
+                            </dt>
+                            <dd className="text-[13.5px] sm:text-[14px] font-medium text-slate-800 dark:text-[#dce4ee] leading-relaxed break-words">
+                              {gpu}
+                            </dd>
+                          </div>
+                        </motion.div>
+                      )}
+                      {(storage || vram || directX) && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.28, delay: 0.2 }}
+                          className="flex items-start gap-3.5 min-w-0 sm:col-span-2"
+                        >
+                          <HardDrive className="w-5 h-5 text-[var(--sa-accent)] mt-0.5 shrink-0" />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
+                              {t.storageLabel}
+                            </dt>
+                            <dd className="text-[13.5px] sm:text-[14px] font-medium text-slate-800 dark:text-[#dce4ee] leading-relaxed break-words">
+                              {[storage, vram ? `${t.vramLabel}: ${vram}` : '', directX].filter(Boolean).join(' · ')}
+                            </dd>
+                          </div>
+                        </motion.div>
+                      )}
+                    </dl>
+                  </div>
                 ) : (
                   <div className="flex items-start gap-3.5 text-[13.5px] sm:text-[14px] text-slate-700 dark:text-[#c6d4df] leading-relaxed">
                     <HardDrive className="w-5 h-5 text-[var(--sa-accent)] mt-0.5 shrink-0" />
@@ -2697,11 +2745,15 @@ export function GameDetailModal({
                             className={`text-[10.5px] font-bold truncate ${
                               recEval.status === 'can-run'
                                 ? 'text-emerald-700 dark:text-[#4ade80]'
+                                : recEval.status === 'minimum-only'
+                                ? 'text-amber-700 dark:text-[#fbbf24]'
                                 : 'text-rose-700 dark:text-[#f87171]'
                             }`}
                           >
                             {recEval.status === 'can-run'
                               ? `✓ ${t.runsWell}`
+                              : recEval.status === 'minimum-only'
+                              ? `! ${recEval.shortBadge || t.meetsMinimumOnly}`
                               : `✕ ${recEval.shortBadge}`}
                           </div>
                         )}

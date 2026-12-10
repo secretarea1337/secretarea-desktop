@@ -263,45 +263,78 @@ function verifyPeHeaderSync(filePath, fsAdapter = fs) {
   }
 }
 
-function isBinarySignatureValidSync(filePath, platform, fsAdapter = fs) {
+function validateBinarySignatureDetailed(filePath, platform, fsAdapter = fs, options = {}) {
+  const allowSymlink = Boolean(options?.allowSymlink);
+  const defaultMinBytes = allowSymlink && platform !== 'win32' ? 4096 : MIN_ARIA2_BIN_BYTES;
+  const minBytes = Number.isFinite(Number(options?.minBytes))
+    ? Math.max(4, Number(options.minBytes))
+    : defaultMinBytes;
   try {
-    const st = fsAdapter.lstatSync(filePath);
-    if (st.isSymbolicLink() || !st.isFile()) return false;
-    if (st.size < MIN_ARIA2_BIN_BYTES) return false;
+    const lstat = typeof fsAdapter.lstatSync === 'function' ? fsAdapter.lstatSync(filePath) : null;
+    if (!allowSymlink && lstat && lstat.isSymbolicLink()) {
+      return { valid: false, reason: 'Binary path must not be a symbolic link.' };
+    }
+    const st = allowSymlink && typeof fsAdapter.statSync === 'function'
+      ? fsAdapter.statSync(filePath)
+      : lstat || fsAdapter.statSync(filePath);
+    if (!st || !st.isFile()) {
+      return { valid: false, reason: 'Target path is not a regular file.' };
+    }
+    if (st.size < minBytes) {
+      return {
+        valid: false,
+        reason: `Executable file is unexpectedly small (${st.size} bytes; minimum ${minBytes} bytes).`,
+      };
+    }
     if (platform === 'win32') {
-      return verifyPeHeaderSync(filePath, fsAdapter);
+      return verifyPeHeaderSync(filePath, fsAdapter)
+        ? { valid: true, reason: null }
+        : { valid: false, reason: 'Executable failed Windows PE (MZ) header check.' };
     }
     const fd = fsAdapter.openSync(filePath, 'r');
     try {
       const buf = Buffer.alloc(4);
       const readBytes = fsAdapter.readSync(fd, buf, 0, 4, 0);
-      if (readBytes < 4) return false;
+      if (readBytes < 4) {
+        return { valid: false, reason: 'Executable header is truncated (< 4 bytes).' };
+      }
       // ELF on Linux, Mach-O / FAT binary on macOS, or shell wrapper in tests
       if (platform === 'linux') {
-        return (
+        const validLinux =
           (buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) ||
-          (buf[0] === 0x23 && buf[1] === 0x21)
-        );
+          (buf[0] === 0x23 && buf[1] === 0x21);
+        return validLinux
+          ? { valid: true, reason: null }
+          : { valid: false, reason: 'Executable failed Linux ELF / shebang binary header check.' };
       }
       if (platform === 'darwin') {
         const magic = buf.readUInt32BE(0);
         const magicLE = buf.readUInt32LE(0);
-        return (
+        const validMac =
           magic === 0xcafebabe ||
           magic === 0xfeedface ||
           magic === 0xfeedfacf ||
           magicLE === 0xfeedface ||
           magicLE === 0xfeedfacf ||
-          (buf[0] === 0x23 && buf[1] === 0x21)
-        );
+          (buf[0] === 0x23 && buf[1] === 0x21);
+        return validMac
+          ? { valid: true, reason: null }
+          : { valid: false, reason: 'Executable failed macOS Mach-O binary header check.' };
       }
-      return true;
+      return { valid: true, reason: null };
     } finally {
       fsAdapter.closeSync(fd);
     }
-  } catch {
-    return false;
+  } catch (err) {
+    return {
+      valid: false,
+      reason: `Unable to inspect executable (${err?.code || err?.message || 'unknown error'}).`,
+    };
   }
+}
+
+function isBinarySignatureValidSync(filePath, platform, fsAdapter = fs, options = {}) {
+  return validateBinarySignatureDetailed(filePath, platform, fsAdapter, options).valid;
 }
 
 function selectBestAria2ReleaseAsset(releaseJson, platform = process.platform, arch = process.arch) {
@@ -742,16 +775,80 @@ function createAria2Manager({
     }
   }
 
+  function logAria2(level, stage, message, meta = null) {
+    try {
+      const cleanMsg = scrubAria2Secrets(String(message || ''), rpcSecret);
+      const prefix = `[aria2][${stage}] ${cleanMsg}`;
+      if (meta && typeof meta === 'object') {
+        const safeMeta = JSON.parse(
+          scrubAria2Secrets(JSON.stringify(meta), rpcSecret)
+        );
+        console[level](prefix, safeMeta);
+      } else {
+        console[level](prefix);
+      }
+    } catch {
+      // ignore logger serialization errors
+    }
+  }
+
+  function buildChildEnv() {
+    const cleanEnv = { ...(envImpl || {}) };
+    delete cleanEnv.ELECTRON_RUN_AS_NODE;
+    if (effectivePlatform !== 'win32' && !disableSystemCandidates) {
+      const currentPath = String(cleanEnv.PATH || cleanEnv.Path || '');
+      const segments = currentPath.split(':').filter(Boolean);
+      for (const fallbackDir of ['/usr/local/bin', '/usr/bin', '/bin']) {
+        if (!segments.includes(fallbackDir)) {
+          segments.push(fallbackDir);
+        }
+      }
+      cleanEnv.PATH = segments.join(':');
+    }
+    if (effectivePlatform === 'linux' && cleanEnv.APPIMAGE && cleanEnv.LD_LIBRARY_PATH) {
+      const filteredLd = String(cleanEnv.LD_LIBRARY_PATH)
+        .split(':')
+        .filter((entry) => entry && !entry.includes('.mount_'))
+        .join(':');
+      if (filteredLd) {
+        cleanEnv.LD_LIBRARY_PATH = filteredLd;
+      } else {
+        delete cleanEnv.LD_LIBRARY_PATH;
+      }
+    }
+    return cleanEnv;
+  }
+
+  function resolveDaemonCwd(preferredDir) {
+    const candidates = [preferredDir, resolveUserDataDir(), osImpl.homedir()];
+    for (const dir of candidates) {
+      if (dir && typeof dir === 'string') {
+        try {
+          if (fsImpl.existsSync(dir)) return dir;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return null;
+  }
+
   function runExecFileAsync(cmd, args, timeoutMs = 4500) {
     return new Promise((resolve) => {
       execFileImpl(
         cmd,
         args,
-        { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 },
+        {
+          timeout: timeoutMs,
+          windowsHide: true,
+          maxBuffer: 1024 * 1024,
+          env: buildChildEnv(),
+        },
         (err, stdout, stderr) => {
           resolve({
             ok: !err,
             code: err?.code ?? 0,
+            errorMessage: err?.message ? String(err.message) : '',
             stdout: String(stdout || ''),
             stderr: String(stderr || ''),
           });
@@ -760,27 +857,48 @@ function createAria2Manager({
     });
   }
 
-  async function probeExecutable(binPath) {
+  async function probeExecutable(binPath, { allowSymlink = false } = {}) {
     if (!binPath || !fsImpl.existsSync(binPath)) {
       return { exists: false, healthy: false, version: null, issue: 'Binary not found.' };
     }
-    if (!isBinarySignatureValidSync(binPath, effectivePlatform, fsImpl)) {
+    const sigCheck = validateBinarySignatureDetailed(binPath, effectivePlatform, fsImpl, {
+      allowSymlink,
+    });
+    if (!sigCheck.valid) {
+      logAria2('warn', 'discover', 'Candidate binary failed signature/size check', {
+        path: binPath,
+        allowSymlink,
+        reason: sigCheck.reason,
+      });
       return {
         exists: true,
         healthy: false,
         version: null,
-        issue: 'Executable failed size or binary format check.',
+        issue: sigCheck.reason || 'Executable failed size or binary format check.',
       };
     }
     const res = await runExecFileAsync(binPath, ['--version'], 4000);
     const combined = `${res.stdout}\n${res.stderr}`.trim();
     const version = parseAria2CliVersion(combined);
     if (!res.ok && !version) {
+      const detail = scrubAria2Secrets(
+        (res.stderr || res.errorMessage || 'execution failed').trim(),
+        rpcSecret
+      );
+      const issue =
+        res.code === 'EACCES'
+          ? `aria2c binary is not executable (EACCES): ${binPath}`
+          : `aria2c --version failed (${res.code || 'error'}): ${detail}`;
+      logAria2('warn', 'discover', 'Candidate binary failed --version probe', {
+        path: binPath,
+        code: res.code,
+        issue,
+      });
       return {
         exists: true,
         healthy: false,
         version: null,
-        issue: 'aria2c --version failed to execute cleanly.',
+        issue,
       };
     }
     return {
@@ -797,8 +915,9 @@ function createAria2Manager({
     const push = (p) => {
       if (!p) return;
       const resolved = path.resolve(p);
-      if (!seen.has(resolved.toLowerCase())) {
-        seen.add(resolved.toLowerCase());
+      const dedupeKey = effectivePlatform === 'win32' ? resolved.toLowerCase() : resolved;
+      if (!seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
         candidates.push(resolved);
       }
     };
@@ -848,7 +967,10 @@ function createAria2Manager({
       } else if (effectivePlatform === 'linux') {
         push('/usr/bin/aria2c');
         push('/usr/local/bin/aria2c');
+        push('/bin/aria2c');
         push('/snap/bin/aria2c');
+        push('/home/linuxbrew/.linuxbrew/bin/aria2c');
+        push(path.join(osImpl.homedir(), '.local', 'bin', 'aria2c'));
       } else if (effectivePlatform === 'win32') {
         const localAppData = envImpl.LOCALAPPDATA || path.join(osImpl.homedir(), 'AppData', 'Local');
         const programFiles = envImpl.ProgramFiles || 'C:\\Program Files';
@@ -866,7 +988,13 @@ function createAria2Manager({
     const managedPath = getManagedBinaryPath();
     const manifest = readManifest();
     if (fsImpl.existsSync(managedPath)) {
-      const probe = await probeExecutable(managedPath);
+      const probe = await probeExecutable(managedPath, { allowSymlink: false });
+      logAria2('info', 'discover', 'Evaluated managed aria2 binary', {
+        path: managedPath,
+        healthy: probe.healthy,
+        version: probe.version,
+        issue: probe.issue,
+      });
       return {
         installed: true,
         healthy: probe.healthy,
@@ -879,10 +1007,11 @@ function createAria2Manager({
       };
     }
 
+    const candidates = findSystemAria2Candidates();
     let firstUnhealthy = null;
-    for (const candidate of findSystemAria2Candidates()) {
+    for (const candidate of candidates) {
       if (!fsImpl.existsSync(candidate)) continue;
-      const probe = await probeExecutable(candidate);
+      const probe = await probeExecutable(candidate, { allowSymlink: true });
       const dto = {
         installed: true,
         healthy: probe.healthy,
@@ -894,6 +1023,11 @@ function createAria2Manager({
         issue: probe.issue,
       };
       if (probe.healthy) {
+        logAria2('info', 'discover', 'Found healthy system aria2 executable', {
+          path: candidate,
+          version: dto.installedVersion,
+          platform: effectivePlatform,
+        });
         return dto;
       }
       if (!firstUnhealthy) {
@@ -901,9 +1035,17 @@ function createAria2Manager({
       }
     }
     if (firstUnhealthy) {
+      logAria2('warn', 'discover', 'Only unhealthy system aria2 executable found', {
+        path: firstUnhealthy.executablePath,
+        issue: firstUnhealthy.issue,
+      });
       return firstUnhealthy;
     }
 
+    logAria2('info', 'discover', 'No aria2 executable detected on system', {
+      platform: effectivePlatform,
+      checkedCount: candidates.length,
+    });
     return {
       installed: false,
       healthy: false,
@@ -1023,36 +1165,63 @@ function createAria2Manager({
     return 'rpc_unreachable';
   }
 
-  async function checkStatus({ force = false } = {}) {
-    if (activeCheckPromise) return activeCheckPromise;
+  async function checkStatus({ force = false, verifyRpc = false } = {}) {
+    if (activeCheckPromise) {
+      logAria2('info', 'check', 'Joining in-flight aria2 checkStatus request', {
+        force,
+        verifyRpc,
+      });
+      return activeCheckPromise;
+    }
 
     activeCheckPromise = (async () => {
-      patchState({ stage: 'checking', error: null });
-      const detected = await detectInstalledAria2();
-      let latestRelease = state.latestRelease;
-      let lookupError = null;
+      logAria2('info', 'check', 'Starting aria2 status check', {
+        force,
+        verifyRpc,
+        platform: effectivePlatform,
+      });
+      patchState({
+        stage: 'checking',
+        error: null,
+        statusMessage: 'Checking aria2 binary and release status...',
+      });
 
       const settings = typeof readSettings === 'function' ? readSettings() : {};
       const lastMeta = settings?.aria2Manager || {};
+      let latestRelease = state.latestRelease;
       const recentlyChecked =
         !force &&
         latestRelease &&
         lastMeta.lastCheckedAt &&
         Date.now() - Number(lastMeta.lastCheckedAt) < AUTO_CHECK_COOLDOWN_MS;
 
-      if (!recentlyChecked) {
+      const releasePromise = (async () => {
+        if (recentlyChecked) {
+          return { release: latestRelease, error: null };
+        }
         try {
           const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort('timeout'), 8000);
+          const timer = setTimeout(() => ctrl.abort('timeout'), 4500);
           try {
-            latestRelease = await fetchLatestRelease(ctrl.signal);
+            const rel = await fetchLatestRelease(ctrl.signal);
+            return { release: rel, error: null };
           } finally {
             clearTimeout(timer);
           }
         } catch (err) {
-          lookupError = err instanceof Error ? err.message : 'Unable to reach GitHub Releases.';
+          return {
+            release: latestRelease,
+            error: err instanceof Error ? err.message : 'Unable to reach GitHub Releases.',
+          };
         }
-      }
+      })();
+
+      const [detected, releaseResult] = await Promise.all([
+        detectInstalledAria2(),
+        releasePromise,
+      ]);
+      latestRelease = releaseResult.release;
+      const lookupError = releaseResult.error;
 
       const evalRes = evaluateAria2VersionAction({
         installed: detected.installed,
@@ -1061,12 +1230,57 @@ function createAria2Manager({
         latestVersion: latestRelease?.version || null,
       });
 
-      const rpcAlive = detected.installed && detected.healthy ? await pingDaemonSafe() : false;
       const now = Date.now();
       const canAutoInstall = effectivePlatform === 'win32' || hasHomebrewAvailableSync() || typeof systemPackageInstallFn === 'function';
       const canAutoUpdate = effectivePlatform === 'win32' || hasHomebrewAvailableSync() || typeof systemPackageInstallFn === 'function';
       const manualCmd = detectManualAria2Command(effectivePlatform, fsImpl);
       const matchedVerifiedMeta = readMatchingVerifiedMeta(detected);
+
+      let finalAction = evalRes.actionNeeded;
+      if (finalAction === 'install_required' && !canAutoInstall) {
+        finalAction = 'manual_required';
+      } else if (finalAction === 'update_available' && !canAutoUpdate) {
+        finalAction = 'manual_update';
+      }
+
+      if (verifyRpc && detected.installed && detected.healthy && !isShuttingDown) {
+        patchState({
+          stage: 'verifying',
+          installed: true,
+          healthy: true,
+          executablePath: detected.executablePath,
+          installSource: detected.installSource,
+          installedVersion: detected.installedVersion,
+          latestRelease,
+          actionNeeded: finalAction,
+          updateAvailable: evalRes.updateAvailable,
+          newerInstalled: evalRes.newerInstalled,
+          supportsAutoInstall: canAutoInstall,
+          supportsAutoUpdate: canAutoUpdate,
+          manualInstallCommand: manualCmd,
+          checksumVerified: detected.checksumVerified,
+          sha256Actual: detected.sha256Actual,
+          lastCheckedAt: now,
+          error: null,
+          statusMessage: 'Starting aria2 and verifying local JSON-RPC...',
+        });
+
+        const verifyRes = await verifyInstallation();
+        const verifiedState = getState();
+        logAria2('info', 'check', 'Completed aria2 checkStatus with RPC verification', {
+          installed: verifiedState.installed,
+          healthy: verifiedState.healthy,
+          verified: verifiedState.verified,
+          rpcReady: verifiedState.rpcReady,
+          rpcState: verifiedState.rpcState,
+          executablePath: verifiedState.executablePath,
+          ok: verifyRes.ok,
+          error: verifiedState.error,
+        });
+        return verifiedState;
+      }
+
+      const rpcAlive = detected.installed && detected.healthy ? await pingDaemonSafe() : false;
 
       if (typeof writeSettings === 'function') {
         try {
@@ -1087,13 +1301,6 @@ function createAria2Manager({
         } catch {
           // ignore
         }
-      }
-
-      let finalAction = evalRes.actionNeeded;
-      if (finalAction === 'install_required' && !canAutoInstall) {
-        finalAction = 'manual_required';
-      } else if (finalAction === 'update_available' && !canAutoUpdate) {
-        finalAction = 'manual_update';
       }
 
       let rpcState = 'not_installed';
@@ -1148,7 +1355,14 @@ function createAria2Manager({
         statusMessage = `aria2 ${installedVerLabel} is installed (daemon stopped; RPC not started yet).`;
       }
 
-      return patchState({
+      const finalError =
+        detected.installed && !detected.healthy
+          ? detected.issue || 'aria2 binary failed verification and needs repair.'
+          : lookupError && !detected.installed
+          ? lookupError
+          : null;
+
+      const finalState = patchState({
         stage: 'ready',
         installed: detected.installed,
         healthy: detected.healthy,
@@ -1170,9 +1384,20 @@ function createAria2Manager({
         processRunning: Boolean(daemonProcess && !daemonProcess.killed) || rpcAlive,
         lastCheckedAt: now,
         lastVerifiedAt,
-        error: lookupError && !detected.installed ? lookupError : null,
+        error: finalError,
         statusMessage,
       });
+
+      logAria2('info', 'check', 'Completed aria2 status check', {
+        installed: finalState.installed,
+        healthy: finalState.healthy,
+        verified: finalState.verified,
+        rpcReady: finalState.rpcReady,
+        rpcState: finalState.rpcState,
+        executablePath: finalState.executablePath,
+        error: finalState.error,
+      });
+      return finalState;
     })();
 
     try {
@@ -1350,6 +1575,7 @@ function createAria2Manager({
       rpcSecret = secret;
 
       const args = [
+        '--no-conf=true',
         '--enable-rpc=true',
         '--rpc-listen-all=false',
         `--rpc-listen-port=${port}`,
@@ -1374,21 +1600,42 @@ function createAria2Manager({
         '--auto-file-renaming=false',
         '--allow-overwrite=false',
         '--file-allocation=none',
-        '--quiet=true',
+        '--console-log-level=warn',
+        '--summary-interval=0',
         `--dir=${targetDir}`,
       ];
 
-      let earlyExitErr = null;
-      const child = spawnImpl(binPath, args, {
+      const spawnCwd = resolveDaemonCwd(targetDir);
+      const spawnOpts = {
         windowsHide: true,
-        stdio: ['ignore', 'ignore', 'pipe'],
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: buildChildEnv(),
+      };
+      if (spawnCwd) {
+        spawnOpts.cwd = spawnCwd;
+      }
+
+      logAria2('info', 'spawn', 'Spawning aria2c JSON-RPC daemon', {
+        executablePath: binPath,
+        port,
+        cwd: spawnCwd || '<inherited>',
+        argsCount: args.length,
       });
+
+      let earlyExitErr = null;
+      const child = spawnImpl(binPath, args, spawnOpts);
       daemonProcess = child;
       if (child && Number.isSafeInteger(child.pid)) {
         writePidFileSafe(child.pid, binPath);
       }
 
+      let stdoutTail = '';
       let stderrTail = '';
+      if (child.stdout && typeof child.stdout.on === 'function') {
+        child.stdout.on('data', (chunk) => {
+          stdoutTail = (stdoutTail + String(chunk || '')).slice(-600);
+        });
+      }
       if (child.stderr && typeof child.stderr.on === 'function') {
         child.stderr.on('data', (chunk) => {
           stderrTail = (stderrTail + String(chunk || '')).slice(-600);
@@ -1396,10 +1643,19 @@ function createAria2Manager({
       }
 
       child.once('error', (err) => {
-        earlyExitErr = err;
+        const msg = scrubAria2Secrets(
+          `Failed to spawn aria2c (${err?.code || 'error'}): ${err?.message || 'spawn error'}`,
+          secret
+        );
+        earlyExitErr = new Error(msg);
+        logAria2('error', 'spawn', 'aria2c spawn error event', {
+          code: err?.code || null,
+          message: msg,
+        });
       });
       child.once('exit', (code, signal) => {
-        if (daemonProcess === child) {
+        const wasActiveDaemon = daemonProcess === child;
+        if (wasActiveDaemon) {
           daemonProcess = null;
           rpcPort = null;
           rpcSecret = null;
@@ -1411,13 +1667,19 @@ function createAria2Manager({
             processRunning: false,
           });
         }
-        if (!earlyExitErr && code !== 0 && code !== null) {
+        const tail = `${stderrTail} ${stdoutTail}`.trim();
+        if (!earlyExitErr && (code !== 0 || signal || wasActiveDaemon)) {
           earlyExitErr = new Error(
             scrubAria2Secrets(
-              `aria2c exited (${code}${signal ? ` / ${signal}` : ''})${stderrTail ? `: ${stderrTail.trim()}` : ''}`,
+              `aria2c exited (${code ?? 'null'}${signal ? ` / ${signal}` : ''})${tail ? `: ${tail}` : ''}`,
               secret
             )
           );
+          logAria2('warn', 'spawn', 'aria2c exited', {
+            code: code ?? null,
+            signal: signal || null,
+            detail: tail || null,
+          });
         }
       });
 
@@ -1458,6 +1720,10 @@ function createAria2Manager({
           rpcState: earlyExitErr ? 'daemon_crashed' : 'startup_timeout',
           processRunning: false,
         });
+        logAria2('error', 'rpc', 'aria2c JSON-RPC readiness failed', {
+          reason: timeoutOrCrashErr.message,
+          rpcState: earlyExitErr ? 'daemon_crashed' : 'startup_timeout',
+        });
         throw timeoutOrCrashErr;
       }
 
@@ -1478,6 +1744,15 @@ function createAria2Manager({
         error: null,
       });
 
+      logAria2('info', 'rpc', 'aria2c JSON-RPC daemon ready', {
+        pid: child?.pid || null,
+        port,
+        version: verifiedVersion,
+        features: Array.isArray(lastVersionRes.enabledFeatures)
+          ? lastVersionRes.enabledFeatures
+          : undefined,
+      });
+
       return { ok: true, version: verifiedVersion };
     })();
 
@@ -1491,6 +1766,7 @@ function createAria2Manager({
   async function verifyInstallation({ downloadFolder } = {}) {
     const canAutoInstall = effectivePlatform === 'win32' || hasHomebrewAvailableSync() || typeof systemPackageInstallFn === 'function';
     const manualCmd = detectManualAria2Command(effectivePlatform, fsImpl);
+    logAria2('info', 'rpc', 'Starting aria2 installation & JSON-RPC verification');
     patchState({
       stage: 'verifying',
       error: null,
@@ -1526,6 +1802,11 @@ function createAria2Manager({
         error: errMsg,
         statusMessage: errMsg,
       });
+      logAria2('warn', 'rpc', 'Verification stopped before spawn due to missing/unhealthy binary', {
+        installed: detected.installed,
+        healthy: detected.healthy,
+        error: errMsg,
+      });
       return { ok: false, error: errMsg, state: getState() };
     }
 
@@ -1545,6 +1826,8 @@ function createAria2Manager({
         installed: true,
         healthy: true,
         verified: true,
+        executablePath: detected.executablePath,
+        installSource: detected.installSource,
         installedVersion: verifiedVersion,
         rpcReady: true,
         rpcState: 'rpc_verified',
@@ -1552,6 +1835,10 @@ function createAria2Manager({
         lastVerifiedAt: now,
         error: null,
         statusMessage: `aria2 v${verifiedVersion} is installed and live JSON-RPC is verified.`,
+      });
+      logAria2('info', 'rpc', 'aria2 JSON-RPC verified successfully', {
+        executablePath: detected.executablePath,
+        version: verifiedVersion,
       });
       return { ok: true, version: verifiedVersion, state: getState() };
     } catch (err) {
@@ -1565,6 +1852,10 @@ function createAria2Manager({
         processRunning: false,
         error: msg,
         statusMessage: msg,
+      });
+      logAria2('error', 'rpc', 'aria2 JSON-RPC verification failed', {
+        rpcState: failureRpcState,
+        error: msg,
       });
       return { ok: false, error: msg, state: getState() };
     }
@@ -2054,23 +2345,69 @@ function createAria2Manager({
 
   function registerIpc(ipcMain, isTrustedSender) {
     ipcMain.handle('aria2-setup:get-state', (event) => {
-      if (!isTrustedSender(event)) return null;
+      if (!isTrustedSender(event)) {
+        logAria2('warn', 'ipc', 'Blocked untrusted IPC caller for aria2-setup:get-state');
+        return null;
+      }
       return getState();
     });
     ipcMain.handle('aria2-setup:check', async (event, opts) => {
-      if (!isTrustedSender(event)) return null;
-      return checkStatus({ force: Boolean(opts?.force ?? true) });
+      if (!isTrustedSender(event)) {
+        logAria2('warn', 'ipc', 'Blocked untrusted IPC caller for aria2-setup:check');
+        return null;
+      }
+      logAria2('info', 'ipc', 'Received aria2-setup:check request', {
+        force: Boolean(opts?.force ?? true),
+        verifyRpc: Boolean(opts?.verifyRpc ?? true),
+      });
+      try {
+        return await checkStatus({
+          force: Boolean(opts?.force ?? true),
+          verifyRpc: Boolean(opts?.verifyRpc ?? true),
+        });
+      } catch (err) {
+        const msg = scrubAria2Secrets(
+          err instanceof Error ? err.message : 'aria2 status check failed.',
+          rpcSecret
+        );
+        logAria2('error', 'ipc', 'aria2-setup:check threw unexpected error', { error: msg });
+        return patchState({
+          stage: 'error',
+          error: msg,
+          statusMessage: msg,
+        });
+      }
     });
     ipcMain.handle('aria2-setup:install', async (event, opts) => {
       if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
+      logAria2('info', 'ipc', 'Received aria2-setup:install request', {
+        mode: normalizeSetupMode(opts?.mode),
+      });
       return installOrUpdate({
         userConfirmed: Boolean(opts?.userConfirmed),
         mode: normalizeSetupMode(opts?.mode),
       });
     });
     ipcMain.handle('aria2-setup:verify', async (event) => {
-      if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
-      return verifyInstallation();
+      if (!isTrustedSender(event)) {
+        logAria2('warn', 'ipc', 'Blocked untrusted IPC caller for aria2-setup:verify');
+        return { ok: false, error: 'Unauthorized' };
+      }
+      logAria2('info', 'ipc', 'Received aria2-setup:verify request');
+      try {
+        return await verifyInstallation();
+      } catch (err) {
+        const msg = scrubAria2Secrets(
+          err instanceof Error ? err.message : 'aria2 verification failed.',
+          rpcSecret
+        );
+        logAria2('error', 'ipc', 'aria2-setup:verify threw unexpected error', { error: msg });
+        return {
+          ok: false,
+          error: msg,
+          state: patchState({ stage: 'ready', error: msg, statusMessage: msg }),
+        };
+      }
     });
     ipcMain.handle('aria2-setup:cancel', (event) => {
       if (!isTrustedSender(event)) return null;
@@ -2133,6 +2470,8 @@ module.exports = {
   selectBestAria2ReleaseAsset,
   evaluateAria2VersionAction,
   verifyPeHeaderSync,
+  validateBinarySignatureDetailed,
+  isBinarySignatureValidSync,
   scrubAria2Secrets,
   clampAria2Connections,
   extractZipArchiveSafely,

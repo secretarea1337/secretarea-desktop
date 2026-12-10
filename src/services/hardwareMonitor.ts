@@ -29,6 +29,7 @@ export function getDesktopHardwareMonitorBridge(): DesktopHardwareMonitorBridge 
 export const EMPTY_HARDWARE_SNAPSHOT: HardwareMonitorSnapshot = {
   timestamp: 0,
   platform: 'web',
+  os: null,
   hostname: null,
   uptimeSeconds: null,
   isMonitoring: false,
@@ -57,8 +58,11 @@ export const EMPTY_HARDWARE_SNAPSHOT: HardwareMonitorSnapshot = {
     populatedSlots: null,
     channelMode: null,
   },
+  physicalDisks: [],
   storage: [],
   storageTotals: {
+    physicalDriveCount: null,
+    partitionCount: null,
     totalBytes: null,
     usedBytes: null,
     freeBytes: null,

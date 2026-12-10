@@ -744,9 +744,25 @@ export function HardwareMonitorView({
             </div>
           </div>
 
-          {/* Host / Uptime Meta Strip when Desktop Telemetry available */}
-          {hasDesktopTelemetry && (snapshot.hostname || isValidMetric(snapshot.uptimeSeconds)) && (
+          {/* Host / OS / Uptime Meta Strip when Desktop Telemetry available */}
+          {hasDesktopTelemetry &&
+            (snapshot.hostname || snapshot.os?.osName || isValidMetric(snapshot.uptimeSeconds)) && (
             <div className="mt-3 pt-3 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center gap-x-5 gap-y-1 text-[11.5px] text-slate-500 dark:text-[#8b9bb4]">
+              {(snapshot.os?.osName || snapshot.platform) && (
+                <span>
+                  {t.osTitle}:{' '}
+                  <strong dir="ltr" className="font-mono-tabular text-slate-700 dark:text-[#d5e0ee]">
+                    {snapshot.os?.osName || snapshot.platform}
+                    {snapshot.os?.osArch &&
+                    !(snapshot.os?.osName || snapshot.platform || '')
+                      .toLowerCase()
+                      .includes(snapshot.os.osArch.toLowerCase())
+                      ? ` (${snapshot.os.osArch})`
+                      : ''}
+                    {snapshot.os?.osBuild ? ` · ${t.osBuildLabel}: ${snapshot.os.osBuild}` : ''}
+                  </strong>
+                </span>
+              )}
               {snapshot.hostname && (
                 <span>
                   {t.hostLabel}:{' '}
@@ -1044,7 +1060,11 @@ export function HardwareMonitorView({
                     {t.storageTitle}
                   </span>
                   <span dir="ltr" className="text-[11px] font-mono-tabular text-slate-500 dark:text-[#8b9bb4]">
-                    {snapshot.storage.length > 0 ? `${snapshot.storage.length}` : naLabel}
+                    {(snapshot.storageTotals.physicalDriveCount ?? snapshot.physicalDisks?.length ?? 0) > 0
+                      ? `${snapshot.storageTotals.physicalDriveCount ?? snapshot.physicalDisks?.length} ${t.physicalDriveCountLabel} · ${snapshot.storageTotals.partitionCount ?? snapshot.storage.length} ${t.partitionCountLabel}`
+                      : snapshot.storage.length > 0
+                      ? `${snapshot.storage.length} ${t.partitionCountLabel}`
+                      : naLabel}
                   </span>
                 </div>
                 <p dir="ltr" className="text-[13px] font-semibold font-mono-tabular text-slate-900 dark:text-white truncate">
@@ -1525,7 +1545,7 @@ export function HardwareMonitorView({
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
             {/* Storage Drives Panel (2 cols on xl) */}
             <article className="xl:col-span-2 sa-ps5-panel rounded-xl bg-white dark:bg-[#171d25] border border-slate-200 dark:border-white/[0.08] p-4 sm:p-5 shadow-xs dark:shadow-md space-y-4">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <HardDrive
                     className="w-5 h-5 text-amber-600 dark:text-[#fbbf24] shrink-0"
@@ -1538,103 +1558,195 @@ export function HardwareMonitorView({
                   dir="ltr"
                   className="text-[12px] font-mono-tabular font-semibold text-slate-500 dark:text-[#8b9bb4]"
                 >
-                  {snapshot.storage.length > 0 ? `${snapshot.storage.length}` : naLabel}
+                  {(snapshot.storageTotals.physicalDriveCount ?? snapshot.physicalDisks?.length ?? 0) > 0
+                    ? `${snapshot.storageTotals.physicalDriveCount ?? snapshot.physicalDisks?.length} ${t.physicalDriveCountLabel} · ${snapshot.storageTotals.partitionCount ?? snapshot.storage.length} ${t.partitionCountLabel}`
+                    : snapshot.storage.length > 0
+                    ? `${snapshot.storage.length} ${t.partitionCountLabel}`
+                    : naLabel}
                 </span>
               </div>
+
+              {snapshot.physicalDisks && snapshot.physicalDisks.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8b9bb4]">
+                    {t.physicalDrivesTitle} ({snapshot.physicalDisks.length})
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {snapshot.physicalDisks.map((disk) => (
+                      <div
+                        key={disk.id}
+                        className="sa-ps5-subpanel rounded-lg bg-slate-50/90 dark:bg-[#11161d] border border-slate-200/80 dark:border-white/[0.07] p-3 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <h4
+                              className="text-[13px] font-bold text-slate-900 dark:text-white truncate"
+                              title={disk.model || disk.device || undefined}
+                            >
+                              {disk.model || disk.device || naLabel}
+                            </h4>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-white/[0.08] text-[10px] font-mono-tabular font-bold text-slate-700 dark:text-[#d5e0ee]">
+                                {disk.driveType || naLabel}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                  disk.isExternal
+                                    ? 'bg-sky-500/15 text-sky-700 dark:text-[#38bdf8]'
+                                    : 'bg-emerald-500/15 text-emerald-700 dark:text-[#34d399]'
+                                }`}
+                              >
+                                {disk.isExternal ? t.externalDriveLabel : t.internalDriveLabel}
+                              </span>
+                              {disk.interfaceType && (
+                                <span className="text-[10.5px] font-mono-tabular text-slate-500 dark:text-[#8b9bb4]">
+                                  {disk.interfaceType}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-end shrink-0">
+                            <div dir="ltr" className="text-[13px] font-bold font-mono-tabular text-slate-900 dark:text-white">
+                              {formatStorageBytes(disk.totalBytes, naLabel)}
+                            </div>
+                            <div
+                              dir="ltr"
+                              className={`text-[11px] font-mono-tabular font-semibold ${getTempTone(
+                                disk.temperatureCelsius ?? null
+                              )}`}
+                            >
+                              {formatTemperatureC(disk.temperatureCelsius ?? null, t.unavailableLabel)}
+                            </div>
+                          </div>
+                        </div>
+                        {disk.partitionIds && disk.partitionIds.length > 0 && (
+                          <div className="pt-1 border-t border-slate-200/60 dark:border-white/[0.05] text-[11px] text-slate-500 dark:text-[#8b9bb4] truncate">
+                            {t.partitionCountLabel}:{' '}
+                            <span dir="ltr" className="font-mono-tabular text-slate-700 dark:text-[#cbd5e1]">
+                              {disk.partitionIds.join(', ')}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {snapshot.storage.length === 0 ? (
                 <p className="text-[12.5px] text-slate-500 dark:text-[#8b9bb4] py-2">
                   {t.noStorageDetected}
                 </p>
               ) : (
-                <div className="space-y-3">
-                  {snapshot.storage.map((drive) => (
-                    <div
-                      key={drive.id}
-                      className="sa-ps5-subpanel rounded-lg bg-slate-50/90 dark:bg-[#11161d] border border-slate-200/80 dark:border-white/[0.07] p-3.5 space-y-2.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <h4 className="text-[13.5px] font-bold text-slate-900 dark:text-white truncate">
-                              {drive.name}
-                            </h4>
-                            <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-white/[0.08] text-[10.5px] font-mono-tabular font-bold text-slate-700 dark:text-[#d5e0ee] shrink-0">
-                              {drive.driveType || naLabel}
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8b9bb4]">
+                    {t.partitionsTitle} ({snapshot.storage.length})
+                  </div>
+                  <div className="space-y-3">
+                    {snapshot.storage.map((drive) => (
+                      <div
+                        key={drive.id}
+                        className="sa-ps5-subpanel rounded-lg bg-slate-50/90 dark:bg-[#11161d] border border-slate-200/80 dark:border-white/[0.07] p-3.5 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h4 className="text-[13.5px] font-bold text-slate-900 dark:text-white truncate">
+                                {drive.volumeLabel ? `${drive.name} (${drive.volumeLabel})` : drive.name}
+                              </h4>
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-white/[0.08] text-[10.5px] font-mono-tabular font-bold text-slate-700 dark:text-[#d5e0ee] shrink-0">
+                                {drive.driveType || naLabel}
+                              </span>
+                              {drive.fileSystem && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-200/60 dark:bg-white/[0.05] text-[10px] font-mono-tabular font-semibold text-slate-600 dark:text-[#9cb0c9] shrink-0">
+                                  {drive.fileSystem}
+                                </span>
+                              )}
+                              {typeof drive.isExternal === 'boolean' && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                                    drive.isExternal
+                                      ? 'bg-sky-500/15 text-sky-700 dark:text-[#38bdf8]'
+                                      : 'bg-emerald-500/15 text-emerald-700 dark:text-[#34d399]'
+                                  }`}
+                                >
+                                  {drive.isExternal ? t.externalDriveLabel : t.internalDriveLabel}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11.5px] text-slate-500 dark:text-[#8b9bb4] truncate">
+                              {drive.physicalDiskModel || drive.model || naLabel}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-3 shrink-0">
+                            <span
+                              dir="ltr"
+                              className={`text-[12px] font-mono-tabular font-semibold ${getTempTone(
+                                drive.temperatureCelsius
+                              )}`}
+                            >
+                              {formatTemperatureC(drive.temperatureCelsius, t.unavailableLabel)}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="text-[13px] font-bold font-mono-tabular text-slate-900 dark:text-white"
+                            >
+                              {formatPercent(drive.usagePercent, naLabel)}
                             </span>
                           </div>
-                          <p className="text-[11.5px] text-slate-500 dark:text-[#8b9bb4] truncate">
-                            {drive.model || naLabel}
-                          </p>
                         </div>
 
-                        <div className="flex items-center gap-3 shrink-0">
-                          <span
-                            dir="ltr"
-                            className={`text-[12px] font-mono-tabular font-semibold ${getTempTone(
-                              drive.temperatureCelsius
-                            )}`}
-                          >
-                            {formatTemperatureC(drive.temperatureCelsius, naLabel)}
-                          </span>
-                          <span
-                            dir="ltr"
-                            className="text-[13px] font-bold font-mono-tabular text-slate-900 dark:text-white"
-                          >
-                            {formatPercent(drive.usagePercent, naLabel)}
-                          </span>
+                        <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-[width] duration-300 ease-out ${
+                              getUsageTone(drive.usagePercent).bar
+                            }`}
+                            style={{
+                              width: `${
+                                isValidMetric(drive.usagePercent)
+                                  ? Math.max(0, Math.min(100, drive.usagePercent))
+                                  : 0
+                              }%`,
+                            }}
+                          />
                         </div>
-                      </div>
 
-                      <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-[width] duration-300 ease-out ${
-                            getUsageTone(drive.usagePercent).bar
-                          }`}
-                          style={{
-                            width: `${
-                              isValidMetric(drive.usagePercent)
-                                ? Math.max(0, Math.min(100, drive.usagePercent))
-                                : 0
-                            }%`,
-                          }}
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11.5px]">
-                        <div className="min-w-0">
-                          <div className="text-slate-500 dark:text-[#8b9bb4] truncate">{t.capacityLabel}</div>
-                          <div dir="ltr" className="font-mono-tabular font-semibold text-slate-900 dark:text-white truncate">
-                            {formatStorageBytes(drive.totalBytes, naLabel)}
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11.5px]">
+                          <div className="min-w-0">
+                            <div className="text-slate-500 dark:text-[#8b9bb4] truncate">{t.capacityLabel}</div>
+                            <div dir="ltr" className="font-mono-tabular font-semibold text-slate-900 dark:text-white truncate">
+                              {formatStorageBytes(drive.totalBytes, naLabel)}
+                            </div>
                           </div>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-slate-500 dark:text-[#8b9bb4] truncate">{t.usedSpaceLabel}</div>
-                          <div dir="ltr" className="font-mono-tabular font-semibold text-slate-900 dark:text-white truncate">
-                            {formatStorageBytes(drive.usedBytes, naLabel)}
+                          <div className="min-w-0">
+                            <div className="text-slate-500 dark:text-[#8b9bb4] truncate">{t.usedSpaceLabel}</div>
+                            <div dir="ltr" className="font-mono-tabular font-semibold text-slate-900 dark:text-white truncate">
+                              {formatStorageBytes(drive.usedBytes, naLabel)}
+                            </div>
                           </div>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-slate-500 dark:text-[#8b9bb4] truncate">{t.freeSpaceLabel}</div>
-                          <div dir="ltr" className="font-mono-tabular font-semibold text-slate-900 dark:text-white truncate">
-                            {formatStorageBytes(drive.freeBytes, naLabel)}
+                          <div className="min-w-0">
+                            <div className="text-slate-500 dark:text-[#8b9bb4] truncate">{t.freeSpaceLabel}</div>
+                            <div dir="ltr" className="font-mono-tabular font-semibold text-slate-900 dark:text-white truncate">
+                              {formatStorageBytes(drive.freeBytes, naLabel)}
+                            </div>
                           </div>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-slate-500 dark:text-[#8b9bb4] truncate">{t.readSpeedLabel}</div>
-                          <div dir="ltr" className="font-mono-tabular font-semibold text-emerald-700 dark:text-[#34d399] truncate">
-                            {formatDiskSpeed(drive.readBytesPerSec, naLabel)}
+                          <div className="min-w-0">
+                            <div className="text-slate-500 dark:text-[#8b9bb4] truncate">{t.readSpeedLabel}</div>
+                            <div dir="ltr" className="font-mono-tabular font-semibold text-emerald-700 dark:text-[#34d399] truncate">
+                              {formatDiskSpeed(drive.readBytesPerSec, naLabel)}
+                            </div>
                           </div>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-slate-500 dark:text-[#8b9bb4] truncate">{t.writeSpeedLabel}</div>
-                          <div dir="ltr" className="font-mono-tabular font-semibold text-sky-700 dark:text-[#38bdf8] truncate">
-                            {formatDiskSpeed(drive.writeBytesPerSec, naLabel)}
+                          <div className="min-w-0">
+                            <div className="text-slate-500 dark:text-[#8b9bb4] truncate">{t.writeSpeedLabel}</div>
+                            <div dir="ltr" className="font-mono-tabular font-semibold text-sky-700 dark:text-[#38bdf8] truncate">
+                              {formatDiskSpeed(drive.writeBytesPerSec, naLabel)}
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               )}
             </article>

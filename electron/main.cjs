@@ -18,6 +18,11 @@ const { createAria2Manager } = require('./aria2Manager.cjs');
 const { createComponentManager, SETUP_SCHEMA_VERSION } = require('./componentManager.cjs');
 const { createHardwareMonitor } = require('./hardwareMonitor.cjs');
 const { isRealUserMount } = require('./hardware/platformTelemetry.cjs');
+const {
+  detectOsMetadata,
+  mergeWindowsGpuVram,
+  detectStorageInventory,
+} = require('./hardware/storageAndOs.cjs');
 const { registerDealsNetworkBridge } = require('./deals/dealsNetworkBridge.cjs');
 const { createDealsCredentialsManager } = require('./deals/dealsCredentialsManager.cjs');
 const {
@@ -353,17 +358,36 @@ function isAllowedAppUrl(rawUrl) {
   if (!trimmed.toLowerCase().startsWith('file://')) return false;
   try {
     const filePath = path.resolve(fileURLToPath(trimmed));
-    return isPathInsideDir(filePath, PACKAGED_DIST_DIR);
+    if (isPathInsideDir(filePath, PACKAGED_DIST_DIR)) {
+      return true;
+    }
+    try {
+      const realTarget = fs.realpathSync(filePath);
+      const realBase = fs.realpathSync(PACKAGED_DIST_DIR);
+      return isPathInsideDir(realTarget, realBase);
+    } catch {
+      return false;
+    }
   } catch {
     return false;
   }
 }
 
 function isTrustedSender(event) {
-  if (!mainWindow || mainWindow.isDestroyed()) return false;
-  if (event.sender !== mainWindow.webContents) return false;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    console.warn('[ipc] Rejected IPC request: mainWindow unavailable or destroyed');
+    return false;
+  }
+  if (event.sender !== mainWindow.webContents) {
+    console.warn('[ipc] Rejected IPC request: sender WebContents mismatch');
+    return false;
+  }
   const senderUrl = event.senderFrame?.url || '';
-  return isAllowedAppUrl(senderUrl);
+  const allowed = isAllowedAppUrl(senderUrl);
+  if (!allowed) {
+    console.warn('[ipc] Rejected IPC request from disallowed sender URL:', senderUrl || '<empty>');
+  }
+  return allowed;
 }
 
 let autoUpdaterConfigured = false;
@@ -1776,32 +1800,49 @@ async function getAllDiskSpaceInfo(preferredPath = null) {
     }
   }
 
-  for (const vol of fsList) {
-    if (!isRealUserMount(vol, process.platform)) continue;
-    const rawMount = String(vol.mount || '').trim();
-    if (!rawMount) continue;
-    const isWin = process.platform === 'win32';
-    const winMatch = rawMount.match(/^([A-Za-z]:)/);
-    const id = isWin && winMatch ? winMatch[1].toUpperCase() : rawMount;
-    const mount = isWin && winMatch ? `${id}\\` : rawMount;
-    const totalBytes = Number(vol.size || 0);
-    const availableBytes = Number.isFinite(Number(vol.available))
-      ? Number(vol.available)
-      : Math.max(0, totalBytes - Number(vol.used || 0));
-    if (totalBytes <= 0) continue;
+  const inventory = await detectStorageInventory({
+    siLib,
+    fsSizeList: fsList,
+  }).catch(() => ({ physicalDisks: [], partitions: [] }));
 
-    const freeSpaceGB = Number((Math.max(0, availableBytes) / (1024 ** 3)).toFixed(1));
-    const totalSpaceGB = Math.max(1, Math.round(totalBytes / (1024 ** 3)));
-    const existing = drivesMap.get(id);
-    if (!existing || totalSpaceGB > existing.totalSpaceGB) {
-      drivesMap.set(id, {
-        id,
-        label: id,
-        mount,
-        freeSpaceGB,
-        totalSpaceGB,
-        isDownloadDrive: false,
-      });
+  for (const part of inventory.partitions || []) {
+    drivesMap.set(part.id, {
+      ...part,
+      isDownloadDrive: false,
+    });
+  }
+
+  if (drivesMap.size === 0) {
+    for (const vol of fsList) {
+      if (!isRealUserMount(vol, process.platform)) continue;
+      const rawMount = String(vol.mount || '').trim();
+      if (!rawMount) continue;
+      const isWin = process.platform === 'win32';
+      const winMatch = rawMount.match(/^([A-Za-z]:)/);
+      const id = isWin && winMatch ? winMatch[1].toUpperCase() : rawMount;
+      const mount = isWin && winMatch ? `${id}\\` : rawMount;
+      const totalBytes = Number(vol.size || 0);
+      const availableBytes = Number.isFinite(Number(vol.available))
+        ? Number(vol.available)
+        : Math.max(0, totalBytes - Number(vol.used || 0));
+      if (totalBytes <= 0) continue;
+
+      const freeSpaceGB = Number((Math.max(0, availableBytes) / (1024 ** 3)).toFixed(1));
+      const totalSpaceGB = Math.max(1, Math.round(totalBytes / (1024 ** 3)));
+      const existing = drivesMap.get(id);
+      if (!existing || totalSpaceGB > existing.totalSpaceGB) {
+        drivesMap.set(id, {
+          id,
+          label: id,
+          mount,
+          freeSpaceGB,
+          totalSpaceGB,
+          usedBytes: Math.max(0, totalBytes - availableBytes),
+          totalBytes,
+          freeBytes: availableBytes,
+          isDownloadDrive: false,
+        });
+      }
     }
   }
 
@@ -1856,18 +1897,32 @@ async function getAllDiskSpaceInfo(preferredPath = null) {
     freeSpaceGB: activeDrive ? activeDrive.freeSpaceGB : baseInfo.freeSpaceGB,
     totalSpaceGB: activeDrive ? activeDrive.totalSpaceGB : baseInfo.totalSpaceGB,
     diskDrives,
+    physicalDisks: inventory.physicalDisks || [],
   };
 }
 
 async function detectWindowsHardwareDetails() {
   const psScript = [
     '$ErrorActionPreference = "SilentlyContinue";',
-    '$osObj = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1 Caption;',
+    '$osObj = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1 Caption,Version,BuildNumber,OSArchitecture;',
     '$cpuObj = Get-CimInstance Win32_Processor | Select-Object -First 1 Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed;',
     '$gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object {',
-    '  [PSCustomObject]@{ Name = $_.Name; AdapterRAM = $_.AdapterRAM }',
+    '  [PSCustomObject]@{ Name = $_.Name; AdapterRAM = $_.AdapterRAM; PNPDeviceID = $_.PNPDeviceID }',
     '});',
-    '@{ osCaption = $osObj.Caption; cpu = $cpuObj; gpus = $gpus } | ConvertTo-Json -Depth 4 -Compress',
+    '$regAdapters = @(Get-ChildItem -Path "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}" | Where-Object { $_.PSChildName -match "^\\d{4}$" } | ForEach-Object {',
+    '  $p = Get-ItemProperty -Path $_.PSPath;',
+    '  $qw = $p."HardwareInformation.qwMemorySize";',
+    '  $dw = $p."HardwareInformation.MemorySize";',
+    '  $bytes = if ($null -ne $qw -and [uint64]$qw -gt 0) { [uint64]$qw } elseif ($null -ne $dw -and [uint64]$dw -gt 0) { [uint64]$dw } else { $null };',
+    '  if ($p.DriverDesc -or $bytes) { [PSCustomObject]@{ DriverDesc = [string]$p.DriverDesc; MatchingDeviceId = [string]$p.MatchingDeviceId; QwMemorySize = $bytes } }',
+    '});',
+    '$dxAdapters = @(Get-ChildItem -Path "HKLM:\\SOFTWARE\\Microsoft\\DirectX" | ForEach-Object {',
+    '  $p = Get-ItemProperty -Path $_.PSPath;',
+    '  if ($p.Description -and $null -ne $p.DedicatedVideoMemory) {',
+    '    [PSCustomObject]@{ Description = [string]$p.Description; DedicatedVideoMemory = [uint64]$p.DedicatedVideoMemory }',
+    '  }',
+    '});',
+    '@{ os = $osObj; cpu = $cpuObj; gpus = $gpus; regAdapters = $regAdapters; dxAdapters = $dxAdapters } | ConvertTo-Json -Depth 4 -Compress',
   ].join(' ');
 
   const out = await execFileAsync('powershell.exe', [
@@ -1889,10 +1944,11 @@ async function detectWindowsHardwareDetails() {
 
 async function detectMacHardwareDetails() {
   if (process.platform !== 'darwin') return null;
-  const [swVer, swBuild, cpuBrand, cpuCoresRaw, cpuFreqRaw, hwProfRaw, dispProfRaw] = await Promise.all([
+  const [swVer, swBuild, cpuBrand, cpuPhysRaw, cpuCoresRaw, cpuFreqRaw, hwProfRaw, dispProfRaw] = await Promise.all([
     execFileAsync('sw_vers', ['-productVersion'], 2500),
     execFileAsync('sw_vers', ['-buildVersion'], 2500),
     execFileAsync('sysctl', ['-n', 'machdep.cpu.brand_string'], 2500),
+    execFileAsync('sysctl', ['-n', 'hw.physicalcpu'], 2500),
     execFileAsync('sysctl', ['-n', 'hw.logicalcpu'], 2500),
     execFileAsync('sysctl', ['-n', 'hw.cpufrequency_max'], 2500),
     execFileAsync('system_profiler', ['SPHardwareDataType', '-json'], 4500),
@@ -1939,60 +1995,130 @@ async function detectMacHardwareDetails() {
     osVersion: swVer || '',
     osBuild: swBuild || '',
     cpuName: cleanHardwareLabel(cpuBrand) || hwChip || '',
+    cpuPhysicalCores: Number(cpuPhysRaw) > 0 ? Number(cpuPhysRaw) : null,
     cpuCores: Number(cpuCoresRaw) > 0 ? Number(cpuCoresRaw) : null,
     cpuSpeedGhz: Number.isFinite(freqHz) && freqHz > 0 ? Number((freqHz / 1e9).toFixed(2)) : null,
     gpus,
   };
 }
 
-function detectLinuxStaticDetails() {
+async function detectLinuxStaticDetails() {
   if (process.platform !== 'linux') return null;
-  let prettyOsName = '';
+  const drmGpus = [];
+  let nvidiaOut = null;
   try {
-    if (fs.existsSync('/etc/os-release')) {
-      const raw = fs.readFileSync('/etc/os-release', 'utf8');
-      const m = raw.match(/^PRETTY_NAME\s*=\s*"?([^"\r\n]+)"?/m);
-      if (m && m[1]) {
-        prettyOsName = `${cleanHardwareLabel(m[1])} (${os.arch()})`;
+    nvidiaOut = await execFileAsync('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], 2000);
+  } catch {
+    nvidiaOut = null;
+  }
+  if (nvidiaOut) {
+    for (const line of nvidiaOut.split(/\r?\n/)) {
+      const parts = line.split(',').map((s) => s.trim());
+      if (parts[0]) {
+        const mb = Number(parts[1]);
+        drmGpus.push({
+          name: cleanHardwareLabel(parts[0]),
+          vramGB: Number.isFinite(mb) && mb > 0 ? Number((mb / 1024).toFixed(1)) : null,
+        });
       }
     }
-  } catch {
-    // ignore /etc/os-release errors
   }
 
-  const drmDrivers = [];
   try {
     if (fs.existsSync('/sys/class/drm')) {
       const entries = fs.readdirSync('/sys/class/drm');
       for (const entry of entries) {
         if (!/^card\d+$/.test(entry)) continue;
-        const ueventPath = path.join('/sys/class/drm', entry, 'device', 'uevent');
+        const devDir = path.join('/sys/class/drm', entry, 'device');
+        const ueventPath = path.join(devDir, 'uevent');
         if (!fs.existsSync(ueventPath)) continue;
         const uevent = fs.readFileSync(ueventPath, 'utf8');
         const drvMatch = uevent.match(/^DRIVER=(.+)$/m);
         const pciMatch = uevent.match(/^PCI_ID=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})/m);
         const drv = drvMatch?.[1]?.trim().toLowerCase() || '';
         const ven = pciMatch?.[1]?.toLowerCase() || '';
+        let vramGB = null;
+        try {
+          const vramRaw = fs.readFileSync(path.join(devDir, 'mem_info_vram_total'), 'utf8');
+          const vramBytes = Number(vramRaw.trim());
+          if (Number.isFinite(vramBytes) && vramBytes > 0) {
+            vramGB = Number((vramBytes / (1024 ** 3)).toFixed(1));
+          }
+        } catch {
+          // ignore if integrated or unreadable
+        }
         let label = '';
         if (ven === '10de' || drv.includes('nvidia') || drv.includes('nouveau')) label = 'NVIDIA Graphics Adapter';
         else if (ven === '1002' || drv.includes('amdgpu') || drv.includes('radeon')) label = 'AMD Radeon Graphics';
         else if (ven === '8086' || drv.includes('i915') || drv.includes('xe')) label = 'Intel Graphics';
-        if (label && !drmDrivers.includes(label)) drmDrivers.push(label);
+        if (label && !drmGpus.some((g) => g.name.toLowerCase().includes(label.split(' ')[0].toLowerCase()))) {
+          drmGpus.push({ name: label, vramGB });
+        }
       }
     }
   } catch {
     // ignore sysfs drm read errors
   }
 
-  return { prettyOsName, drmDrivers };
+  let physicalCores = null;
+  try {
+    if (siLib && typeof siLib.cpu === 'function') {
+      const cpuSi = await siLib.cpu().catch(() => null);
+      if (cpuSi?.physicalCores > 0) physicalCores = Number(cpuSi.physicalCores);
+    }
+  } catch {
+    // ignore
+  }
+
+  return { gpus: drmGpus, physicalCores };
+}
+
+function getCurrentAvailableRamGB() {
+  try {
+    if (hardwareMonitor && typeof hardwareMonitor.getLastSnapshot === 'function') {
+      const snap = hardwareMonitor.getLastSnapshot();
+      const availBytes = Number(snap?.ram?.availableBytes);
+      if (Number.isFinite(availBytes) && availBytes > 0) {
+        return Number((availBytes / (1024 ** 3)).toFixed(1));
+      }
+    }
+  } catch {
+    // fallback below
+  }
+  if (process.platform === 'linux') {
+    try {
+      const meminfo = fs.readFileSync('/proc/meminfo', 'utf8');
+      const availMatch = meminfo.match(/^MemAvailable:\s*(\d+)\s*kB/m);
+      if (availMatch) {
+        return Number((Number(availMatch[1]) / (1024 * 1024)).toFixed(1));
+      }
+    } catch {
+      // fallback to os.freemem
+    }
+  }
+  const freeBytes = os.freemem();
+  return freeBytes > 0 ? Number((freeBytes / (1024 ** 3)).toFixed(1)) : null;
 }
 
 async function detectStaticHardwareProfile() {
   const cpus = os.cpus() || [];
   let cpuName = cleanHardwareLabel(cpus[0]?.model || '') || 'Unknown Processor';
   let cpuCores = cpus.length > 0 ? cpus.length : null;
+  let cpuPhysicalCores = null;
   let cpuSpeedGhz = cpus[0]?.speed && cpus[0].speed > 0 ? Number((cpus[0].speed / 1000).toFixed(2)) : null;
-  let osName = getFriendlyOsName();
+
+  const osMeta = await detectOsMetadata().catch(() => ({
+    osName: getFriendlyOsName(),
+    osPlatform: process.platform,
+    osDistro: os.type(),
+    osEdition: null,
+    osVersion: os.release(),
+    osBuild: null,
+    osRelease: null,
+    osArch: os.arch(),
+  }));
+
+  const osName = osMeta.osName || getFriendlyOsName();
   const totalMem = os.totalmem();
   const ramGB = totalMem > 0 ? Math.max(1, Math.round(totalMem / (1024 ** 3))) : null;
   let allGpus = [];
@@ -2000,13 +2126,25 @@ async function detectStaticHardwareProfile() {
   let gpuVramGB = null;
 
   if (process.platform === 'win32') {
-    const winInfo = await detectWindowsHardwareDetails();
-    if (winInfo) {
-      if (winInfo.osCaption && typeof winInfo.osCaption === 'string') {
-        osName = cleanHardwareLabel(winInfo.osCaption).replace(/^Microsoft\s+/i, '');
+    const [winInfo, smiOut] = await Promise.all([
+      detectWindowsHardwareDetails(),
+      execFileAsync('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], 1800).catch(() => null),
+    ]);
+    const smiGpus = [];
+    if (smiOut) {
+      for (const line of smiOut.split(/\r?\n/)) {
+        const parts = line.split(',').map((s) => s.trim());
+        if (parts[0]) {
+          smiGpus.push({ name: parts[0], memoryTotalMB: Number(parts[1]) });
+        }
       }
+    }
+    if (winInfo) {
       if (winInfo.cpu?.Name) {
         cpuName = cleanHardwareLabel(winInfo.cpu.Name);
+      }
+      if (winInfo.cpu?.NumberOfCores && Number(winInfo.cpu.NumberOfCores) > 0) {
+        cpuPhysicalCores = Number(winInfo.cpu.NumberOfCores);
       }
       if (winInfo.cpu?.NumberOfLogicalProcessors && Number(winInfo.cpu.NumberOfLogicalProcessors) > 0) {
         cpuCores = Number(winInfo.cpu.NumberOfLogicalProcessors);
@@ -2014,35 +2152,27 @@ async function detectStaticHardwareProfile() {
       if (winInfo.cpu?.MaxClockSpeed && Number(winInfo.cpu.MaxClockSpeed) > 0) {
         cpuSpeedGhz = Number((Number(winInfo.cpu.MaxClockSpeed) / 1000).toFixed(2));
       }
-      const gpuList = Array.isArray(winInfo.gpus)
-        ? winInfo.gpus
-        : winInfo.gpus
-        ? [winInfo.gpus]
-        : [];
-      const cleaned = gpuList
-        .map((g) => ({
-          name: cleanHardwareLabel(g?.Name || ''),
-          vramBytes: Number(g?.AdapterRAM || 0),
-        }))
-        .filter((g) => g.name.length > 0)
-        .sort((a, b) => scoreGpuAdapterPriority(b.name) - scoreGpuAdapterPriority(a.name));
+      const merged = mergeWindowsGpuVram({
+        wmiGpus: winInfo.gpus,
+        regAdapters: winInfo.regAdapters,
+        dxAdapters: winInfo.dxAdapters,
+        smiGpus,
+      }).sort((a, b) => scoreGpuAdapterPriority(b.name) - scoreGpuAdapterPriority(a.name));
 
-      allGpus = cleaned.map((g) => g.name);
-      if (cleaned[0]) {
-        gpuName = cleaned[0].name;
-        if (cleaned[0].vramBytes > 0) {
-          gpuVramGB = Number((cleaned[0].vramBytes / (1024 ** 3)).toFixed(1));
-        }
+      allGpus = merged.map((g) => g.name);
+      if (merged[0]) {
+        gpuName = merged[0].name;
+        gpuVramGB = merged[0].vramGB;
       }
     }
   } else if (process.platform === 'darwin') {
     const macInfo = await detectMacHardwareDetails();
     if (macInfo) {
-      if (macInfo.osVersion) {
-        osName = `macOS ${macInfo.osVersion} (${os.arch()})`;
-      }
       if (macInfo.cpuName) {
         cpuName = macInfo.cpuName;
+      }
+      if (macInfo.cpuPhysicalCores) {
+        cpuPhysicalCores = macInfo.cpuPhysicalCores;
       }
       if (macInfo.cpuCores) {
         cpuCores = macInfo.cpuCores;
@@ -2060,12 +2190,39 @@ async function detectStaticHardwareProfile() {
       }
     }
   } else if (process.platform === 'linux') {
-    const linuxInfo = detectLinuxStaticDetails();
-    if (linuxInfo?.prettyOsName) {
-      osName = linuxInfo.prettyOsName;
+    const [linuxInfo, siGraphics] = await Promise.all([
+      detectLinuxStaticDetails(),
+      siLib && typeof siLib.graphics === 'function' ? siLib.graphics().catch(() => null) : Promise.resolve(null),
+    ]);
+    if (linuxInfo?.physicalCores) {
+      cpuPhysicalCores = linuxInfo.physicalCores;
     }
-    if (!gpuName && linuxInfo?.drmDrivers?.length) {
-      allGpus = [...linuxInfo.drmDrivers];
+    const candidateGpus = [];
+    const siCtrls = Array.isArray(siGraphics?.controllers) ? siGraphics.controllers : [];
+    for (const c of siCtrls) {
+      const cname = cleanHardwareLabel(c?.model || '');
+      if (!cname) continue;
+      const vramMb = Number(c?.vram);
+      candidateGpus.push({
+        name: cname,
+        vramGB: Number.isFinite(vramMb) && vramMb > 0 ? Number((vramMb / 1024).toFixed(1)) : null,
+      });
+    }
+    if (linuxInfo?.gpus?.length) {
+      for (const lg of linuxInfo.gpus) {
+        const match = candidateGpus.find((c) => c.name.toLowerCase().includes(lg.name.split(' ')[0].toLowerCase()));
+        if (match) {
+          if (match.vramGB === null && lg.vramGB !== null) match.vramGB = lg.vramGB;
+        } else {
+          candidateGpus.push(lg);
+        }
+      }
+    }
+    if (candidateGpus.length > 0) {
+      candidateGpus.sort((a, b) => scoreGpuAdapterPriority(b.name) - scoreGpuAdapterPriority(a.name));
+      allGpus = candidateGpus.map((g) => g.name);
+      gpuName = candidateGpus[0].name;
+      gpuVramGB = candidateGpus[0].vramGB;
     }
   }
 
@@ -2092,13 +2249,22 @@ async function detectStaticHardwareProfile() {
   return {
     source: 'electron',
     osName,
+    osPlatform: osMeta.osPlatform,
+    osDistro: osMeta.osDistro,
+    osEdition: osMeta.osEdition,
+    osVersion: osMeta.osVersion,
+    osBuild: osMeta.osBuild,
+    osRelease: osMeta.osRelease,
+    osArch: osMeta.osArch,
     cpuName,
+    cpuPhysicalCores,
     cpuCores,
     cpuSpeedGhz,
     gpuName: gpuName || 'Unknown GPU',
     gpuVramGB,
     allGpus,
     ramGB,
+    ramAvailableGB: getCurrentAvailableRamGB(),
     ramIsApprox: false,
   };
 }
@@ -2125,7 +2291,10 @@ async function getSystemSpecs(forceRefresh = false) {
     ...(cachedHardwareProfile || {
       source: 'electron',
       osName: getFriendlyOsName(),
+      osPlatform: process.platform,
+      osArch: os.arch(),
       cpuName: 'Unknown Processor',
+      cpuPhysicalCores: null,
       cpuCores: fallbackCores > 0 ? fallbackCores : null,
       cpuSpeedGhz: null,
       gpuName: 'Unknown GPU',
@@ -2134,6 +2303,7 @@ async function getSystemSpecs(forceRefresh = false) {
       ramGB: fallbackMem > 0 ? Math.max(1, Math.round(fallbackMem / (1024 ** 3))) : null,
       ramIsApprox: false,
     }),
+    ramAvailableGB: getCurrentAvailableRamGB(),
     ...disk,
     detectedAt: new Date().toISOString(),
   };

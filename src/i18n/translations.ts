@@ -471,12 +471,15 @@ export interface LauncherTranslations {
     scopePs5: string;
     scopeTools: string;
     canRunBtn: string;
+    canRunMinOnlyBtn: string;
     cannotRunBtn: string;
     scanPc: string;
+    osLabel: string;
     gpuLabel: string;
     cpuLabel: string;
     ramLabel: string;
     freeDriveLabel: string;
+    drivesLabel: string;
     canRunEmptyFail: string;
     canRunEmptyPass: string;
     canRunCardPass: string;
@@ -518,6 +521,7 @@ export interface LauncherTranslations {
     sortMirrors: string;
     canRunAll: string;
     canRunPass: string;
+    canRunMinOnly: string;
     canRunFail: string;
     clear: string;
     searchPlaceholder: string;
@@ -532,6 +536,8 @@ export interface LauncherTranslations {
     pinned: string;
     free: string;
     canRunCard: string;
+    canRunCardMinOnly: string;
+    canRunCardInsufficient: string;
   };
   extras: {
     upcomingList: string;
@@ -643,28 +649,39 @@ export interface LauncherTranslations {
     customPc: string;
     detectedPc: string;
     thisPcVsMinimum: string;
+    thisPcVsRecommended: string;
     scan: string;
     myPc: string;
     close: string;
     yourPcCanRun: string;
     runsWell: string;
+    meetsMinimumOnly: string;
     cantRun: string;
+    belowRecommendedHint: string;
+    recommendedOnlyNoteTitle: string;
+    recommendedOnlyNoteBody: string;
+    insufficientData: string;
     checkSpecs: string;
     weakPrefix: string;
     estimated: string;
     needsPrefix: string;
     pcSpecsHeading: string;
     resetAuto: string;
+    osInput: string;
     gpuInput: string;
     cpuInput: string;
     ramInput: string;
     spaceInput: string;
     cancel: string;
     compareSpecs: string;
+    minimumTierLabel: string;
+    recommendedTierLabel: string;
     osLabel: string;
     ramLabel: string;
     cpuLabel: string;
     gpuLabel: string;
+    vramLabel: string;
+    storageLabel: string;
     noReqsListed: string;
     positive: string;
     negative: string;
@@ -978,16 +995,28 @@ export interface LauncherTranslations {
     interval3s: string;
     interval5s: string;
     naValue: string;
+    unavailableLabel: string;
     unsupportedHint: string;
     webPreviewTitle: string;
     webPreviewBody: string;
     sectionOverview: string;
     sectionPerformance: string;
     sectionDetails: string;
+    osTitle: string;
+    osArchLabel: string;
+    osBuildLabel: string;
     cpuTitle: string;
     gpuTitle: string;
     ramTitle: string;
     storageTitle: string;
+    physicalDrivesTitle: string;
+    partitionsTitle: string;
+    physicalDriveCountLabel: string;
+    partitionCountLabel: string;
+    internalDriveLabel: string;
+    externalDriveLabel: string;
+    fileSystemLabel: string;
+    diskModelLabel: string;
     networkTitle: string;
     modelLabel: string;
     manufacturerLabel: string;
@@ -2231,7 +2260,7 @@ const EN: LauncherTranslations = {
     upcomingGames: 'Upcoming Games',
     recentGames: 'Recent Games',
     canRunTitle: 'Can Run It — Recommended For Your PC',
-    canRunSubtitle: "Automatically compares Games, Hypervisor, SteamTools, PS5 & Tools against your PC's Requirements",
+    canRunSubtitle: "Evaluates Games, Hypervisor, SteamTools, PS5 & Tools against Recommended specs on your real PC",
     scopeAll: 'All',
     scopeGames: 'Games',
     scopeHypervisor: 'Hypervisor',
@@ -2239,15 +2268,18 @@ const EN: LauncherTranslations = {
     scopePs5: 'PS5',
     scopeTools: 'Tools',
     canRunBtn: 'Can Run',
+    canRunMinOnlyBtn: 'Minimum Only',
     cannotRunBtn: "Can't Run",
     scanPc: 'Scan PC',
+    osLabel: 'OS',
     gpuLabel: 'GPU',
     cpuLabel: 'CPU',
     ramLabel: 'RAM',
     freeDriveLabel: 'Free',
+    drivesLabel: 'Drives',
     canRunEmptyFail: 'Great news — your PC meets the requirements for all scanned items in this category!',
     canRunEmptyPass: 'No matching items found for the selected filter.',
-    canRunCardPass: 'Can Run',
+    canRunCardPass: 'Recommended',
     mostPopularGames: 'Most Popular Games',
     showAll: 'Show All',
     hideHv: 'Hide HV',
@@ -2285,7 +2317,8 @@ const EN: LauncherTranslations = {
     sortSizeDesc: 'Size: Largest First',
     sortMirrors: 'Most Download Channels',
     canRunAll: 'Can Run It: All',
-    canRunPass: '✓ Can Run on This PC',
+    canRunPass: '✓ Recommended Ready',
+    canRunMinOnly: '! Minimum Only',
     canRunFail: "✕ Can't Run (Weak PC)",
     clear: 'Clear',
     searchPlaceholder: 'Smart search',
@@ -2299,7 +2332,9 @@ const EN: LauncherTranslations = {
     newToLibrary: 'NEW TO LIBRARY',
     pinned: 'Pinned',
     free: 'Free',
-    canRunCard: '✓ Can Run on This PC',
+    canRunCard: '✓ Recommended Ready',
+    canRunCardMinOnly: '! Min. Only',
+    canRunCardInsufficient: 'Insufficient Data',
   },
   extras: {
     upcomingList: 'Upcoming List',
@@ -2410,29 +2445,41 @@ const EN: LauncherTranslations = {
     thisPcAuto: 'This PC (Auto)',
     customPc: 'Custom PC',
     detectedPc: 'Detected PC',
-    thisPcVsMinimum: 'This PC vs minimum',
+    thisPcVsMinimum: 'This PC vs Minimum',
+    thisPcVsRecommended: 'This PC vs Recommended',
     scan: 'Scan',
     myPc: 'My PC',
     close: 'Close',
     yourPcCanRun: 'Your PC · Can Run It',
-    runsWell: 'Runs well',
-    cantRun: "Can't run",
-    checkSpecs: 'Check specs',
+    runsWell: 'Recommended Ready',
+    meetsMinimumOnly: 'Meets Minimum Only',
+    cantRun: "Can't Run",
+    belowRecommendedHint: 'Below Recommended',
+    recommendedOnlyNoteTitle: 'Checked against Recommended specs only.',
+    recommendedOnlyNoteBody:
+      'Minimum requirements are not listed for this title—if your PC meets the official minimum specs, it may still run on lower graphics settings.',
+    insufficientData: 'Insufficient Data',
+    checkSpecs: 'Insufficient Data',
     weakPrefix: 'Weak',
     estimated: 'estimated',
     needsPrefix: 'needs',
     pcSpecsHeading: 'Your PC Specifications',
     resetAuto: 'Reset to Auto-Detected',
+    osInput: 'Operating System',
     gpuInput: 'Graphics (GPU)',
     cpuInput: 'Processor (CPU)',
     ramInput: 'RAM (GB)',
     spaceInput: 'Free Disk Space (GB, optional)',
     cancel: 'Cancel',
     compareSpecs: 'Compare Specs',
+    minimumTierLabel: 'Minimum',
+    recommendedTierLabel: 'Recommended',
     osLabel: 'OS',
     ramLabel: 'Memory / RAM',
     cpuLabel: 'Processor / CPU',
     gpuLabel: 'Graphics / GPU',
+    vramLabel: 'VRAM',
+    storageLabel: 'Storage',
     noReqsListed: 'No specific hardware requirements listed.',
     positive: 'Positive',
     negative: 'Negative',
@@ -2746,16 +2793,28 @@ const EN: LauncherTranslations = {
     interval3s: '3s',
     interval5s: '5s',
     naValue: 'N/A',
+    unavailableLabel: 'Unavailable',
     unsupportedHint: 'Sensor unsupported or unavailable on this system',
     webPreviewTitle: 'Desktop Telemetry Required',
     webPreviewBody: 'Web Preview cannot access low-level OS hardware sensors directly. Launch the SecretArea Desktop app to read live CPU, GPU, RAM, storage, and network telemetry.',
     sectionOverview: 'System Overview',
     sectionPerformance: 'Live Performance',
     sectionDetails: 'Hardware Details',
+    osTitle: 'Operating System',
+    osArchLabel: 'Architecture',
+    osBuildLabel: 'Build / Kernel',
     cpuTitle: 'Processor (CPU)',
     gpuTitle: 'Graphics (GPU)',
     ramTitle: 'Memory (RAM)',
     storageTitle: 'Storage Drives',
+    physicalDrivesTitle: 'Physical Drives',
+    partitionsTitle: 'Partitions & Volumes',
+    physicalDriveCountLabel: 'Physical',
+    partitionCountLabel: 'Partitions',
+    internalDriveLabel: 'Internal',
+    externalDriveLabel: 'External',
+    fileSystemLabel: 'File System',
+    diskModelLabel: 'Drive Model',
     networkTitle: 'Network Activity',
     modelLabel: 'Model',
     manufacturerLabel: 'Manufacturer',
@@ -4017,7 +4076,7 @@ const FR: LauncherTranslations = {
     upcomingGames: 'Jeux à venir',
     recentGames: 'Jeux récents',
     canRunTitle: 'Peut-il tourner ? — Recommandé pour votre PC',
-    canRunSubtitle: 'Compare automatiquement Jeux, Hypervisor, SteamTools, PS5 et Outils avec la configuration requise',
+    canRunSubtitle: 'Évalue Jeux, Hypervisor, SteamTools, PS5 et Outils face à la configuration recommandée réelle',
     scopeAll: 'Tout',
     scopeGames: 'Jeux',
     scopeHypervisor: 'Hypervisor',
@@ -4025,15 +4084,18 @@ const FR: LauncherTranslations = {
     scopePs5: 'PS5',
     scopeTools: 'Outils',
     canRunBtn: 'Compatible',
+    canRunMinOnlyBtn: 'Min. uniquement',
     cannotRunBtn: 'Incompatible',
     scanPc: 'Analyser le PC',
+    osLabel: 'OS',
     gpuLabel: 'GPU',
     cpuLabel: 'CPU',
     ramLabel: 'RAM',
     freeDriveLabel: 'Libre',
+    drivesLabel: 'Disques',
     canRunEmptyFail: 'Bonne nouvelle — votre PC répond aux exigences de tous les titres de cette catégorie !',
     canRunEmptyPass: 'Aucun élément correspondant pour le filtre sélectionné.',
-    canRunCardPass: 'Compatible',
+    canRunCardPass: 'Recommandé',
     mostPopularGames: 'Jeux les plus populaires',
     showAll: 'Tout afficher',
     hideHv: 'Masquer HV',
@@ -4071,7 +4133,8 @@ const FR: LauncherTranslations = {
     sortSizeDesc: 'Taille : décroissante',
     sortMirrors: 'Plus de liens de téléchargement',
     canRunAll: 'Compatibilité PC : Tout',
-    canRunPass: '✓ Compatible avec ce PC',
+    canRunPass: '✓ Prêt (Recommandé)',
+    canRunMinOnly: '! Min. uniquement',
     canRunFail: '✕ Incompatible (PC faible)',
     clear: 'Effacer',
     searchPlaceholder: 'Recherche intelligente',
@@ -4085,7 +4148,9 @@ const FR: LauncherTranslations = {
     newToLibrary: 'NOUVEAU',
     pinned: 'Épinglé',
     free: 'Gratuit',
-    canRunCard: '✓ Compatible PC',
+    canRunCard: '✓ Prêt (Recommandé)',
+    canRunCardMinOnly: '! Min. seule',
+    canRunCardInsufficient: 'Données insuffisantes',
   },
   extras: {
     upcomingList: 'Liste à venir',
@@ -4196,29 +4261,41 @@ const FR: LauncherTranslations = {
     thisPcAuto: 'Ce PC (Auto)',
     customPc: 'PC personnalisé',
     detectedPc: 'PC détecté',
-    thisPcVsMinimum: 'Ce PC vs minimum',
+    thisPcVsMinimum: 'Ce PC vs Minimum',
+    thisPcVsRecommended: 'Ce PC vs Recommandé',
     scan: 'Scanner',
     myPc: 'Mon PC',
     close: 'Fermer',
     yourPcCanRun: 'Votre PC · Compatibilité',
-    runsWell: 'Tourne bien',
+    runsWell: 'Prêt (Recommandé)',
+    meetsMinimumOnly: 'Minimum requis atteint',
     cantRun: 'Incompatible',
-    checkSpecs: 'Vérifier specs',
+    belowRecommendedHint: 'Sous le recommandé',
+    recommendedOnlyNoteTitle: 'Comparé uniquement aux specs recommandées.',
+    recommendedOnlyNoteBody:
+      'Les configurations minimales ne sont pas listées pour ce titre : si votre PC atteint le minimum officiel, il peut tout de même fonctionner avec des réglages réduits.',
+    insufficientData: 'Données insuffisantes',
+    checkSpecs: 'Données insuffisantes',
     weakPrefix: 'Faible',
     estimated: 'estimé',
     needsPrefix: 'requis',
     pcSpecsHeading: 'Spécifications de votre PC',
     resetAuto: 'Réinitialiser (Auto)',
+    osInput: 'Système (OS)',
     gpuInput: 'Carte graphique (GPU)',
     cpuInput: 'Processeur (CPU)',
     ramInput: 'Mémoire RAM (Go)',
     spaceInput: 'Espace disque libre (Go, optionnel)',
     cancel: 'Annuler',
     compareSpecs: 'Comparer',
+    minimumTierLabel: 'Minimum',
+    recommendedTierLabel: 'Recommandé',
     osLabel: 'Système (OS)',
     ramLabel: 'Mémoire / RAM',
     cpuLabel: 'Processeur / CPU',
     gpuLabel: 'Carte graphique / GPU',
+    vramLabel: 'VRAM',
+    storageLabel: 'Stockage',
     noReqsListed: 'Aucune configuration matérielle spécifiée.',
     positive: 'Positif',
     negative: 'Négatif',
@@ -4532,16 +4609,28 @@ const FR: LauncherTranslations = {
     interval3s: '3s',
     interval5s: '5s',
     naValue: 'N/D',
+    unavailableLabel: 'Indisponible',
     unsupportedHint: 'Capteur non pris en charge sur ce système',
     webPreviewTitle: 'Application Bureau requise',
     webPreviewBody: 'L’aperçu Web ne peut pas lire les capteurs matériels du système. Lancez SecretArea Desktop pour afficher la télémétrie CPU, GPU, RAM, stockage et réseau.',
     sectionOverview: 'Vue d’ensemble',
     sectionPerformance: 'Performances en direct',
     sectionDetails: 'Détails du matériel',
+    osTitle: 'Système d’exploitation',
+    osArchLabel: 'Architecture',
+    osBuildLabel: 'Build / Noyau',
     cpuTitle: 'Processeur (CPU)',
     gpuTitle: 'Carte graphique (GPU)',
     ramTitle: 'Mémoire (RAM)',
     storageTitle: 'Disques de stockage',
+    physicalDrivesTitle: 'Disques physiques',
+    partitionsTitle: 'Partitions et volumes',
+    physicalDriveCountLabel: 'Physiques',
+    partitionCountLabel: 'Partitions',
+    internalDriveLabel: 'Interne',
+    externalDriveLabel: 'Externe',
+    fileSystemLabel: 'Système de fichiers',
+    diskModelLabel: 'Modèle de disque',
     networkTitle: 'Activité réseau',
     modelLabel: 'Modèle',
     manufacturerLabel: 'Fabricant',
@@ -5803,23 +5892,26 @@ const ES: LauncherTranslations = {
     upcomingGames: 'Próximos juegos',
     recentGames: 'Juegos recientes',
     canRunTitle: '¿Puede correrlo? — Recomendado para tu PC',
-    canRunSubtitle: 'Compara automáticamente Juegos, Hypervisor, SteamTools, PS5 y Herramientas con los requisitos de tu PC',
+    canRunSubtitle: 'Evalúa Juegos, Hypervisor, SteamTools, PS5 y Herramientas frente a los requisitos recomendados de tu PC',
     scopeAll: 'Todo',
     scopeGames: 'Juegos',
     scopeHypervisor: 'Hypervisor',
     scopeSteamTools: 'SteamTools',
     scopePs5: 'PS5',
     scopeTools: 'Herramientas',
-    canRunBtn: 'Compatible',
+    canRunBtn: 'Puede correrlo',
+    canRunMinOnlyBtn: 'Solo mínimo',
     cannotRunBtn: 'No compatible',
     scanPc: 'Escanear PC',
+    osLabel: 'SO',
     gpuLabel: 'GPU',
     cpuLabel: 'CPU',
     ramLabel: 'RAM',
     freeDriveLabel: 'Libre',
+    drivesLabel: 'Unidades',
     canRunEmptyFail: '¡Buenas noticias — tu PC cumple con los requisitos de todos los elementos de esta categoría!',
     canRunEmptyPass: 'No se encontraron elementos para el filtro seleccionado.',
-    canRunCardPass: 'Compatible',
+    canRunCardPass: 'Recomendado',
     mostPopularGames: 'Juegos más populares',
     showAll: 'Mostrar todo',
     hideHv: 'Ocultar HV',
@@ -5857,7 +5949,8 @@ const ES: LauncherTranslations = {
     sortSizeDesc: 'Tamaño: mayor a menor',
     sortMirrors: 'Más canales de descarga',
     canRunAll: 'Compatibilidad PC: Todo',
-    canRunPass: '✓ Funciona en este PC',
+    canRunPass: '✓ Listo (Recomendado)',
+    canRunMinOnly: '! Solo mínimo',
     canRunFail: '✕ No funciona (PC débil)',
     clear: 'Limpiar',
     searchPlaceholder: 'Búsqueda inteligente',
@@ -5871,7 +5964,9 @@ const ES: LauncherTranslations = {
     newToLibrary: 'NUEVO',
     pinned: 'Fijado',
     free: 'Gratis',
-    canRunCard: '✓ Funciona en este PC',
+    canRunCard: '✓ Listo (Recomendado)',
+    canRunCardMinOnly: '! Solo mín.',
+    canRunCardInsufficient: 'Datos insuficientes',
   },
   extras: {
     upcomingList: 'Lista próxima',
@@ -5982,29 +6077,41 @@ const ES: LauncherTranslations = {
     thisPcAuto: 'Este PC (Auto)',
     customPc: 'PC personalizado',
     detectedPc: 'PC detectado',
-    thisPcVsMinimum: 'Este PC vs mínimo',
+    thisPcVsMinimum: 'Este PC vs Mínimo',
+    thisPcVsRecommended: 'Este PC vs Recomendado',
     scan: 'Escanear',
     myPc: 'Mi PC',
     close: 'Cerrar',
     yourPcCanRun: 'Tu PC · Compatibilidad',
-    runsWell: 'Funciona bien',
+    runsWell: 'Listo (Recomendado)',
+    meetsMinimumOnly: 'Solo cumple mínimo',
     cantRun: 'No funciona',
-    checkSpecs: 'Ver requisitos',
+    belowRecommendedHint: 'Bajo recomendado',
+    recommendedOnlyNoteTitle: 'Evaluado solo con requisitos recomendados.',
+    recommendedOnlyNoteBody:
+      'Los requisitos mínimos no están listados para este título; si tu PC cumple con el mínimo oficial, aún podría funcionar con gráficos más bajos.',
+    insufficientData: 'Datos insuficientes',
+    checkSpecs: 'Datos insuficientes',
     weakPrefix: 'Débil',
     estimated: 'estimado',
     needsPrefix: 'requiere',
     pcSpecsHeading: 'Especificaciones de tu PC',
     resetAuto: 'Restablecer autodetección',
+    osInput: 'Sistema Operativo',
     gpuInput: 'Gráficos (GPU)',
     cpuInput: 'Procesador (CPU)',
     ramInput: 'RAM (GB)',
     spaceInput: 'Espacio libre en disco (GB, opcional)',
     cancel: 'Cancelar',
     compareSpecs: 'Comparar',
+    minimumTierLabel: 'Mínimo',
+    recommendedTierLabel: 'Recomendado',
     osLabel: 'Sistema operativo',
     ramLabel: 'Memoria / RAM',
     cpuLabel: 'Procesador / CPU',
     gpuLabel: 'Gráficos / GPU',
+    vramLabel: 'VRAM',
+    storageLabel: 'Almacenamiento',
     noReqsListed: 'No se especifican requisitos de hardware.',
     positive: 'Positivo',
     negative: 'Negativo',
@@ -6318,16 +6425,28 @@ const ES: LauncherTranslations = {
     interval3s: '3s',
     interval5s: '5s',
     naValue: 'N/D',
+    unavailableLabel: 'No disponible',
     unsupportedHint: 'Sensor no compatible en este sistema',
     webPreviewTitle: 'Se requiere la app de escritorio',
     webPreviewBody: 'La vista previa web no puede leer sensores del hardware. Abre SecretArea Desktop para ver CPU, GPU, RAM, almacenamiento y red en tiempo real.',
     sectionOverview: 'Resumen del sistema',
     sectionPerformance: 'Rendimiento en vivo',
     sectionDetails: 'Detalles del hardware',
+    osTitle: 'Sistema operativo',
+    osArchLabel: 'Arquitectura',
+    osBuildLabel: 'Compilación / Kernel',
     cpuTitle: 'Procesador (CPU)',
     gpuTitle: 'Gráficos (GPU)',
     ramTitle: 'Memoria (RAM)',
     storageTitle: 'Almacenamiento',
+    physicalDrivesTitle: 'Unidades físicas',
+    partitionsTitle: 'Particiones y volúmenes',
+    physicalDriveCountLabel: 'Físicas',
+    partitionCountLabel: 'Particiones',
+    internalDriveLabel: 'Interna',
+    externalDriveLabel: 'Externa',
+    fileSystemLabel: 'Sistema de archivos',
+    diskModelLabel: 'Modelo de disco',
     networkTitle: 'Actividad de red',
     modelLabel: 'Modelo',
     manufacturerLabel: 'Fabricante',
@@ -7589,23 +7708,26 @@ const AR: LauncherTranslations = {
     upcomingGames: 'الألعاب القادمة',
     recentGames: 'أحدث الألعاب',
     canRunTitle: 'هل يعمل على جهازك؟ — موصى به لجهازك',
-    canRunSubtitle: 'يقارن تلقائياً الألعاب و Hypervisor و SteamTools و PS5 والأدوات مع متطلبات التشغيل',
+    canRunSubtitle: 'يقارن تلقائياً الألعاب و Hypervisor و SteamTools و PS5 والأدوات مع المواصفات الموصى بها لجهازك',
     scopeAll: 'الكل',
     scopeGames: 'الألعاب',
     scopeHypervisor: 'Hypervisor',
     scopeSteamTools: 'SteamTools',
     scopePs5: 'PS5',
     scopeTools: 'الأدوات',
-    canRunBtn: 'يعمل بكفاءة',
+    canRunBtn: 'يمكن تشغيله',
+    canRunMinOnlyBtn: 'الحد الأدنى فقط',
     cannotRunBtn: 'لا يعمل',
     scanPc: 'فحص الجهاز',
+    osLabel: 'النظام',
     gpuLabel: 'كرت الشاشة',
     cpuLabel: 'المعالج',
     ramLabel: 'الذاكرة',
     freeDriveLabel: 'المساحة الحرة',
+    drivesLabel: 'الأقراص',
     canRunEmptyFail: 'خبر سار — جهازك يلبّي متطلبات جميع العناصر في هذا القسم!',
     canRunEmptyPass: 'لا توجد عناصر مطابقة للتصفية الحالية.',
-    canRunCardPass: 'يعمل',
+    canRunCardPass: 'موصى به',
     mostPopularGames: 'الألعاب الأكثر شعبية',
     showAll: 'عرض الكل',
     hideHv: 'إخفاء HV',
@@ -7643,7 +7765,8 @@ const AR: LauncherTranslations = {
     sortSizeDesc: 'الحجم: الأكبر أولاً',
     sortMirrors: 'أكثر روابط تحميل',
     canRunAll: 'التوافق مع الجهاز: الكل',
-    canRunPass: '✓ يعمل على هذا الجهاز',
+    canRunPass: '✓ جاهز (موصى به)',
+    canRunMinOnly: '! الحد الأدنى فقط',
     canRunFail: '✕ لا يعمل (مواصفات أضعف)',
     clear: 'مسح',
     searchPlaceholder: 'بحث ذكي في',
@@ -7657,7 +7780,9 @@ const AR: LauncherTranslations = {
     newToLibrary: 'جديد في المكتبة',
     pinned: 'مثبت',
     free: 'مجاني',
-    canRunCard: '✓ يعمل على جهازك',
+    canRunCard: '✓ جاهز (موصى به)',
+    canRunCardMinOnly: '! الحد الأدنى فقط',
+    canRunCardInsufficient: 'بيانات غير كافية',
   },
   extras: {
     upcomingList: 'قائمة الإصدارات القادمة',
@@ -7769,28 +7894,40 @@ const AR: LauncherTranslations = {
     customPc: 'جهاز مخصص',
     detectedPc: 'المواصفات المكتشفة',
     thisPcVsMinimum: 'جهازك مقابل الحد الأدنى',
+    thisPcVsRecommended: 'جهازك مقابل الموصى به',
     scan: 'فحص',
     myPc: 'جهازي',
     close: 'إغلاق',
     yourPcCanRun: 'جهازك · التوافق',
-    runsWell: 'يعمل بكفاءة',
+    runsWell: 'جاهز (موصى به)',
+    meetsMinimumOnly: 'يلبي الحد الأدنى فقط',
     cantRun: 'لا يعمل',
-    checkSpecs: 'فحص المواصفات',
+    belowRecommendedHint: 'أقل من الموصى به',
+    recommendedOnlyNoteTitle: 'تم الفحص مقابل المواصفات الموصى بها فقط.',
+    recommendedOnlyNoteBody:
+      'الحد الأدنى للمواصفات غير مضاف لهذه الصفحة — إذا كان جهازك يلبي الحد الأدنى الرسمي، فقد يعمل البرنامج أو اللعبة بإعدادات أقل.',
+    insufficientData: 'بيانات غير كافية',
+    checkSpecs: 'بيانات غير كافية',
     weakPrefix: 'نقطة ضعف',
     estimated: 'تقديري',
     needsPrefix: 'يتطلب',
     pcSpecsHeading: 'مواصفات جهازك',
     resetAuto: 'استعادة الكشف التلقائي',
+    osInput: 'نظام التشغيل',
     gpuInput: 'كرت الشاشة (GPU)',
     cpuInput: 'المعالج (CPU)',
     ramInput: 'الذاكرة العشوائية (GB)',
     spaceInput: 'المساحة الحرة (GB، اختياري)',
     cancel: 'إلغاء',
     compareSpecs: 'مقارنة المواصفات',
+    minimumTierLabel: 'الحد الأدنى',
+    recommendedTierLabel: 'الموصى به',
     osLabel: 'نظام التشغيل',
     ramLabel: 'الذاكرة / RAM',
     cpuLabel: 'المعالج / CPU',
     gpuLabel: 'كرت الشاشة / GPU',
+    vramLabel: 'ذاكرة الفيديو VRAM',
+    storageLabel: 'التخزين',
     noReqsListed: 'لم يتم إدراج متطلبات تشغيل محددة.',
     positive: 'إيجابي',
     negative: 'سلبي',
@@ -8104,16 +8241,28 @@ const AR: LauncherTranslations = {
     interval3s: '3ث',
     interval5s: '5ث',
     naValue: 'غير متاح',
+    unavailableLabel: 'غير متاح',
     unsupportedHint: 'الحساس غير مدعوم أو غير متاح على هذا النظام',
     webPreviewTitle: 'يتطلب تطبيق سطح المكتب',
     webPreviewBody: 'لا يمكن لمعاينة الويب الوصول إلى مستشعرات العتاد مباشرة. شغّل تطبيق SecretArea Desktop لقراءة بيانات المعالج وكرت الشاشة والذاكرة والأقراص والشبكة.',
     sectionOverview: 'نظرة عامة على النظام',
     sectionPerformance: 'الأداء المباشر',
     sectionDetails: 'تفاصيل العتاد',
+    osTitle: 'نظام التشغيل',
+    osArchLabel: 'المعمارية',
+    osBuildLabel: 'البنية / النواة',
     cpuTitle: 'المعالج (CPU)',
     gpuTitle: 'بطاقة الرسوميات (GPU)',
     ramTitle: 'الذاكرة العشوائية (RAM)',
     storageTitle: 'أقراص التخزين',
+    physicalDrivesTitle: 'الأقراص الفعلية',
+    partitionsTitle: 'الأقسام ووحدات التخزين',
+    physicalDriveCountLabel: 'فعلي',
+    partitionCountLabel: 'قسم',
+    internalDriveLabel: 'داخلي',
+    externalDriveLabel: 'خارجي',
+    fileSystemLabel: 'نظام الملفات',
+    diskModelLabel: 'طراز القرص',
     networkTitle: 'نشاط الشبكة',
     modelLabel: 'الطراز',
     manufacturerLabel: 'الشركة المصنّعة',

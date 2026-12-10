@@ -212,6 +212,7 @@ import {
   detectAutoSystemSpecs,
   detectBrowserSystemSpecs,
   loadSavedCustomSystemSpecs,
+  mergeSpecsWithHardwareSnapshot,
   saveCustomSystemSpecs,
   type SystemHardwareSpecs,
 } from './services/systemSpecs';
@@ -355,7 +356,7 @@ export default function App() {
   const [libraryTab, setLibraryTab] = useState<LibrarySectionTab>('game');
   const [searchQuery, setSearchQuery] = useState('');
   const [genreFilter, setGenreFilter] = useState('all');
-  const [canRunFilter, setCanRunFilter] = useState<'all' | 'can-run' | 'cannot-run'>('all');
+  const [canRunFilter, setCanRunFilter] = useState<'all' | 'can-run' | 'minimum-only' | 'cannot-run'>('all');
   const [sortBy, setSortBy] = useState<SortOption>('smart');
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -890,12 +891,16 @@ export default function App() {
     setIsRefreshingSpecs(true);
     try {
       saveCustomSystemSpecs(null);
-      const fresh = await detectAutoSystemSpecs(true);
+      const [fresh, snap] = await Promise.all([
+        detectAutoSystemSpecs(true),
+        hardwareMonitorBridge ? hardwareMonitorBridge.getSnapshot().catch(() => null) : Promise.resolve(null),
+      ]);
       setSystemSpecs(fresh);
+      if (snap) setHardwareSnapshot(snap);
     } finally {
       setIsRefreshingSpecs(false);
     }
-  }, []);
+  }, [hardwareMonitorBridge]);
 
   const handleSaveCustomSystemSpecs = useCallback((next: SystemHardwareSpecs) => {
     saveCustomSystemSpecs(next);
@@ -912,6 +917,13 @@ export default function App() {
       setIsRefreshingSpecs(false);
     }
   }, []);
+
+  const effectiveSystemSpecs = useMemo(() => {
+    if (systemSpecs.source === 'custom' || !hardwareSnapshot) {
+      return systemSpecs;
+    }
+    return mergeSpecsWithHardwareSnapshot(systemSpecs, hardwareSnapshot);
+  }, [systemSpecs, hardwareSnapshot]);
 
   useEffect(() => {
     if (!updaterBridge) return;
@@ -2057,13 +2069,80 @@ export default function App() {
     void handleOpenExternalUrl(QBIT_OFFICIAL_DOWNLOAD_URL);
   }, [qbitSetupBridge, handleOpenExternalUrl]);
 
+  const applyComponentErrorFallback = useCallback(
+    (id: ComponentId, errorMsg: string) => {
+      setComponentSnapshot((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          components: prev.components.map((comp) =>
+            comp.id === id
+              ? {
+                  ...comp,
+                  busy: false,
+                  status: 'Failed',
+                  error: errorMsg,
+                  statusMessage: errorMsg,
+                }
+              : comp
+          ),
+        };
+      });
+    },
+    []
+  );
+
   const handleCheckComponent = useCallback(
     async (id: ComponentId, opts?: { force?: boolean }) => {
-      if (!componentBridge) return;
-      const next = await componentBridge.checkOne(id, opts);
-      if (next) setComponentSnapshot(next);
+      console.info('[component-ui] Check Status clicked', { id, opts: opts || { force: true } });
+      if (!componentBridge) {
+        const msg = 'Desktop component IPC bridge is unavailable.';
+        console.warn('[component-ui] Missing componentBridge for checkOne', { id });
+        applyComponentErrorFallback(id, msg);
+        notify(msg, 'error');
+        return;
+      }
+      try {
+        const next = await componentBridge.checkOne(id, opts);
+        if (!next) {
+          const msg = `IPC status check for ${id} returned an empty or unauthorized response.`;
+          console.warn('[component-ui] checkOne returned null response', { id });
+          applyComponentErrorFallback(id, msg);
+          notify(msg, 'error');
+          return;
+        }
+        setComponentSnapshot(next);
+        const comp = next.components.find((c) => c.id === id);
+        console.info('[component-ui] Check Status response received', {
+          id,
+          status: comp?.status || null,
+          installed: comp?.installed ?? null,
+          verified: comp?.verified ?? null,
+          executablePath: comp?.executablePath || null,
+          rpcState: comp?.metadata?.rpcState || null,
+          error: comp?.error || null,
+        });
+        if (comp?.error) {
+          notify(comp.error, 'error');
+        }
+        if (id === 'aria2' && downloadsBridge) {
+          const refreshed = await downloadsBridge.getState().catch(() => null);
+          if (refreshed) setDownloadSnapshot(refreshed);
+        } else if (id === 'qbittorrent' && qbitSetupBridge) {
+          const refreshed = await qbitSetupBridge.getState().catch(() => null);
+          if (refreshed) setQbitSetupState(refreshed);
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : `Failed to check ${id} status.`;
+        console.error('[component-ui] Check Status IPC threw error', { id, error: msg });
+        applyComponentErrorFallback(id, msg);
+        notify(msg, 'error');
+      }
     },
-    [componentBridge]
+    [componentBridge, downloadsBridge, qbitSetupBridge, applyComponentErrorFallback, notify]
   );
 
   const handleCheckAllComponents = useCallback(async () => {
@@ -2071,11 +2150,21 @@ export default function App() {
     setIsCheckingAllComponents(true);
     try {
       const next = await componentBridge.checkAll({ force: true });
-      if (next) setComponentSnapshot(next);
+      if (next) {
+        setComponentSnapshot(next);
+      } else {
+        notify('Component status check returned an empty response.', 'error');
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to check component status.';
+      notify(msg, 'error');
     } finally {
       setIsCheckingAllComponents(false);
     }
-  }, [componentBridge]);
+  }, [componentBridge, notify]);
 
   const handleInstallOrUpdateComponent = useCallback(
     async (
@@ -2114,18 +2203,45 @@ export default function App() {
 
   const handleVerifyComponent = useCallback(
     async (id: ComponentId) => {
-      if (!componentBridge) return;
-      const res = await componentBridge.verify(id);
-      if (res?.state) setComponentSnapshot(res.state);
-      if (res && !res.ok && res.error) {
-        notify(res.error, 'error');
+      console.info('[component-ui] Verify clicked', { id });
+      if (!componentBridge) {
+        const msg = 'Desktop component IPC bridge is unavailable.';
+        applyComponentErrorFallback(id, msg);
+        notify(msg, 'error');
+        return;
       }
-      if (id === 'aria2' && downloadsBridge) {
-        const refreshed = await downloadsBridge.getState().catch(() => null);
-        if (refreshed) setDownloadSnapshot(refreshed);
+      try {
+        const res = await componentBridge.verify(id);
+        if (res?.state) setComponentSnapshot(res.state);
+        console.info('[component-ui] Verify response received', {
+          id,
+          ok: res?.ok ?? null,
+          error: res?.error || null,
+        });
+        if (!res) {
+          const msg = `IPC verification for ${id} returned an empty response.`;
+          applyComponentErrorFallback(id, msg);
+          notify(msg, 'error');
+        } else if (!res.ok) {
+          const msg = res.error || `Verification failed for ${id}.`;
+          if (!res.state) applyComponentErrorFallback(id, msg);
+          notify(msg, 'error');
+        }
+        if (id === 'aria2' && downloadsBridge) {
+          const refreshed = await downloadsBridge.getState().catch(() => null);
+          if (refreshed) setDownloadSnapshot(refreshed);
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : `Failed to verify ${id}.`;
+        console.error('[component-ui] Verify IPC threw error', { id, error: msg });
+        applyComponentErrorFallback(id, msg);
+        notify(msg, 'error');
       }
     },
-    [componentBridge, downloadsBridge, notify]
+    [componentBridge, downloadsBridge, applyComponentErrorFallback, notify]
   );
 
   const handleSkipComponent = useCallback(
@@ -2623,8 +2739,9 @@ export default function App() {
       }
 
       if (launcherSettings.enableCanRunIt && canRunFilter !== 'all') {
-        const evalRes = evaluateCanRunGame(item, systemSpecs);
+        const evalRes = evaluateCanRunGame(item, effectiveSystemSpecs);
         if (canRunFilter === 'can-run' && evalRes.status !== 'can-run') continue;
+        if (canRunFilter === 'minimum-only' && evalRes.status !== 'minimum-only') continue;
         if (canRunFilter === 'cannot-run' && evalRes.status !== 'cannot-run') continue;
       }
 
@@ -2693,7 +2810,7 @@ export default function App() {
     genreFilter,
     canRunFilter,
     launcherSettings.enableCanRunIt,
-    systemSpecs,
+    effectiveSystemSpecs,
     sortBy,
     favorites,
   ]);
@@ -3041,7 +3158,7 @@ export default function App() {
             catalog={catalog}
             isCatalogLoading={isCatalogHydrating}
             favorites={favorites}
-            systemSpecs={systemSpecs}
+            systemSpecs={effectiveSystemSpecs}
             canRunItEnabled={launcherSettings.enableCanRunIt}
             isRefreshingSpecs={isRefreshingSpecs}
             language={launcherSettings.language}
@@ -3087,7 +3204,7 @@ export default function App() {
                 onClearAllFilters={handleClearAllLibraryFilters}
                 availableGenres={availableGenres}
                 favorites={favorites}
-                systemSpecs={systemSpecs}
+                systemSpecs={effectiveSystemSpecs}
                 language={launcherSettings.language}
                 onToggleFavorite={handleToggleFavorite}
                 onSelectGame={handleSelectGameOverview}
@@ -3279,7 +3396,7 @@ export default function App() {
               effectivePerformance={effectivePerformance}
               onChangePerformanceMode={handleChangePerformanceMode}
               onUpdatePerformanceAdvanced={handleUpdatePerformanceAdvanced}
-              systemSpecs={systemSpecs}
+              systemSpecs={effectiveSystemSpecs}
               isRefreshingSpecs={isRefreshingSpecs}
               onRefreshSpecs={handleRefreshSystemSpecs}
               onSaveCustomSpecs={handleSaveCustomSystemSpecs}
@@ -3317,7 +3434,7 @@ export default function App() {
             catalog={catalog}
             initialViewMode={modalViewMode}
             favorites={favorites}
-            systemSpecs={systemSpecs}
+            systemSpecs={effectiveSystemSpecs}
             canRunItEnabled={launcherSettings.enableCanRunIt}
             isRefreshingSpecs={isRefreshingSpecs}
             isDesktopApp={Boolean(downloadsBridge)}

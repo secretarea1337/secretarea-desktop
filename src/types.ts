@@ -62,11 +62,28 @@ export interface RawSheetRow {
   [key: string]: unknown;
 }
 
+export interface RequirementTier {
+  os?: string;
+  ram?: string;
+  cpu?: string;
+  gpu?: string;
+  vram?: string;
+  storage?: string;
+  directX?: string;
+}
+
 export interface ParsedRequirements {
   os?: string;
   ram?: string;
   cpu?: string;
   gpu?: string;
+  vram?: string;
+  storage?: string;
+  directX?: string;
+  minimum?: RequirementTier;
+  recommended?: RequirementTier;
+  /** True when the source string explicitly only describes Minimum specs (no Recommended target). */
+  isExplicitMinimumOnly?: boolean;
   raw: string;
 }
 
@@ -615,6 +632,11 @@ export interface HardwareStorageDriveMetrics {
   name: string;
   model: string | null;
   mount: string | null;
+  volumeLabel?: string | null;
+  fileSystem?: string | null;
+  physicalDiskId?: string | null;
+  physicalDiskModel?: string | null;
+  isExternal?: boolean | null;
   driveType: string | null;
   totalBytes: number | null;
   usedBytes: number | null;
@@ -623,6 +645,34 @@ export interface HardwareStorageDriveMetrics {
   readBytesPerSec: number | null;
   writeBytesPerSec: number | null;
   temperatureCelsius: number | null;
+}
+
+export interface HardwarePhysicalDiskInfo {
+  id: string;
+  diskNumber?: string;
+  device: string | null;
+  model: string;
+  driveType: string;
+  interfaceType: string | null;
+  isExternal: boolean | null;
+  totalBytes: number | null;
+  totalGB: number | null;
+  partitionIds: string[];
+  partitionCount: number;
+  temperatureCelsius?: number | null;
+  readBytesPerSec?: number | null;
+  writeBytesPerSec?: number | null;
+}
+
+export interface HardwareOsMetadata {
+  osName: string;
+  osPlatform: string;
+  osDistro: string | null;
+  osEdition: string | null;
+  osVersion: string | null;
+  osBuild: string | null;
+  osRelease: string | null;
+  osArch: string | null;
 }
 
 export interface HardwareNetworkInterfaceMetrics {
@@ -670,6 +720,7 @@ export interface MetricAvailabilityItem {
 export interface HardwareMonitorSnapshot {
   timestamp: number;
   platform: string;
+  os?: HardwareOsMetadata | null;
   hostname: string | null;
   uptimeSeconds: number | null;
   isMonitoring: boolean;
@@ -677,8 +728,11 @@ export interface HardwareMonitorSnapshot {
   cpu: HardwareCpuMetrics;
   gpus: HardwareGpuMetrics[];
   ram: HardwareRamMetrics;
+  physicalDisks?: HardwarePhysicalDiskInfo[];
   storage: HardwareStorageDriveMetrics[];
   storageTotals: {
+    physicalDriveCount?: number | null;
+    partitionCount?: number | null;
     totalBytes: number | null;
     usedBytes: number | null;
     freeBytes: number | null;
@@ -931,7 +985,19 @@ export interface DiskDriveSpaceInfo {
   id: string;
   label: string;
   mount: string;
+  volumeLabel?: string | null;
+  fileSystem?: string | null;
+  physicalDiskId?: string | null;
+  physicalDiskNumber?: string | null;
+  physicalDiskModel?: string | null;
+  driveType?: string | null;
+  isExternal?: boolean | null;
+  totalBytes?: number | null;
+  usedBytes?: number | null;
+  freeBytes?: number | null;
+  usedSpaceGB?: number | null;
   freeSpaceGB: number;
   totalSpaceGB: number;
+  usagePercent?: number | null;
   isDownloadDrive?: boolean;
 }

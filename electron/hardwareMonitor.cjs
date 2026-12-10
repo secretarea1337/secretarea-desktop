@@ -23,6 +23,13 @@ const {
   readMacSysctlAsync,
   buildMetricAvailability,
 } = require('./hardware/platformTelemetry.cjs');
+const {
+  detectOsMetadata,
+  resolveGpuVramBytes,
+  detectStorageInventory,
+  classifyPhysicalDriveType,
+  detectIsExternalDrive,
+} = require('./hardware/storageAndOs.cjs');
 
 function runExecFile(cmd, args, timeoutMs = 2500) {
   return new Promise((resolve) => {
@@ -1142,6 +1149,9 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
   let cachedDiskLayout = null;
   let lastDiskLayoutAt = 0;
 
+  let cachedStorageInventory = null;
+  let lastStorageInventoryAt = 0;
+
   let cachedNetIfaces = null;
   let lastNetIfacesAt = 0;
 
@@ -1240,7 +1250,17 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
       '$ErrorActionPreference = "SilentlyContinue";',
       '$mem = @(Get-CimInstance Win32_PhysicalMemory | Select-Object SMBIOSMemoryType,MemoryType,ConfiguredClockSpeed,Speed);',
       '$disks = @(Get-PhysicalDisk | Select-Object DeviceId,FriendlyName,MediaType,BusType,Size);',
+      '$diskDrives = @(Get-CimInstance Win32_DiskDrive | Select-Object Index,DeviceID,Model,Caption,InterfaceType,MediaType,Size,PNPDeviceID);',
       '$parts = @(Get-Partition | Where-Object { $_.DriveLetter } | Select-Object DiskNumber,DriveLetter);',
+      '$regAdapters = @(Get-ChildItem -Path "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}" | Where-Object { $_.PSChildName -match "^\\d{4}$" } | ForEach-Object {',
+      '  $p = Get-ItemProperty -Path $_.PSPath;',
+      '  $qw = $p."HardwareInformation.qwMemorySize";',
+      '  $dw = $p."HardwareInformation.MemorySize";',
+      '  $bytes = $null;',
+      '  if ($null -ne $qw -and [uint64]$qw -gt 0) { $bytes = [uint64]$qw }',
+      '  elseif ($null -ne $dw -and [uint64]$dw -gt 0) { $bytes = [uint64]$dw }',
+      '  if ($p.DriverDesc -or $bytes) { [PSCustomObject]@{ DriverDesc = [string]$p.DriverDesc; MatchingDeviceId = [string]$p.MatchingDeviceId; QwMemorySize = $bytes } }',
+      '});',
       '$dxAdapters = @(Get-ChildItem -Path "HKLM:\\SOFTWARE\\Microsoft\\DirectX" | ForEach-Object {',
       '  $p = Get-ItemProperty -Path $_.PSPath;',
       '  if ($p.Description -and $null -ne $p.AdapterLuid) {',
@@ -1250,11 +1270,11 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
       '    if ($bytes -and $bytes.Length -ge 8) {',
       '      $low = [BitConverter]::ToUInt32($bytes, 0);',
       '      $high = [BitConverter]::ToUInt32($bytes, 4);',
-      '      [PSCustomObject]@{ Description = [string]$p.Description; Luid = ("luid_0x{0:x8}_0x{1:x8}" -f $high, $low); DedicatedMB = if ($null -ne $p.DedicatedVideoMemory) { [math]::Round([uint64]$p.DedicatedVideoMemory / 1MB) } else { $null } }',
+      '      [PSCustomObject]@{ Description = [string]$p.Description; Luid = ("luid_0x{0:x8}_0x{1:x8}" -f $high, $low); DedicatedVideoMemory = if ($null -ne $p.DedicatedVideoMemory) { [uint64]$p.DedicatedVideoMemory } else { $null }; DedicatedMB = if ($null -ne $p.DedicatedVideoMemory) { [math]::Round([uint64]$p.DedicatedVideoMemory / 1MB) } else { $null } }',
       '    }',
       '  }',
       '});',
-      '@{ mem = $mem; disks = $disks; parts = $parts; dxAdapters = $dxAdapters } | ConvertTo-Json -Depth 4 -Compress',
+      '@{ mem = $mem; disks = $disks; diskDrives = $diskDrives; parts = $parts; regAdapters = $regAdapters; dxAdapters = $dxAdapters } | ConvertTo-Json -Depth 4 -Compress',
     ].join(' ');
 
     const raw =
@@ -1375,7 +1395,8 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
 
     staticProfilePromise = (async () => {
       const isDarwin = process.platform === 'darwin';
-      const [cpuInfo, memLayout, diskLayout, winStatic, netIfaces, graphics, macSysctl, macProfiler] = await Promise.all([
+      const winRunner = winWorker ? (script, timeoutMs) => winWorker.runPsScript(script, timeoutMs) : null;
+      const [cpuInfo, memLayout, diskLayout, winStatic, netIfaces, graphics, macSysctl, macProfiler, _nvSmiPath, osMeta] = await Promise.all([
         si.cpu().catch(() => null),
         si.memLayout().catch(() => []),
         si.diskLayout().catch(() => []),
@@ -1385,6 +1406,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         isDarwin ? readMacSysctlAsync().catch(() => ({})) : Promise.resolve(null),
         isDarwin ? readMacSystemProfilerDisplaysAsync(os.totalmem()).catch(() => ({ gpus: [], displays: [] })) : Promise.resolve(null),
         detectNvidiaSmiPath().catch(() => null),
+        detectOsMetadata(winRunner).catch(() => null),
       ]);
 
       let memoryType = null;
@@ -1442,18 +1464,22 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
           const num = String(d?.DeviceId ?? '');
           const bus = String(d?.BusType || '').toUpperCase();
           const media = String(d?.MediaType || '').toUpperCase();
-          const driveType =
-            bus.includes('NVME')
-              ? 'NVMe'
-              : media.includes('SSD')
-              ? 'SSD'
-              : media.includes('HDD')
-              ? 'HDD'
-              : null;
+          const model = sanitizeLabel(d?.FriendlyName);
+          const driveType = classifyPhysicalDriveType({
+            busType: bus,
+            mediaType: media,
+            model: model || '',
+          });
+          const isExternal = detectIsExternalDrive({
+            busType: bus,
+            mediaType: media,
+          });
           winDisksByNumber.set(num, {
             diskNumber: num,
-            model: sanitizeLabel(d?.FriendlyName),
+            model,
             driveType,
+            interfaceType: bus || null,
+            isExternal,
             size: toFiniteNumber(d?.Size),
           });
         }
@@ -1484,7 +1510,26 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
             winDxAdapters.push({
               description: desc,
               luid,
+              dedicatedBytes: toFiniteNumber(item?.DedicatedVideoMemory),
               dedicatedMB: toFiniteNumber(item?.DedicatedMB),
+            });
+          }
+        }
+      }
+
+      const winRegAdapters = [];
+      if (winStatic?.regAdapters) {
+        const regArr = Array.isArray(winStatic.regAdapters)
+          ? winStatic.regAdapters
+          : [winStatic.regAdapters];
+        for (const item of regArr) {
+          const desc = sanitizeLabel(item?.DriverDesc);
+          const qwBytes = toFiniteNumber(item?.QwMemorySize);
+          if (desc || qwBytes) {
+            winRegAdapters.push({
+              driverDesc: desc,
+              matchingDeviceId: sanitizeLabel(item?.MatchingDeviceId),
+              qwMemoryBytes: qwBytes,
             });
           }
         }
@@ -1534,6 +1579,16 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
       staticProfile = {
         hostname: sanitizeLabel(os.hostname()),
         platform: process.platform,
+        os: osMeta || {
+          osName: `${os.type()} ${os.release()} (${os.arch()})`,
+          osPlatform: process.platform,
+          osDistro: os.type(),
+          osEdition: null,
+          osVersion: os.release(),
+          osBuild: null,
+          osRelease: null,
+          osArch: os.arch(),
+        },
         cpu: {
           model: cpuBrand,
           manufacturer: rawManufacturer || cpuClassification.vendor || (macSysctl?.isAppleSilicon ? 'Apple' : null),
@@ -1559,6 +1614,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         winDriveLetterToDisk,
         winDisksByNumber,
         winDxAdapters,
+        winRegAdapters,
         initialNetIfaces: Array.isArray(netIfaces) ? netIfaces : [],
         initialGraphics,
       };
@@ -1932,10 +1988,38 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
       }
 
       const winGpuMatch = matchedLuidByCtrlIdx.get(idx) || null;
-      const winExtraSensor = manufacturer ? winSensorsForGpu[manufacturer] || null : null;
+      const dxAdapters = Array.isArray(profile.winDxAdapters) ? profile.winDxAdapters : [];
+      const regAdapters = Array.isArray(profile.winRegAdapters) ? profile.winRegAdapters : [];
+      const dxVramMatch = isWindows && model
+        ? dxAdapters.find(
+            (d) =>
+              d.description &&
+              (d.description.toLowerCase() === model.toLowerCase() ||
+                model.toLowerCase().includes(d.description.toLowerCase()) ||
+                d.description.toLowerCase().includes(model.toLowerCase()))
+          ) || null
+        : null;
+      const regVramMatch = isWindows && model
+        ? regAdapters.find(
+            (r) =>
+              r.driverDesc &&
+              (r.driverDesc.toLowerCase() === model.toLowerCase() ||
+                model.toLowerCase().includes(r.driverDesc.toLowerCase()) ||
+                r.driverDesc.toLowerCase().includes(model.toLowerCase()))
+          ) || null
+        : null;
+      const resolvedWinBytes = isWindows
+        ? resolveGpuVramBytes({
+            dxDedicatedBytes: dxVramMatch?.dedicatedBytes ?? (dxVramMatch?.dedicatedMB ? dxVramMatch.dedicatedMB * 1024 * 1024 : null),
+            regQwMemorySize: regVramMatch?.qwMemoryBytes,
+            nvidiaSmiMB: nvMatch?.vramTotalMB,
+          })
+        : null;
+      const resolvedWinMB = resolvedWinBytes !== null ? Math.round(resolvedWinBytes / (1024 * 1024)) : null;
 
       const staticVramTotal =
-        toFiniteNumber(ctrl?.memoryTotal) ?? toFiniteNumber(ctrl?.vram);
+        resolvedWinMB ??
+        (toFiniteNumber(ctrl?.memoryTotal) ?? toFiniteNumber(ctrl?.vram));
 
       const util =
         nvMatch?.utilizationPercent ??
@@ -2144,21 +2228,50 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
 
     const cleanFsList = fsList.filter((vol) => isRealUserMount(vol, process.platform));
 
+    if (!cachedStorageInventory || shouldRefreshDiskLayout || sampleTimestamp - lastStorageInventoryAt >= diskLayoutInterval) {
+      const winRunner = winWorker ? (script, timeoutMs) => winWorker.runPsScript(script, timeoutMs) : null;
+      cachedStorageInventory = await detectStorageInventory({
+        siLib: si,
+        winPsRunner: winRunner,
+        fsSizeList: fsList,
+      }).catch(() => cachedStorageInventory || { physicalDisks: [], partitions: [] });
+      lastStorageInventoryAt = sampleTimestamp;
+    }
+
+    const invPartitions = Array.isArray(cachedStorageInventory?.partitions)
+      ? cachedStorageInventory.partitions
+      : [];
+    const invPhysicalDisks = Array.isArray(cachedStorageInventory?.physicalDisks)
+      ? cachedStorageInventory.physicalDisks
+      : [];
+
     const storage = cleanFsList.map((vol, idx) => {
       const mount = vol.mount ? String(vol.mount) : null;
       const fsName = vol.fs ? String(vol.fs) : mount || `Drive ${idx + 1}`;
       const upperDriveKey = mount && /^[A-Za-z]:/.test(mount) ? mount.slice(0, 2).toUpperCase() : null;
       const winDiskMeta = upperDriveKey ? profile.winDriveLetterToDisk.get(upperDriveKey) : null;
 
+      const invMatch =
+        invPartitions.find(
+          (p) =>
+            (upperDriveKey && p.label === upperDriveKey) ||
+            (mount && p.mount === mount)
+        ) || null;
+      const physById = invMatch?.physicalDiskId
+        ? invPhysicalDisks.find((d) => d.id === invMatch.physicalDiskId) || null
+        : null;
+
       let matchedLayout = null;
       if (layoutList.length === 1 && !fsName.startsWith('//')) {
         matchedLayout = layoutList[0];
-      } else if (winDiskMeta?.model) {
+      } else if (physById?.model || winDiskMeta?.model) {
+        const targetModel = (physById?.model || winDiskMeta?.model || '').toLowerCase();
         matchedLayout =
           layoutList.find(
             (d) =>
               d?.name &&
-              String(d.name).toLowerCase().includes(winDiskMeta.model.toLowerCase())
+              (String(d.name).toLowerCase().includes(targetModel) ||
+                targetModel.includes(String(d.name).toLowerCase()))
           ) || null;
       } else if (fsName.startsWith('/dev/')) {
         const baseDev = fsName.replace(/p?\d+$/, '');
@@ -2180,9 +2293,10 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
       let driveWrite = null;
 
       if (isWindows) {
+        const diskNum = invMatch?.physicalDiskNumber || winDiskMeta?.diskNumber || null;
         const perDiskWinRates =
           (upperDriveKey && winPhysDiskRates.get(upperDriveKey)) ||
-          (winDiskMeta?.diskNumber && winPhysDiskRates.get(`disknum:${winDiskMeta.diskNumber}`)) ||
+          (diskNum && winPhysDiskRates.get(`disknum:${diskNum}`)) ||
           null;
         driveRead =
           perDiskWinRates?.readBytesPerSec ??
@@ -2191,7 +2305,9 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
           perDiskWinRates?.writeBytesPerSec ??
           (cleanFsList.length === 1 ? winTotalDiskWrite : null);
       } else if (isLinux) {
-        const devShort = fsName.startsWith('/dev/') ? fsName.slice(5) : null;
+        const devShort = fsName.startsWith('/dev/')
+          ? fsName.slice(5)
+          : invMatch?.physicalDiskId || null;
         const devBase = devShort ? devShort.replace(/p?\d+$/, '') : null;
         const matchedDevRate =
           (devShort && linuxPerDevRates.get(devShort)) ||
@@ -2213,16 +2329,28 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
 
       return {
         id: `drive-${idx}-${fsName.replace(/[^a-zA-Z0-9]+/g, '-')}`,
-        name: upperDriveKey ? `${upperDriveKey} (${mount})` : mount || fsName,
-        model: winDiskMeta?.model || sanitizeLabel(matchedLayout?.name),
+        name: upperDriveKey
+          ? invMatch?.volumeLabel
+            ? `${upperDriveKey} (${invMatch.volumeLabel})`
+            : `${upperDriveKey} (${mount})`
+          : mount || fsName,
+        model: physById?.model || winDiskMeta?.model || sanitizeLabel(matchedLayout?.name),
         mount,
+        volumeLabel: invMatch?.volumeLabel || null,
+        fileSystem: invMatch?.fileSystem || sanitizeLabel(vol?.type) || null,
+        physicalDiskId: physById?.id || invMatch?.physicalDiskId || null,
+        physicalDiskModel: physById?.model || invMatch?.physicalDiskModel || winDiskMeta?.model || null,
+        isExternal: invMatch?.isExternal ?? physById?.isExternal ?? winDiskMeta?.isExternal ?? null,
         driveType:
+          physById?.driveType ||
+          invMatch?.driveType ||
           winDiskMeta?.driveType ||
-          normalizeDriveType(
-            matchedLayout?.type,
-            matchedLayout?.interfaceType,
-            winDiskMeta?.model || matchedLayout?.name
-          ),
+          classifyPhysicalDriveType({
+            mediaType: matchedLayout?.type || '',
+            interfaceType: matchedLayout?.interfaceType || '',
+            model: matchedLayout?.name || '',
+            device: matchedLayout?.device || fsName,
+          }),
         totalBytes,
         usedBytes,
         freeBytes,
@@ -2243,7 +2371,20 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
           name: d?.device || `Disk ${idx + 1}`,
           model: sanitizeLabel(d?.name),
           mount: null,
-          driveType: normalizeDriveType(d?.type, d?.interfaceType, d?.name),
+          volumeLabel: null,
+          fileSystem: null,
+          physicalDiskId: devShort || `disk-${idx}`,
+          physicalDiskModel: sanitizeLabel(d?.name),
+          isExternal: detectIsExternalDrive({
+            interfaceType: d?.interfaceType || '',
+            mediaType: d?.type || '',
+          }),
+          driveType: classifyPhysicalDriveType({
+            mediaType: d?.type || '',
+            interfaceType: d?.interfaceType || '',
+            model: d?.name || '',
+            device: d?.device || '',
+          }),
           totalBytes: toFiniteNumber(d?.size),
           usedBytes: null,
           freeBytes: null,
@@ -2256,6 +2397,38 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         });
       });
     }
+
+    // Build accurate deduplicated Physical Disks list with live I/O + temperature attached
+    const physicalDisks = invPhysicalDisks.map((pd) => {
+      const linkedPartitions = storage.filter((p) => p.physicalDiskId === pd.id);
+      const firstTemp = linkedPartitions.find((p) => p.temperatureCelsius !== null)?.temperatureCelsius ?? pd.temperatureCelsius ?? null;
+      let readRate = linkedPartitions.find((p) => p.readBytesPerSec !== null)?.readBytesPerSec ?? null;
+      let writeRate = linkedPartitions.find((p) => p.writeBytesPerSec !== null)?.writeBytesPerSec ?? null;
+      if (isWindows && pd.diskNumber) {
+        const pdWin = winPhysDiskRates.get(`disknum:${pd.diskNumber}`);
+        if (pdWin) {
+          if (readRate === null) readRate = pdWin.readBytesPerSec;
+          if (writeRate === null) writeRate = pdWin.writeBytesPerSec;
+        }
+      } else if (isLinux && pd.id) {
+        const pdLin = linuxPerDevRates.get(pd.id);
+        if (pdLin) {
+          if (readRate === null) readRate = pdLin.readBytesPerSec;
+          if (writeRate === null) writeRate = pdLin.writeBytesPerSec;
+        }
+      }
+      const partIds = linkedPartitions.length > 0
+        ? linkedPartitions.map((p) => p.mount || p.name).filter(Boolean)
+        : pd.partitionIds || [];
+      return {
+        ...pd,
+        partitionIds: partIds,
+        partitionCount: partIds.length,
+        temperatureCelsius: firstTemp,
+        readBytesPerSec: readRate,
+        writeBytesPerSec: writeRate,
+      };
+    });
 
     const totalStorageBytes = storage.reduce((acc, d) => acc + (d.totalBytes || 0), 0) || null;
     const usedStorageBytes = storage.some((d) => d.usedBytes !== null)
@@ -2456,6 +2629,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
     const snapshot = {
       timestamp: sampleTimestamp,
       platform: profile.platform,
+      os: profile.os,
       hostname: profile.hostname,
       uptimeSeconds: Math.floor(os.uptime()),
       isMonitoring,
@@ -2485,8 +2659,11 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         populatedSlots: profile.ram.populatedSlots,
         channelMode: profile.ram.channelMode,
       },
+      physicalDisks,
       storage,
       storageTotals: {
+        physicalDriveCount: physicalDisks.length,
+        partitionCount: storage.length,
         totalBytes: totalStorageBytes,
         usedBytes: usedStorageBytes,
         freeBytes: freeStorageBytes,

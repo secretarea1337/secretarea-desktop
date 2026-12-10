@@ -213,6 +213,17 @@ export function FirstLaunchOnboarding({
   const BackArrow = isRtl ? ArrowRight : ArrowLeft;
 
   const checkedStepsRef = useRef<Set<string>>(new Set());
+  const [checkingComponentMap, setCheckingComponentMap] = useState<Record<string, boolean>>({});
+  const handleCheckComponentStep = async (componentId: ComponentId) => {
+    if (checkingComponentMap[componentId] || !onCheckComponent) return;
+    console.info('[component-ui] Onboarding Check Status clicked', { componentId });
+    setCheckingComponentMap((prev) => ({ ...prev, [componentId]: true }));
+    try {
+      await onCheckComponent(componentId, { force: true });
+    } finally {
+      setCheckingComponentMap((prev) => ({ ...prev, [componentId]: false }));
+    }
+  };
   useEffect(() => {
     if (!isDesktopApp) return;
     if (step === 'qbit_check' && !checkedStepsRef.current.has('qbit_check')) {
@@ -599,11 +610,13 @@ export function FirstLaunchOnboarding({
           {isDesktopApp && (
             <button
               type="button"
-              disabled={info.busy}
-              onClick={() => void onCheckComponent?.(opts.componentId, { force: true })}
+              disabled={info.busy || Boolean(checkingComponentMap[opts.componentId])}
+              onClick={() => void handleCheckComponentStep(opts.componentId)}
               className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 disabled:opacity-50 text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <ArrowClockwise className={`w-3.5 h-3.5 ${info.busy ? 'animate-spin' : ''}`} />
+              <ArrowClockwise
+                className={`w-3.5 h-3.5 ${info.busy || checkingComponentMap[opts.componentId] ? 'animate-spin' : ''}`}
+              />
               <span>{t.checkStatusBtn}</span>
             </button>
           )}
@@ -721,8 +734,9 @@ export function FirstLaunchOnboarding({
               {isDesktopApp && !info.busy && (
                 <button
                   type="button"
-                  onClick={() => void onCheckComponent?.(opts.componentId, { force: true })}
-                  className="sa-btn-secondary px-3 py-1 text-[11.5px] shrink-0 cursor-pointer"
+                  disabled={Boolean(checkingComponentMap[opts.componentId])}
+                  onClick={() => void handleCheckComponentStep(opts.componentId)}
+                  className="sa-btn-secondary px-3 py-1 text-[11.5px] shrink-0 cursor-pointer disabled:opacity-50"
                 >
                   {t.retryCheckBtn}
                 </button>

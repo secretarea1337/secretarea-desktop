@@ -3,6 +3,7 @@ import type {
   MirrorLink,
   ParsedRequirements,
   RawSheetRow,
+  RequirementTier,
   SheetCatalogData,
   SheetTabKey,
   ToolLink,
@@ -202,41 +203,266 @@ export function parseGallery(
   return { images, videos };
 }
 
-export function parseRequirements(raw?: string): ParsedRequirements {
-  if (!raw || typeof raw !== 'string') {
-    return { raw: '' };
+function assignTierField(
+  tier: RequirementTier,
+  key: keyof RequirementTier,
+  value: string
+): void {
+  const cleaned = value.trim();
+  if (!cleaned) return;
+  tier[key] = tier[key] ? `${tier[key]}; ${cleaned}` : cleaned;
+}
+
+function splitFieldDualSpecs(value: string): {
+  min?: string;
+  rec?: string;
+  explicitMinOnly?: boolean;
+  explicitRecOnly?: boolean;
+} {
+  const clean = value.trim();
+  if (!clean) return {};
+
+  const hasMinTag = /\((?:minimum|min|basic|lowest)\b[^)]*\)|\b(?:minimum|min|basic)\s*:/i.test(clean);
+  const hasRecTag = /\((?:recommended|rec|optimal|ideal)\b[^)]*\)|\b(?:recommended|rec)\s*:/i.test(clean);
+
+  if (!hasMinTag && !hasRecTag) {
+    return {};
   }
-  const clean = raw.trim();
-  const segments = clean.split('|').map((s) => s.trim());
-  let os: string | undefined;
-  let ram: string | undefined;
-  let cpu: string | undefined;
-  let gpu: string | undefined;
+
+  // Case 1: Mixed minimum + recommended clauses separated by ';', '/', ',', or newline
+  if (hasMinTag && hasRecTag) {
+    const clauses = clean
+      .split(
+        /\s*[;\n]\s*|(?<=\))\s*\/\s*|\s*\/\s*(?=[^/]*\((?:minimum|min|basic|recommended|rec|optimal|ideal)\b|[^/]*\b(?:minimum|min|recommended|rec)\s*:)|\s*,\s*(?=[^,]*\((?:minimum|min|basic|recommended|rec)\b|\b(?:minimum|min|recommended|rec)\s*:)/i
+      )
+      .map((c) => c.trim())
+      .filter(Boolean);
+
+    const minParts: string[] = [];
+    const recParts: string[] = [];
+    for (const clause of clauses) {
+      const isRecClause = /\((?:recommended|rec|optimal|ideal)\b/i.test(clause) || /\b(?:recommended|rec)\s*:/i.test(clause);
+      const isMinClause = /\((?:minimum|min|basic)\b/i.test(clause) || /\b(?:minimum|min|basic)\s*:/i.test(clause);
+      const stripped = clause
+        .replace(/\((?:minimum|min|basic|recommended|rec|optimal|ideal)\s*\)/gi, '')
+        .replace(/\b(?:minimum|min|basic|recommended|rec)\s*:\s*/gi, '')
+        .trim();
+      if (!stripped) continue;
+      if (isMinClause && !isRecClause) minParts.push(stripped);
+      else if (isRecClause && !isMinClause) recParts.push(stripped);
+    }
+
+    // Handle patterns like "8 GB (16 GB Recommended)"
+    if (minParts.length === 0 || recParts.length === 0) {
+      const parenRec = clean.match(/^(.+?)\s*\(([^()]*?\b(?:recommended|rec)\b[^()]*)\)\s*\.?$/i);
+      if (parenRec) {
+        const minCandidate = parenRec[1].replace(/\((?:minimum|min|basic)\)/gi, '').trim();
+        const recCandidate = parenRec[2].replace(/\b(?:recommended|rec)\b/gi, '').trim();
+        if (minCandidate && recCandidate) {
+          return { min: minCandidate, rec: recCandidate };
+        }
+      }
+    }
+
+    if (minParts.length > 0 && recParts.length > 0) {
+      return { min: minParts.join(', '), rec: recParts.join(', ') };
+    }
+    if (recParts.length > 0) {
+      return { rec: recParts.join(', '), explicitRecOnly: true };
+    }
+  }
+
+  // Case 2: Only Minimum / Basic is annotated (e.g. "6 cores minimum" or "GTX 1050 (Minimum)")
+  if (hasMinTag && !hasRecTag) {
+    return {
+      min: clean,
+      explicitMinOnly: true,
+    };
+  }
+
+  // Case 3: Only Recommended is annotated (e.g. "Graphics card with minimum of 4GB of video memory recommended")
+  if (hasRecTag && !hasMinTag) {
+    // Check "minimum of X ... recommended" or "8 GB (16 GB Recommended)"
+    const parenRec = clean.match(/^(.+?)\s*\(([^()]*?\b(?:recommended|rec)\b[^()]*)\)\s*\.?$/i);
+    if (parenRec) {
+      const baseCandidate = parenRec[1].trim();
+      const recCandidate = parenRec[2].replace(/\b(?:recommended|rec)\b/gi, '').trim();
+      if (baseCandidate && recCandidate && /\d/.test(baseCandidate) && /\d/.test(recCandidate)) {
+        return { min: baseCandidate, rec: recCandidate };
+      }
+    }
+    return {
+      rec: clean,
+      explicitRecOnly: true,
+    };
+  }
+
+  return {};
+}
+
+function parseTierBlock(rawBlock: string): {
+  flat: RequirementTier;
+  splitMin: RequirementTier;
+  splitRec: RequirementTier;
+  hasExplicitMinOnlyField: boolean;
+  hasExplicitRecOnlyField: boolean;
+} {
+  const flat: RequirementTier = {};
+  const splitMin: RequirementTier = {};
+  const splitRec: RequirementTier = {};
+  let hasExplicitMinOnlyField = false;
+  let hasExplicitRecOnlyField = false;
+
+  const segments = rawBlock
+    .split(/[|\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
   for (const seg of segments) {
-    const osMatch = seg.match(/^os\s*:\s*(.+)$/i);
-    if (osMatch) {
-      os = osMatch[1].trim();
-      continue;
-    }
-    const ramMatch = seg.match(/^ram\s*:\s*(.+)$/i);
-    if (ramMatch) {
-      ram = ramMatch[1].trim();
-      continue;
-    }
-    const cpuMatch = seg.match(/^cpu\s*:\s*(.+)$/i);
-    if (cpuMatch) {
-      cpu = cpuMatch[1].trim();
-      continue;
-    }
-    const gpuMatch = seg.match(/^gpu\s*:\s*(.+)$/i);
-    if (gpuMatch) {
-      gpu = gpuMatch[1].trim();
-      continue;
+    const kv = seg.match(
+      /^(os|operating\s*system|ram|memory|cpu|processor|gpu|graphics|video\s*card|vram|video\s*memory|storage|disk|space|hdd|ssd|directx|dx)\s*:\s*(.+)$/i
+    );
+    if (!kv) continue;
+    const rawKey = kv[1].toLowerCase().replace(/\s+/g, '');
+    const val = kv[2].trim();
+    if (!val) continue;
+
+    let key: keyof RequirementTier = 'os';
+    if (rawKey === 'os' || rawKey === 'operatingsystem') key = 'os';
+    else if (rawKey === 'ram' || rawKey === 'memory') key = 'ram';
+    else if (rawKey === 'cpu' || rawKey === 'processor') key = 'cpu';
+    else if (rawKey === 'gpu' || rawKey === 'graphics' || rawKey === 'videocard') key = 'gpu';
+    else if (rawKey === 'vram' || rawKey === 'videomemory') key = 'vram';
+    else if (rawKey === 'storage' || rawKey === 'disk' || rawKey === 'space' || rawKey === 'hdd' || rawKey === 'ssd') key = 'storage';
+    else if (rawKey === 'directx' || rawKey === 'dx') key = 'directX';
+
+    assignTierField(flat, key, val);
+    const dual = splitFieldDualSpecs(val);
+    if (dual.min && dual.rec) {
+      assignTierField(splitMin, key, dual.min);
+      assignTierField(splitRec, key, dual.rec);
+    } else if (dual.explicitMinOnly && dual.min) {
+      assignTierField(splitMin, key, dual.min);
+      hasExplicitMinOnlyField = true;
+    } else if (dual.explicitRecOnly && dual.rec) {
+      assignTierField(splitRec, key, dual.rec);
+      hasExplicitRecOnlyField = true;
     }
   }
 
-  return { os, ram, cpu, gpu, raw: clean };
+  return { flat, splitMin, splitRec, hasExplicitMinOnlyField, hasExplicitRecOnlyField };
+}
+
+function hasAnyTierField(tier?: RequirementTier): boolean {
+  if (!tier) return false;
+  return Boolean(
+    tier.os || tier.ram || tier.cpu || tier.gpu || tier.vram || tier.storage || tier.directX
+  );
+}
+
+export function parseRequirements(raw?: string, extraRow?: RawSheetRow): ParsedRequirements {
+  const extraMinRaw =
+    typeof extraRow?.minimumRequirements === 'string'
+      ? extraRow.minimumRequirements.trim()
+      : typeof extraRow?.requirementsMin === 'string'
+      ? extraRow.requirementsMin.trim()
+      : '';
+  const extraRecRaw =
+    typeof extraRow?.recommendedRequirements === 'string'
+      ? extraRow.recommendedRequirements.trim()
+      : typeof extraRow?.requirementsRec === 'string'
+      ? extraRow.requirementsRec.trim()
+      : '';
+
+  const baseRaw = typeof raw === 'string' ? raw.trim() : '';
+  const combinedRaw = [baseRaw, extraMinRaw && !baseRaw.includes(extraMinRaw) ? `Minimum: ${extraMinRaw}` : '', extraRecRaw && !baseRaw.includes(extraRecRaw) ? `Recommended: ${extraRecRaw}` : '']
+    .filter(Boolean)
+    .join(' | ');
+
+  if (!combinedRaw) {
+    return { raw: '' };
+  }
+
+  // Detect explicit Minimum: / Recommended: sections in pipe or multi-line strings
+  const recHeaderRegex = /(?:^|[|\n])\s*(?:recommended(?:\s+(?:system|pc|hardware))?(?:\s+(?:requirements?|specs?))?)\s*:\s*/i;
+  const minHeaderRegex = /(?:^|[|\n])\s*(?:minimum(?:\s+(?:system|pc|hardware))?(?:\s+(?:requirements?|specs?))?)\s*:\s*/i;
+
+  const minHeaderMatch = minHeaderRegex.exec(combinedRaw);
+  const recHeaderMatch = recHeaderRegex.exec(combinedRaw);
+
+  if (minHeaderMatch || recHeaderMatch) {
+    let minBlock = '';
+    let recBlock = '';
+
+    if (minHeaderMatch && recHeaderMatch) {
+      if (minHeaderMatch.index < recHeaderMatch.index) {
+        minBlock = combinedRaw.slice(
+          minHeaderMatch.index + minHeaderMatch[0].length,
+          recHeaderMatch.index
+        );
+        recBlock = combinedRaw.slice(recHeaderMatch.index + recHeaderMatch[0].length);
+      } else {
+        recBlock = combinedRaw.slice(
+          recHeaderMatch.index + recHeaderMatch[0].length,
+          minHeaderMatch.index
+        );
+        minBlock = combinedRaw.slice(minHeaderMatch.index + minHeaderMatch[0].length);
+      }
+    } else if (minHeaderMatch) {
+      minBlock = combinedRaw.slice(minHeaderMatch.index + minHeaderMatch[0].length);
+    } else if (recHeaderMatch) {
+      recBlock = combinedRaw.slice(recHeaderMatch.index + recHeaderMatch[0].length);
+    }
+
+    const parsedMin = minBlock ? parseTierBlock(minBlock).flat : undefined;
+    const parsedRec = recBlock ? parseTierBlock(recBlock).flat : undefined;
+    const displayTier = hasAnyTierField(parsedRec) ? parsedRec! : parsedMin || {};
+    const explicitMinOnly = hasAnyTierField(parsedMin) && !hasAnyTierField(parsedRec);
+
+    return {
+      os: displayTier.os || parsedMin?.os,
+      ram: displayTier.ram || parsedMin?.ram,
+      cpu: displayTier.cpu || parsedMin?.cpu,
+      gpu: displayTier.gpu || parsedMin?.gpu,
+      vram: displayTier.vram || parsedMin?.vram,
+      storage: displayTier.storage || parsedMin?.storage,
+      directX: displayTier.directX || parsedMin?.directX,
+      ...(hasAnyTierField(parsedMin) ? { minimum: parsedMin } : {}),
+      ...(hasAnyTierField(parsedRec) ? { recommended: parsedRec } : {}),
+      isExplicitMinimumOnly: explicitMinOnly,
+      raw: combinedRaw,
+    };
+  }
+
+  // Standard single-tier or inline mixed pipe format
+  const parsed = parseTierBlock(combinedRaw);
+  const hasDualSplit = hasAnyTierField(parsed.splitMin) || hasAnyTierField(parsed.splitRec);
+
+  if (hasDualSplit) {
+    const mergedMin: RequirementTier = {
+      ...parsed.flat,
+      ...parsed.splitMin,
+    };
+    const mergedRec: RequirementTier = {
+      ...parsed.flat,
+      ...parsed.splitRec,
+    };
+    const hasRecTier = hasAnyTierField(parsed.splitRec);
+    return {
+      ...parsed.flat,
+      ...(hasAnyTierField(mergedMin) ? { minimum: mergedMin } : {}),
+      ...(hasRecTier ? { recommended: mergedRec } : {}),
+      isExplicitMinimumOnly: !hasRecTier && parsed.hasExplicitMinOnlyField,
+      raw: combinedRaw,
+    };
+  }
+
+  return {
+    ...parsed.flat,
+    ...(hasAnyTierField(parsed.flat) ? { recommended: { ...parsed.flat } } : {}),
+    isExplicitMinimumOnly: false,
+    raw: combinedRaw,
+  };
 }
 
 export function parseSteps(raw?: string): string[] {
@@ -711,7 +937,8 @@ export function normalizeRow(row: RawSheetRow, tab: SheetTabKey, index: number):
     galleryVideos,
     description: buildFallbackDescription(row, tab),
     parsedRequirements: parseRequirements(
-      typeof row.requirements === 'string' ? row.requirements : ''
+      typeof row.requirements === 'string' ? row.requirements : '',
+      row
     ),
     parsedSteps: parseSteps(typeof row.steps === 'string' ? row.steps : ''),
     mirrors,

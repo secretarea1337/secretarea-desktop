@@ -34,8 +34,8 @@ interface LibraryViewProps {
   onSortChange: (sort: SortOption) => void;
   genreFilter: string;
   onGenreFilterChange: (genre: string) => void;
-  canRunFilter?: 'all' | 'can-run' | 'cannot-run';
-  onCanRunFilterChange?: (filter: 'all' | 'can-run' | 'cannot-run') => void;
+  canRunFilter?: 'all' | 'can-run' | 'minimum-only' | 'cannot-run';
+  onCanRunFilterChange?: (filter: 'all' | 'can-run' | 'minimum-only' | 'cannot-run') => void;
   canRunItEnabled?: boolean;
   onClearAllFilters: () => void;
   availableGenres: string[];
@@ -72,7 +72,7 @@ function getPageWindow(currentPage: number, totalPages: number): (number | 'elli
 interface FilterDropdownOption<T extends string> {
   value: T;
   label: string;
-  tone?: 'default' | 'emerald' | 'rose';
+  tone?: 'default' | 'emerald' | 'amber' | 'rose';
 }
 
 interface LibraryFilterDropdownProps<T extends string> {
@@ -82,7 +82,7 @@ interface LibraryFilterDropdownProps<T extends string> {
   onChange: (value: T) => void;
   icon: ReactNode;
   prefixLabel?: string;
-  activeTone?: 'default' | 'sky' | 'emerald' | 'rose';
+  activeTone?: 'default' | 'sky' | 'emerald' | 'amber' | 'rose';
   isActive?: boolean;
   menuMinWidth?: number;
 }
@@ -183,6 +183,9 @@ function LibraryFilterDropdown<T extends string>({
     if (activeTone === 'emerald') {
       return 'bg-emerald-500/12 hover:bg-emerald-500/18 border-emerald-500/40 text-emerald-700 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/22 dark:border-emerald-400/45 dark:text-[#4ade80]';
     }
+    if (activeTone === 'amber') {
+      return 'bg-amber-500/12 hover:bg-amber-500/18 border-amber-500/40 text-amber-700 dark:bg-amber-500/15 dark:hover:bg-amber-500/22 dark:border-amber-400/45 dark:text-[#fbbf24]';
+    }
     if (activeTone === 'rose') {
       return 'bg-rose-500/12 hover:bg-rose-500/18 border-rose-500/40 text-rose-700 dark:bg-rose-500/15 dark:hover:bg-rose-500/22 dark:border-rose-400/45 dark:text-[#f87171]';
     }
@@ -240,11 +243,13 @@ function LibraryFilterDropdown<T extends string>({
               const optTone =
                 opt.tone === 'emerald'
                   ? 'text-emerald-700 dark:text-[#4ade80]'
-                  : opt.tone === 'rose'
-                    ? 'text-rose-700 dark:text-[#f87171]'
-                    : selected
-                      ? 'font-semibold'
-                      : 'text-slate-700 dark:text-[#dbe3ec]';
+                  : opt.tone === 'amber'
+                    ? 'text-amber-700 dark:text-[#fbbf24]'
+                    : opt.tone === 'rose'
+                      ? 'text-rose-700 dark:text-[#f87171]'
+                      : selected
+                        ? 'font-semibold'
+                        : 'text-slate-700 dark:text-[#dbe3ec]';
 
               return (
                 <button
@@ -331,13 +336,14 @@ export const LibraryView = memo(function LibraryView({
     scrollSectionRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const canRunOptions = useMemo<FilterDropdownOption<'all' | 'can-run' | 'cannot-run'>[]>(
+  const canRunOptions = useMemo<FilterDropdownOption<'all' | 'can-run' | 'minimum-only' | 'cannot-run'>[]>(
     () => [
       { value: 'all', label: t.canRunAll },
       { value: 'can-run', label: t.canRunPass, tone: 'emerald' },
+      { value: 'minimum-only', label: t.canRunMinOnly, tone: 'amber' },
       { value: 'cannot-run', label: t.canRunFail, tone: 'rose' },
     ],
-    [t.canRunAll, t.canRunFail, t.canRunPass]
+    [t.canRunAll, t.canRunFail, t.canRunMinOnly, t.canRunPass]
   );
 
   const pageTokens = getPageWindow(safePage, totalPages);
@@ -381,20 +387,24 @@ export const LibraryView = memo(function LibraryView({
             activeTone={
               canRunFilter === 'can-run'
                 ? 'emerald'
-                : canRunFilter === 'cannot-run'
-                  ? 'rose'
-                  : 'default'
+                : canRunFilter === 'minimum-only'
+                  ? 'amber'
+                  : canRunFilter === 'cannot-run'
+                    ? 'rose'
+                    : 'default'
             }
-            menuMinWidth={190}
+            menuMinWidth={205}
             icon={
               <Laptop
                 weight="bold"
                 className={`w-3.5 h-3.5 ${
                   canRunFilter === 'can-run'
                     ? 'text-emerald-600 dark:text-[#4ade80]'
-                    : canRunFilter === 'cannot-run'
-                      ? 'text-rose-600 dark:text-[#f87171]'
-                      : 'text-[#0284c7] dark:text-[#38bdf8]'
+                    : canRunFilter === 'minimum-only'
+                      ? 'text-amber-600 dark:text-[#fbbf24]'
+                      : canRunFilter === 'cannot-run'
+                        ? 'text-rose-600 dark:text-[#f87171]'
+                        : 'text-[#0284c7] dark:text-[#38bdf8]'
                 }`}
               />
             }
@@ -531,12 +541,16 @@ export const LibraryView = memo(function LibraryView({
                         )}
                       </div>
                     </div>
-                    {canRunEval && canRunEval.status !== 'unknown' && (
+                    {canRunEval && canRunEval.hasRequirements && (
                       <div
                         className={`mt-1 inline-flex items-center gap-1 text-[10.5px] font-bold truncate ${
                           canRunEval.status === 'can-run'
                             ? 'text-[#4ade80]'
-                            : 'text-[#f87171]'
+                            : canRunEval.status === 'minimum-only'
+                            ? 'text-[#fbbf24]'
+                            : canRunEval.status === 'cannot-run'
+                            ? 'text-[#f87171]'
+                            : 'text-[#94a3b8]'
                         }`}
                       >
                         {canRunEval.status === 'can-run' ? (
@@ -544,10 +558,20 @@ export const LibraryView = memo(function LibraryView({
                             <CheckCircle weight="fill" className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{t.canRunCard}</span>
                           </>
-                        ) : (
+                        ) : canRunEval.status === 'minimum-only' ? (
+                          <>
+                            <WarningCircle weight="fill" className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{canRunEval.shortBadge || t.canRunCardMinOnly}</span>
+                          </>
+                        ) : canRunEval.status === 'cannot-run' ? (
                           <>
                             <WarningCircle weight="fill" className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{canRunEval.shortBadge}</span>
+                          </>
+                        ) : (
+                          <>
+                            <WarningCircle weight="regular" className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{t.canRunCardInsufficient}</span>
                           </>
                         )}
                       </div>

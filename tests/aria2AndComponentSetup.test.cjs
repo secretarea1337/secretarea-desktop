@@ -1644,4 +1644,258 @@ test('aria2 real RPC verification audit: live handshake vs daemon_stopped, verif
   }
 });
 
+test('Linux aria2 integration: /usr/bin/aria2c symlink & small ELF discovery, sanitized spawn env/cwd, Check Status IPC readiness, single-flight deduplication, and failure surfacing', async (t) => {
+  const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'sa-linux-aria2-ipc-'));
+  const rpcServers = [];
+  t.after(async () => {
+    for (const s of rpcServers) {
+      await new Promise((r) => s.close(r));
+    }
+    await fsp.rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  // 1) Small dynamically-linked ELF (>= 4096 bytes) via symlink resolves healthy on Linux
+  const cellarDir = path.join(tmpRoot, 'cellar');
+  const binDir = path.join(tmpRoot, 'usr-bin');
+  const downloadsDir = path.join(tmpRoot, 'downloads');
+  await fsp.mkdir(cellarDir, { recursive: true });
+  await fsp.mkdir(binDir, { recursive: true });
+  await fsp.mkdir(downloadsDir, { recursive: true });
+
+  const elfReal = path.join(cellarDir, 'aria2c-real');
+  const elfBuf = Buffer.alloc(36 * 1024, 0); // dynamically-linked Linux ELF < 256 KB
+  elfBuf[0] = 0x7f;
+  elfBuf[1] = 0x45;
+  elfBuf[2] = 0x4c;
+  elfBuf[3] = 0x46;
+  await fsp.writeFile(elfReal, elfBuf, { mode: 0o755 });
+
+  const symBin = path.join(binDir, 'aria2c');
+  try {
+    fs.symlinkSync(elfReal, symBin);
+  } catch {
+    // Fallback if platform restricts symlinks without elevation
+    await fsp.copyFile(elfReal, symBin);
+  }
+
+  let execCalls = [];
+  let spawnCalls = [];
+  let settings = { downloadFolder: downloadsDir };
+
+  const fakeSpawn = (binPath, args, opts) => {
+    spawnCalls.push({ binPath, args: [...args], opts: { ...opts } });
+    const proc = new EventEmitter();
+    proc.pid = 61000 + spawnCalls.length;
+    proc.killed = false;
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+
+    const portArg = args.find((a) => a.startsWith('--rpc-listen-port='));
+    const secretArg = args.find((a) => a.startsWith('--rpc-secret='));
+    const port = Number(portArg.split('=')[1]);
+    const secret = secretArg.split('=')[1];
+
+    const srv = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => {
+        body += c;
+      });
+      req.on('end', () => {
+        const parsed = JSON.parse(body || '{}');
+        if (parsed.method === 'aria2.getVersion' && parsed.params?.[0] === `token:${secret}`) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              id: parsed.id,
+              result: { version: '1.37.0', enabledFeatures: ['Async DNS', 'HTTPS'] },
+            })
+          );
+          return;
+        }
+        if (parsed.method === 'aria2.shutdown') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ id: parsed.id, result: 'OK' }));
+          setImmediate(() => {
+            srv.close(() => {
+              proc.killed = true;
+              proc.emit('exit', 0, null);
+            });
+          });
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ id: parsed.id, result: 'OK' }));
+      });
+    });
+    rpcServers.push(srv);
+    srv.listen(port, '127.0.0.1');
+
+    proc.kill = () => {
+      if (proc.killed) return true;
+      proc.killed = true;
+      srv.close(() => proc.emit('exit', 0, null));
+      return true;
+    };
+    return proc;
+  };
+
+  const mgr = createAria2Manager({
+    getUserDataPath: () => path.join(tmpRoot, 'userData'),
+    readSettings: () => settings,
+    writeSettings: (patch) => {
+      settings = { ...settings, ...patch };
+    },
+    platformOverride: 'linux',
+    archOverride: 'x64',
+    envOverride: {
+      PATH: binDir,
+      ELECTRON_RUN_AS_NODE: '1',
+      APPIMAGE: '/tmp/SecretArea.AppImage',
+      LD_LIBRARY_PATH: '/tmp/.mount_SecretAbc/usr/lib:/usr/lib/x86_64-linux-gnu',
+    },
+    disableSystemCandidates: true,
+    execFileFn: (file, args, opts, cb) => {
+      execCalls.push({ file, args, opts });
+      cb(null, 'aria2 version 1.37.0\nEnabled Features: Async DNS, HTTPS\n', '');
+    },
+    spawnFn: fakeSpawn,
+    fetchFn: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: 'release-1.37.0',
+        html_url: 'https://github.com/aria2/aria2/releases/tag/release-1.37.0',
+        assets: [],
+      }),
+    }),
+  });
+  t.after(() => mgr.shutdown());
+
+  const ipcHandlers = new Map();
+  const fakeIpcMain = {
+    handle: (channel, handler) => ipcHandlers.set(channel, handler),
+  };
+  let allowTrusted = true;
+  const isTrusted = () => allowTrusted;
+
+  const cm = createComponentManager({
+    readSettings: () => settings,
+    writeSettings: (patch) => {
+      settings = { ...settings, ...patch };
+    },
+    aria2Manager: mgr,
+    platformOverride: 'linux',
+    appVersionProvider: () => '1.0.0',
+  });
+  mgr.registerIpc(fakeIpcMain, isTrusted);
+  cm.registerIpc(fakeIpcMain, isTrusted);
+
+  assert.equal(ipcHandlers.has('aria2-setup:check'), true);
+  assert.equal(ipcHandlers.has('component-manager:check-one'), true);
+
+  // Untrusted IPC callers must fail closed
+  allowTrusted = false;
+  assert.equal(await ipcHandlers.get('component-manager:check-one')({}, { id: 'aria2', force: true }), null);
+  assert.equal(await ipcHandlers.get('aria2-setup:check')({}, { force: true }), null);
+  allowTrusted = true;
+
+  // Concurrent Check Status IPC clicks must spawn ONE daemon and transition component status to Ready
+  const checkOne = ipcHandlers.get('component-manager:check-one');
+  const [snap1, snap2] = await Promise.all([
+    checkOne({}, { id: 'aria2', force: true }),
+    checkOne({}, { id: 'aria2', force: true }),
+  ]);
+
+  assert.equal(spawnCalls.length, 1, 'Concurrent Check Status clicks must spawn only one aria2c process');
+  for (const snap of [snap1, snap2]) {
+    const ariaDto = snap.components.find((c) => c.id === 'aria2');
+    assert.equal(ariaDto.status, 'Ready');
+    assert.equal(ariaDto.installed, true);
+    assert.equal(ariaDto.healthy, true);
+    assert.equal(ariaDto.verified, true);
+    assert.equal(ariaDto.installedVersion, '1.37.0');
+    assert.equal(ariaDto.executablePath, symBin);
+    assert.equal(ariaDto.metadata.rpcReady, true);
+    assert.equal(ariaDto.metadata.rpcState, 'rpc_verified');
+  }
+
+  // Subsequent sequential Check Status reuses live daemon (still spawnCalls.length === 1)
+  const snap3 = await checkOne({}, { id: 'aria2', force: true });
+  assert.equal(spawnCalls.length, 1, 'Repeated Check Status clicks must reuse running aria2c daemon');
+  assert.equal(snap3.components.find((c) => c.id === 'aria2').verified, true);
+
+  // Inspect spawned child options: sanitized env, writable cwd, --no-conf=true, no --quiet=true
+  const firstSpawn = spawnCalls[0];
+  assert.equal(firstSpawn.args.includes('--no-conf=true'), true);
+  assert.equal(firstSpawn.args.includes('--quiet=true'), false);
+  assert.equal(firstSpawn.args.includes('--console-log-level=warn'), true);
+  assert.equal(firstSpawn.opts.cwd, downloadsDir);
+  assert.equal(firstSpawn.opts.env.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(firstSpawn.opts.env.LD_LIBRARY_PATH, '/usr/lib/x86_64-linux-gnu');
+  assert.ok(firstSpawn.opts.env.PATH.includes(binDir));
+
+  // Verify default Linux mode (disableSystemCandidates: false) injects standard PATH entries into child env
+  const prodEnvCalls = [];
+  const prodMgr = createAria2Manager({
+    getUserDataPath: () => path.join(tmpRoot, 'userData-prod-env'),
+    platformOverride: 'linux',
+    envOverride: { PATH: binDir },
+    execFileFn: (file, _args, opts, cb) => {
+      prodEnvCalls.push({ file, env: opts?.env });
+      cb(null, 'aria2 version 1.37.0\n', '');
+    },
+  });
+  t.after(() => prodMgr.shutdown());
+  await prodMgr.detectInstalledAria2();
+  assert.ok(prodEnvCalls.length >= 1);
+  assert.ok(prodEnvCalls[0].env.PATH.includes('/usr/bin'));
+  assert.ok(prodEnvCalls[0].env.PATH.includes('/usr/local/bin'));
+
+  // 2) Failure handling via Check Status: non-executable EACCES surfaces explicit error in UI snapshot
+  const badExecMgr = createAria2Manager({
+    getUserDataPath: () => path.join(tmpRoot, 'userData-eacces'),
+    platformOverride: 'linux',
+    envOverride: { PATH: binDir },
+    disableSystemCandidates: true,
+    execFileFn: (_file, _args, _opts, cb) => {
+      const err = new Error('spawn EACCES');
+      err.code = 'EACCES';
+      cb(err, '', '');
+    },
+    fetchFn: async () => ({ ok: false, status: 503 }),
+  });
+  t.after(() => badExecMgr.shutdown());
+
+  const cmEacces = createComponentManager({
+    readSettings: () => ({}),
+    aria2Manager: badExecMgr,
+    platformOverride: 'linux',
+    appVersionProvider: () => '1.0.0',
+  });
+  const eaccesSnap = await cmEacces.checkComponent('aria2', { force: true });
+  const eaccesDto = eaccesSnap.components.find((c) => c.id === 'aria2');
+  assert.equal(eaccesDto.status, 'Failed');
+  assert.equal(eaccesDto.healthy, false);
+  assert.match(eaccesDto.error || '', /EACCES|not executable/i);
+
+  // 3) Unexpected throw inside checkStatus is caught by componentManager and surfaced in UI error
+  const cmThrow = createComponentManager({
+    readSettings: () => ({}),
+    aria2Manager: {
+      getState: () => ({ stage: 'idle', installed: false, healthy: false }),
+      checkStatus: async () => {
+        throw new Error('Port allocator failed --rpc-secret=topsecretvalue');
+      },
+    },
+    platformOverride: 'linux',
+    appVersionProvider: () => '1.0.0',
+  });
+  const throwSnap = await cmThrow.checkComponent('aria2', { force: true });
+  const throwDto = throwSnap.components.find((c) => c.id === 'aria2');
+  assert.equal(throwDto.status, 'Failed');
+  assert.match(throwDto.error || '', /Port allocator failed/i);
+  assert.equal((throwDto.error || '').includes('topsecretvalue'), false);
+});
+
+
 
