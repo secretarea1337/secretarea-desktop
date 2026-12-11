@@ -2021,6 +2021,9 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         resolvedWinMB ??
         (toFiniteNumber(ctrl?.memoryTotal) ?? toFiniteNumber(ctrl?.vram));
 
+      const winExtraSensor =
+        isWindows && manufacturer ? winSensorsForGpu[manufacturer] || null : null;
+
       const util =
         nvMatch?.utilizationPercent ??
         drmMatch?.utilizationPercent ??

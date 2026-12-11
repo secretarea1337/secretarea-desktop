@@ -127,3 +127,81 @@ test('Honest sensor parsing returns null when sensors are missing instead of fab
   assert.equal(parsedSmi[0].temperatureCelsius, 51);
   assert.equal(parsedSmi[0].utilizationPercent, 31);
 });
+
+test('HardwareMonitor collectSnapshot handles non-empty GPU controller lists on darwin and win32 without ReferenceError', async () => {
+  const si = require('systeminformation');
+  const { createHardwareMonitor } = require('../electron/hardwareMonitor.cjs');
+
+  const origPlatformDesc = Object.getOwnPropertyDescriptor(process, 'platform');
+  const origMethods = {
+    cpu: si.cpu,
+    graphics: si.graphics,
+    memLayout: si.memLayout,
+    diskLayout: si.diskLayout,
+    networkInterfaces: si.networkInterfaces,
+    cpuCurrentSpeed: si.cpuCurrentSpeed,
+    cpuTemperature: si.cpuTemperature,
+    fsStats: si.fsStats,
+    networkStats: si.networkStats,
+    fsSize: si.fsSize,
+    battery: si.battery,
+  };
+
+  let fakePlatform = 'darwin';
+  let fakeControllers = [{ model: 'Apple M3 Pro', vendor: 'Apple', vram: 18432 }];
+  Object.defineProperty(process, 'platform', {
+    configurable: true,
+    get: () => fakePlatform,
+  });
+
+  si.cpu = async () => ({ manufacturer: 'Apple', brand: 'Apple M3 Pro', cores: 12, physicalCores: 12, speed: 3.5 });
+  si.graphics = async () => ({
+    controllers: fakeControllers,
+    displays: [{ model: 'Built-in Retina Display', currentResX: 3024, currentResY: 1964, main: true, builtin: true }],
+  });
+  si.memLayout = async () => [];
+  si.diskLayout = async () => [];
+  si.networkInterfaces = async () => [];
+  si.cpuCurrentSpeed = async () => ({ avg: 3.5 });
+  si.cpuTemperature = async () => ({ main: null });
+  si.fsStats = async () => null;
+  si.networkStats = async () => [];
+  si.fsSize = async () => [];
+  si.battery = async () => ({ hasBattery: false });
+
+  try {
+    fakePlatform = 'darwin';
+    fakeControllers = [{ model: 'Apple M3 Pro', vendor: 'Apple', vram: 18432 }];
+    const macHw = createHardwareMonitor({ getMainWindow: () => null });
+    try {
+      const macSnap = await macHw.start(1500);
+      assert.ok(macSnap);
+      assert.ok(macSnap.gpus.length >= 1);
+      assert.equal(macSnap.gpus[0].manufacturer, 'Apple');
+    } finally {
+      macHw.shutdown();
+    }
+
+    fakePlatform = 'win32';
+    fakeControllers = [
+      { model: 'NVIDIA GeForce RTX 4070', vendor: 'NVIDIA', vram: 12288 },
+      { model: 'Intel(R) UHD Graphics 770', vendor: 'Intel Corporation', vram: 2048 },
+    ];
+    const winHw = createHardwareMonitor({ getMainWindow: () => null });
+    try {
+      const winSnap = await winHw.start(1500);
+      assert.ok(winSnap);
+      assert.equal(winSnap.gpus.length, 2);
+      assert.equal(winSnap.gpus[0].manufacturer, 'NVIDIA');
+      assert.equal(winSnap.gpus[1].manufacturer, 'Intel');
+    } finally {
+      winHw.shutdown();
+    }
+  } finally {
+    Object.assign(si, origMethods);
+    if (origPlatformDesc) {
+      Object.defineProperty(process, 'platform', origPlatformDesc);
+    }
+  }
+});
+

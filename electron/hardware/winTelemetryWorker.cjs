@@ -186,6 +186,10 @@ function createWinTelemetryWorker({ platformOverride, spawnOverride } = {}) {
       }
     });
 
+    child.stdin?.on('error', () => {
+      // swallow broken pipe if PowerShell worker fails to spawn or exits early
+    });
+
     child.stderr?.on('data', () => {
       // swallow non-fatal CIM noise cleanly
     });
@@ -298,7 +302,7 @@ function createWinTelemetryWorker({ platformOverride, spawnOverride } = {}) {
       } catch {
         // ignore
       }
-      setTimeout(() => {
+      const killTimer = setTimeout(() => {
         if (!active.killed) {
           try {
             active.kill();
@@ -307,6 +311,7 @@ function createWinTelemetryWorker({ platformOverride, spawnOverride } = {}) {
           }
         }
       }, 220);
+      if (typeof killTimer.unref === 'function') killTimer.unref();
       proc = null;
       stdoutBuffer = '';
       rejectAllPending('worker destroyed');
@@ -330,7 +335,7 @@ function createWinTelemetryWorker({ platformOverride, spawnOverride } = {}) {
       } catch {
         // ignore
       }
-      setTimeout(() => {
+      const killTimer = setTimeout(() => {
         if (!active.killed) {
           try {
             active.kill();
@@ -339,6 +344,7 @@ function createWinTelemetryWorker({ platformOverride, spawnOverride } = {}) {
           }
         }
       }, 220);
+      if (typeof killTimer.unref === 'function') killTimer.unref();
       proc = null;
       stdoutBuffer = '';
       rejectAllPending('worker suspended');

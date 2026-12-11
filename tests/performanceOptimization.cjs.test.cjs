@@ -39,19 +39,23 @@ test('HardwareMonitor respects live interval updates, pauseForHidden, and resume
   assert.equal(hw.getRuntimeStats().intervalMs, 3000);
   assert.equal(hw.getRuntimeStats().pauseOnMinimize, true);
 
-  await hw.start(1500);
-  assert.equal(hw.isActive(), true);
-  hw.pauseForHidden();
-  assert.equal(hw.isActive(), false);
-  assert.equal(hw.getRuntimeStats().pausedByHide, true);
+  try {
+    await hw.start(1500);
+    assert.equal(hw.isActive(), true);
+    hw.pauseForHidden();
+    assert.equal(hw.isActive(), false);
+    assert.equal(hw.getRuntimeStats().pausedByHide, true);
 
-  hw.resumeFromHidden();
-  assert.equal(hw.isActive(), true);
-  assert.equal(hw.getRuntimeStats().pausedByHide, false);
+    hw.resumeFromHidden();
+    assert.equal(hw.isActive(), true);
+    assert.equal(hw.getRuntimeStats().pausedByHide, false);
 
-  hw.stop();
-  assert.equal(hw.isActive(), false);
-  assert.ok(emissions >= 0);
+    hw.stop();
+    assert.equal(hw.isActive(), false);
+    assert.ok(emissions >= 0);
+  } finally {
+    hw.shutdown();
+  }
 });
 
 test('HardwareMonitor suppresses redundant identical IPC snapshots while allowing meaningful deltas and 15s keepalives', () => {
@@ -89,13 +93,14 @@ test('HardwareMonitor suppresses redundant identical IPC snapshots while allowin
   w.destroy();
 });
 
-test('DownloadManager applies live performance config and supports minimize pause/resume', () => {
+test('DownloadManager applies live performance config and supports minimize pause/resume', async () => {
   const { createDownloadManager } = require('../electron/downloadManager.cjs');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sa-test-dm-perf-'));
   mockUserData = tmpDir;
 
+  let dm = null;
   try {
-    const dm = createDownloadManager({
+    dm = createDownloadManager({
       app: { getPath: () => tmpDir },
       shell: {},
       dialog: {},
@@ -137,7 +142,7 @@ test('DownloadManager applies live performance config and supports minimize paus
 
     dm.onWindowHidden();
     dm.onWindowShown();
-    dm.shutdown();
+    await dm.shutdown();
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -233,8 +238,9 @@ test('Rapid profile switching causes zero duplicate HardwareMonitor polling time
     return origClearInterval(id);
   };
 
+  let hw = null;
   try {
-    const hw = createHardwareMonitor({ getMainWindow: () => null });
+    hw = createHardwareMonitor({ getMainWindow: () => null });
     await hw.start(1500);
     assert.equal(activeTimers.size, 1);
 
@@ -263,6 +269,7 @@ test('Rapid profile switching causes zero duplicate HardwareMonitor polling time
     hw.stop();
     assert.equal(activeTimers.size, 0);
   } finally {
+    if (hw) hw.shutdown();
     globalThis.setInterval = origSetInterval;
     globalThis.clearInterval = origClearInterval;
   }
