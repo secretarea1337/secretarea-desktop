@@ -4,6 +4,7 @@ import {
   ChatTeardropText,
   Cpu,
   DownloadSimple,
+  Gauge,
   Gear,
   House,
   List,
@@ -127,6 +128,7 @@ export const Navbar = memo(function Navbar({
       count: activeDownloadsCount > 0 ? activeDownloadsCount : undefined,
     },
     { id: 'hardware', label: t.nav.hardwareMonitor, icon: Cpu },
+    { id: 'overlay', label: t.nav.overlay, icon: Gauge },
     { id: 'settings', label: t.nav.settings, icon: Gear },
   ];
 

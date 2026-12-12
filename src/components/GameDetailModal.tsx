@@ -24,6 +24,7 @@ import {
   HardDrive,
   HardDrives,
   Hash,
+  Info,
   Key,
   Lightning,
   LinkSimple,
@@ -49,14 +50,21 @@ import {
   Wrench,
   X,
 } from '@phosphor-icons/react';
-import type { DownloadTask, GameItem, MirrorLink, SheetCatalogData } from '../types';
+import type { ArabicDlcItem, DownloadTask, GameItem, MirrorLink, SheetCatalogData } from '../types';
 import { isTruthyFlag, resolveSheetRefItem, resolveStudiosForItem } from '../utils/parsers';
 import { evaluateCanRunGame } from '../services/canRunIt';
 import type { SystemHardwareSpecs } from '../services/systemSpecs';
 import { CanRunItHeroBadge, CanRunItPanel } from './CanRunItPanel';
 import { GameCover } from './GameCover';
 import { HypervisorGuideModal } from './HypervisorGuideModal';
-import { getSectionVisualMeta, SectionSourceBadge } from './SectionBadge';
+import {
+  getSectionVisualMeta,
+  Ps5Icon,
+  SecretAreaIcon,
+  SectionSourceBadge,
+  SteamIcon,
+  XboxIcon,
+} from './SectionBadge';
 import type { AppLanguage } from '../services/launcherSettings';
 import { getTranslations } from '../i18n/translations';
 import {
@@ -244,6 +252,7 @@ export function GameDetailModal({
       'Full Download',
       'MediaFire (Direct Link)',
       'Mega (Backup)',
+      'SecretArea',
       'FitGirl-Repacks',
       'DoDI-Repack',
       'Skidrow',
@@ -530,9 +539,12 @@ export function GameDetailModal({
 
     return (
       <div className="px-3 py-1.5 border-t border-red-200/90 dark:border-red-500/30 bg-red-50/95 dark:bg-[#2a1114] text-start">
-        <p className="text-[11.5px] sm:text-[12px] font-semibold leading-snug text-red-600 dark:text-red-400 whitespace-pre-line break-words">
-          {displayNote}
-        </p>
+        <div className="flex items-start gap-1.5">
+          <Warning className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0 mt-[2px]" />
+          <p className="text-[11.5px] sm:text-[12px] font-semibold leading-snug text-red-600 dark:text-red-400 whitespace-pre-line break-words min-w-0 flex-1">
+            {displayNote}
+          </p>
+        </div>
         {isLong && (
           <button
             type="button"
@@ -540,7 +552,7 @@ export function GameDetailModal({
               e.stopPropagation();
               toggleMirrorNoteExpanded(mirrorKey);
             }}
-            className="mt-1 inline-flex items-center text-[11px] font-bold text-red-700 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200 underline underline-offset-2 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-red-500 rounded-xs"
+            className="mt-1 ms-5 inline-flex items-center text-[11px] font-bold text-red-700 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200 underline underline-offset-2 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-red-500 rounded-xs"
           >
             {isExpanded ? t.seeLess : t.seeMore}
           </button>
@@ -2210,6 +2222,7 @@ export function GameDetailModal({
 
                 {groupedMirrors.map(({ groupName, links }) => {
                   const isActive = activeChannelFilter === groupName;
+                  const isSecretAreaGroup = groupName === 'SecretArea';
                   const TabIcon =
                     groupName === 'Magnet Link'
                       ? Magnet
@@ -2237,7 +2250,11 @@ export function GameDetailModal({
                           : 'bg-[var(--sa-bg-subsurface)] text-slate-700 border border-[var(--sa-border-subtle)] dark:text-[#b8c6d8] hover:border-[var(--sa-accent-ring)]'
                       }`}
                     >
-                      <TabIcon className="w-3.5 h-3.5 shrink-0" />
+                      {isSecretAreaGroup ? (
+                        <SecretAreaIcon className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <TabIcon className="w-3.5 h-3.5 shrink-0" />
+                      )}
                       <span>{groupName}</span>
                       <span
                         className={`font-mono-tabular text-[11px] ${
@@ -2404,6 +2421,7 @@ export function GameDetailModal({
                     const isMagnetChannel = groupName === 'Magnet Link';
                     const isFullDownloadChannel = groupName === 'Full Download';
                     const isMediaFireChannel = groupName === 'MediaFire (Direct Link)';
+                    const isSecretAreaChannel = groupName === 'SecretArea';
                     const isFeaturedDirect =
                       isMagnetChannel || isFullDownloadChannel || isMediaFireChannel;
 
@@ -2422,7 +2440,10 @@ export function GameDetailModal({
                       : HardDrives;
 
                     const shouldSpanFull =
-                      activeChannelFilter !== 'all' || isFeaturedDirect || visibleMirrors.length === 1;
+                      activeChannelFilter !== 'all' ||
+                      isFeaturedDirect ||
+                      (isSecretAreaChannel && links.length > 1) ||
+                      visibleMirrors.length === 1;
 
                     return (
                       <motion.div
@@ -2439,7 +2460,7 @@ export function GameDetailModal({
                         className={`rounded-[var(--sa-card-radius)] p-4 sm:p-5 border transition-colors space-y-3.5 ${
                           shouldSpanFull ? 'lg:col-span-2' : ''
                         } ${
-                          isFeaturedDirect
+                          isFeaturedDirect || isSecretAreaChannel
                             ? 'bg-[var(--sa-accent-soft)] border-[var(--sa-accent-ring)]'
                             : 'bg-[var(--sa-bg-subsurface)] border-[var(--sa-border-subtle)] hover:border-[var(--sa-accent-ring)]'
                         }`}
@@ -2448,12 +2469,16 @@ export function GameDetailModal({
                           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                             <span
                               className={`w-8 h-8 rounded-[var(--sa-card-inner-radius)] flex items-center justify-center shrink-0 ${
-                                isFeaturedDirect
+                                isFeaturedDirect || isSecretAreaChannel
                                   ? 'bg-[var(--sa-accent-soft)] text-[var(--sa-accent)] border border-[var(--sa-accent-ring)]'
                                   : 'bg-[var(--sa-bg-surface-solid)] text-slate-700 border border-[var(--sa-border-subtle)] dark:text-[#9cb0c9]'
                               }`}
                             >
-                              <ChannelIcon className="w-4 h-4" />
+                              {isSecretAreaChannel ? (
+                                <SecretAreaIcon className="w-5 h-5" />
+                              ) : (
+                                <ChannelIcon className="w-4 h-4" />
+                              )}
                             </span>
 
                             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
@@ -2480,62 +2505,291 @@ export function GameDetailModal({
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-start gap-2.5">
-                          {links.map((mirror, idx) => {
-                            const mirrorKey = `${groupName}-${idx}`;
-                            const isCopied = copiedMirrorKey === mirrorKey;
-                            const hasNote = Boolean(mirror.note);
-                            const isLongNote = Boolean(
-                              mirror.note &&
-                                (mirror.note.length > NOTE_TRUNCATE_LIMIT || mirror.note.includes('\n'))
-                            );
-                            const isNoteExpanded = expandedMirrorNotes.has(mirrorKey);
-                            const containerWidthClass = isNoteExpanded
-                              ? 'w-full'
-                              : isLongNote
-                              ? 'w-full sm:w-auto sm:max-w-[360px]'
-                              : hasNote
-                              ? 'w-full sm:w-auto sm:max-w-[320px]'
-                              : 'w-full sm:w-auto';
+                        {isSecretAreaChannel ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-3">
+                            {links.map((mirror, idx) => {
+                              const mirrorKey = `${groupName}-${idx}`;
+                              const isCopied = copiedMirrorKey === mirrorKey;
+                              const isOfficial = /^secretarea\s*0?1$/i.test(mirror.label.trim());
+                              const isLongNote = Boolean(
+                                mirror.note &&
+                                  (mirror.note.length > NOTE_TRUNCATE_LIMIT || mirror.note.includes('\n'))
+                              );
+                              const isNoteExpanded = expandedMirrorNotes.has(mirrorKey);
 
-                            if (mirror.isMagnet) {
+                              const safeHref = mirror.isMagnet
+                                ? /^magnet:\?[^\s"'<>“”‘’]+$/i.test(mirror.url.trim())
+                                  ? mirror.url.trim()
+                                  : '#'
+                                : isSafeExternalBrowserUrl(mirror.url)
+                                ? mirror.url.trim()
+                                : '#';
+
                               return (
                                 <div
                                   key={mirrorKey}
-                                  className={`${containerWidthClass} inline-flex flex-col rounded-[var(--sa-btn-radius)] overflow-hidden border ${
-                                    hasNote
-                                      ? 'border-red-300/85 dark:border-red-500/40'
-                                      : 'border-transparent'
-                                  } shadow-[0_8px_22px_var(--sa-accent-ring)] hover:-translate-y-0.5 transition-all duration-200`}
+                                  className="group flex flex-col rounded-[var(--sa-btn-radius)] overflow-hidden bg-[var(--sa-bg-surface-solid)] border border-[var(--sa-accent-ring)] hover:border-[var(--sa-accent)] shadow-xs hover:shadow-md transition-all duration-200"
+                                >
+                                  <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2.5">
+                                    {isDesktopApp && onStartDownload ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => onStartDownload(mirror, game)}
+                                        title={tr.downloads.detailStartInApp}
+                                        className="flex items-center gap-2.5 min-w-0 flex-1 text-start cursor-pointer"
+                                      >
+                                        <span className="w-9 h-9 rounded-[var(--sa-card-inner-radius)] bg-[var(--sa-accent-soft)] border border-[var(--sa-accent-ring)] flex items-center justify-center shrink-0">
+                                          <SecretAreaIcon className="w-6 h-6" />
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                          <span className="block text-[10px] font-bold uppercase tracking-[0.09em] text-[var(--sa-accent)]">
+                                            {mirror.isMagnet ? 'MAGNET LINK' : 'DIRECT DOWNLOAD'}
+                                          </span>
+                                          <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[13px] sm:text-[13.5px] font-bold text-slate-900 group-hover:text-[var(--sa-accent)] dark:text-white truncate transition-colors">
+                                              {mirror.label}
+                                            </span>
+                                            {isOfficial && (
+                                              <span className="px-1.5 py-0.5 rounded-[var(--sa-card-inner-radius)] bg-amber-100/90 text-amber-800 border border-amber-300/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/30 text-[9.5px] font-bold uppercase tracking-[0.06em] shrink-0">
+                                                {t.officialBadge}
+                                              </span>
+                                            )}
+                                          </span>
+                                        </span>
+                                      </button>
+                                    ) : (
+                                      <a
+                                        href={safeHref}
+                                        target={mirror.isMagnet ? undefined : '_blank'}
+                                        rel={mirror.isMagnet ? undefined : 'noopener noreferrer'}
+                                        onClick={() => onStartDownload?.(mirror, game)}
+                                        className="flex items-center gap-2.5 min-w-0 flex-1 text-start"
+                                      >
+                                        <span className="w-9 h-9 rounded-[var(--sa-card-inner-radius)] bg-[var(--sa-accent-soft)] border border-[var(--sa-accent-ring)] flex items-center justify-center shrink-0">
+                                          <SecretAreaIcon className="w-6 h-6" />
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                          <span className="block text-[10px] font-bold uppercase tracking-[0.09em] text-[var(--sa-accent)]">
+                                            {mirror.isMagnet ? 'MAGNET LINK' : 'DIRECT DOWNLOAD'}
+                                          </span>
+                                          <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[13px] sm:text-[13.5px] font-bold text-slate-900 group-hover:text-[var(--sa-accent)] dark:text-white truncate transition-colors">
+                                              {mirror.label}
+                                            </span>
+                                            {isOfficial && (
+                                              <span className="px-1.5 py-0.5 rounded-[var(--sa-card-inner-radius)] bg-amber-100/90 text-amber-800 border border-amber-300/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/30 text-[9.5px] font-bold uppercase tracking-[0.06em] shrink-0">
+                                                {t.officialBadge}
+                                              </span>
+                                            )}
+                                          </span>
+                                        </span>
+                                      </a>
+                                    )}
+
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {isLongNote && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            toggleMirrorNoteExpanded(mirrorKey);
+                                          }}
+                                          aria-label={isNoteExpanded ? t.seeLess : t.seeMore}
+                                          title={isNoteExpanded ? t.seeLess : t.seeMore}
+                                          className="w-7 h-7 rounded-full border border-red-300/80 dark:border-red-500/40 bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-500/20 transition-colors cursor-pointer"
+                                        >
+                                          <Info className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+
+                                      {isDesktopApp && onStartDownload ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => onStartDownload(mirror, game)}
+                                          aria-label={mirror.label}
+                                          title={tr.downloads.detailStartInApp}
+                                          className="w-8 h-8 rounded-full bg-[var(--sa-accent)] hover:bg-[var(--sa-accent-hover)] text-[var(--sa-accent-fg)] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                                        >
+                                          <DownloadSimple className="w-4 h-4" />
+                                        </button>
+                                      ) : (
+                                        <a
+                                          href={safeHref}
+                                          target={mirror.isMagnet ? undefined : '_blank'}
+                                          rel={mirror.isMagnet ? undefined : 'noopener noreferrer'}
+                                          onClick={() => onStartDownload?.(mirror, game)}
+                                          aria-label={mirror.label}
+                                          className="w-8 h-8 rounded-full bg-[var(--sa-accent)] hover:bg-[var(--sa-accent-hover)] text-[var(--sa-accent-fg)] flex items-center justify-center shadow-sm transition-colors"
+                                        >
+                                          <DownloadSimple className="w-4 h-4" />
+                                        </a>
+                                      )}
+
+                                      {isDesktopApp &&
+                                        !mirror.isMagnet &&
+                                        isSafeExternalBrowserUrl(mirror.url) && (
+                                          <a
+                                            href={mirror.url.trim()}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title={tr.downloads.detailOpenExternal}
+                                            aria-label={`${tr.downloads.detailOpenExternal}: ${mirror.label}`}
+                                            className="w-7 h-7 rounded-[var(--sa-card-inner-radius)] border border-[var(--sa-border-subtle)] flex items-center justify-center text-slate-400 hover:text-[var(--sa-accent)] hover:bg-[var(--sa-accent-soft)] transition-colors"
+                                          >
+                                            <ArrowSquareOut className="w-3.5 h-3.5" />
+                                          </a>
+                                        )}
+
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCopyMirrorUrl(mirrorKey, mirror.url)}
+                                        aria-label={`Copy ${mirror.label}`}
+                                        title={isCopied ? 'Copied' : 'Copy Link'}
+                                        className="w-7 h-7 rounded-[var(--sa-card-inner-radius)] border border-[var(--sa-border-subtle)] flex items-center justify-center text-slate-400 hover:text-[var(--sa-accent)] hover:bg-[var(--sa-accent-soft)] transition-colors cursor-pointer"
+                                      >
+                                        {isCopied ? (
+                                          <Check className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
+                                        ) : (
+                                          <Copy className="w-3.5 h-3.5" />
+                                        )}
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {renderMirrorNoteInsideButton(mirrorKey, mirror.note)}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-start gap-2.5">
+                            {links.map((mirror, idx) => {
+                              const mirrorKey = `${groupName}-${idx}`;
+                              const isCopied = copiedMirrorKey === mirrorKey;
+                              const hasNote = Boolean(mirror.note);
+                              const isLongNote = Boolean(
+                                mirror.note &&
+                                  (mirror.note.length > NOTE_TRUNCATE_LIMIT || mirror.note.includes('\n'))
+                              );
+                              const isNoteExpanded = expandedMirrorNotes.has(mirrorKey);
+                              const containerWidthClass = isNoteExpanded
+                                ? 'w-full'
+                                : isLongNote
+                                ? 'w-full sm:w-auto sm:max-w-[440px]'
+                                : hasNote
+                                ? 'w-full sm:w-auto sm:max-w-[400px]'
+                                : 'w-full sm:w-auto';
+
+                              if (mirror.isMagnet) {
+                                return (
+                                  <div
+                                    key={mirrorKey}
+                                    className={`${containerWidthClass} inline-flex flex-col rounded-[var(--sa-btn-radius)] overflow-hidden border ${
+                                      hasNote
+                                        ? 'border-red-300/85 dark:border-red-500/40'
+                                        : 'border-transparent'
+                                    } shadow-[0_8px_22px_var(--sa-accent-ring)] hover:-translate-y-0.5 transition-all duration-200`}
+                                  >
+                                    <div className="w-full inline-flex items-stretch">
+                                      {isDesktopApp && onStartDownload ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => onStartDownload(mirror, game)}
+                                          className="group relative overflow-hidden flex-1 inline-flex items-center justify-center gap-2.5 px-4 sm:px-5 py-2.5 bg-[var(--sa-accent)] hover:bg-[var(--sa-accent-hover)] text-[var(--sa-accent-fg)] text-[13px] font-semibold transition-colors cursor-pointer"
+                                        >
+                                          <span
+                                            aria-hidden="true"
+                                            className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent -skew-x-12 group-hover:translate-x-[360%] transition-transform duration-700 ease-out"
+                                          />
+                                          <Magnet className="w-4 h-4 shrink-0" />
+                                          <span className="truncate">{mirror.label}</span>
+                                          <DownloadSimple className="w-3.5 h-3.5 shrink-0 opacity-90 group-hover:translate-y-0.5 transition-transform" />
+                                        </button>
+                                      ) : (
+                                        <a
+                                          href={
+                                            /^magnet:\?[^\s"'<>“”‘’]+$/i.test(mirror.url.trim())
+                                              ? mirror.url.trim()
+                                              : '#'
+                                          }
+                                          onClick={() => onStartDownload?.(mirror, game)}
+                                          className="group relative overflow-hidden flex-1 inline-flex items-center justify-center gap-2.5 px-4 sm:px-5 py-2.5 bg-[var(--sa-accent)] hover:bg-[var(--sa-accent-hover)] text-[var(--sa-accent-fg)] text-[13px] font-semibold transition-colors"
+                                        >
+                                          <span
+                                            aria-hidden="true"
+                                            className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent -skew-x-12 group-hover:translate-x-[360%] transition-transform duration-700 ease-out"
+                                          />
+                                          <Magnet className="w-4 h-4 shrink-0" />
+                                          <span className="truncate">{mirror.label}</span>
+                                          <DownloadSimple className="w-3.5 h-3.5 shrink-0 opacity-90 group-hover:translate-y-0.5 transition-transform" />
+                                        </a>
+                                      )}
+
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCopyMirrorUrl(mirrorKey, mirror.url)}
+                                        aria-label={`Copy ${mirror.label}`}
+                                        title={isCopied ? 'Copied' : 'Copy Magnet Link'}
+                                        className="px-3 bg-[var(--sa-accent-hover)] hover:brightness-110 text-[var(--sa-accent-fg)] border-s border-white/20 flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
+                                      >
+                                        {isCopied ? (
+                                          <Check className="w-4 h-4 text-emerald-300" />
+                                        ) : (
+                                          <Copy className="w-4 h-4" />
+                                        )}
+                                      </button>
+                                    </div>
+
+                                    {renderMirrorNoteInsideButton(mirrorKey, mirror.note)}
+                                  </div>
+                                );
+                              }
+
+                              return (
+                                <div
+                                  key={mirrorKey}
+                                  className={`group ${containerWidthClass} inline-flex flex-col rounded-[var(--sa-btn-radius)] overflow-hidden bg-[var(--sa-bg-surface-solid)] border border-[var(--sa-border-subtle)] hover:border-[var(--sa-accent)] shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200`}
                                 >
                                   <div className="w-full inline-flex items-stretch">
                                     {isDesktopApp && onStartDownload ? (
                                       <button
                                         type="button"
                                         onClick={() => onStartDownload(mirror, game)}
-                                        className="group relative overflow-hidden flex-1 inline-flex items-center justify-center gap-2.5 px-4 sm:px-5 py-2.5 bg-[var(--sa-accent)] hover:bg-[var(--sa-accent-hover)] text-[var(--sa-accent-fg)] text-[13px] font-semibold transition-colors cursor-pointer"
+                                        title={tr.downloads.detailStartInApp}
+                                        className="flex-1 min-w-0 inline-flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[12.5px] sm:text-[13px] font-semibold text-slate-800 group-hover:text-[var(--sa-accent)] dark:text-[#e5e9f0] transition-colors cursor-pointer text-start"
                                       >
-                                        <span
-                                          aria-hidden="true"
-                                          className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent -skew-x-12 group-hover:translate-x-[360%] transition-transform duration-700 ease-out"
-                                        />
-                                        <Magnet className="w-4 h-4 shrink-0" />
-                                        <span className="truncate">{mirror.label}</span>
-                                        <DownloadSimple className="w-3.5 h-3.5 shrink-0 opacity-90 group-hover:translate-y-0.5 transition-transform" />
+                                        <span className="flex items-center gap-2 min-w-0">
+                                          <DownloadSimple className="w-3.5 h-3.5 text-[var(--sa-accent)] shrink-0 group-hover:translate-y-0.5 transition-transform duration-200" />
+                                          <span className="truncate">{mirror.label}</span>
+                                        </span>
+                                        <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[var(--sa-accent)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-200 shrink-0" />
                                       </button>
                                     ) : (
                                       <a
                                         href={isSafeExternalBrowserUrl(mirror.url) ? mirror.url.trim() : '#'}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
                                         onClick={() => onStartDownload?.(mirror, game)}
-                                        className="group relative overflow-hidden flex-1 inline-flex items-center justify-center gap-2.5 px-4 sm:px-5 py-2.5 bg-[var(--sa-accent)] hover:bg-[var(--sa-accent-hover)] text-[var(--sa-accent-fg)] text-[13px] font-semibold transition-colors"
+                                        className="flex-1 min-w-0 inline-flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[12.5px] sm:text-[13px] font-semibold text-slate-800 group-hover:text-[var(--sa-accent)] dark:text-[#e5e9f0] transition-colors"
                                       >
-                                        <span
-                                          aria-hidden="true"
-                                          className="pointer-events-none absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent -skew-x-12 group-hover:translate-x-[360%] transition-transform duration-700 ease-out"
-                                        />
-                                        <Magnet className="w-4 h-4 shrink-0" />
-                                        <span className="truncate">{mirror.label}</span>
-                                        <DownloadSimple className="w-3.5 h-3.5 shrink-0 opacity-90 group-hover:translate-y-0.5 transition-transform" />
+                                        <span className="flex items-center gap-2 min-w-0">
+                                          <DownloadSimple className="w-3.5 h-3.5 text-[var(--sa-accent)] shrink-0 group-hover:translate-y-0.5 transition-transform duration-200" />
+                                          <span className="truncate">{mirror.label}</span>
+                                        </span>
+                                        <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[var(--sa-accent)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-200 shrink-0" />
+                                      </a>
+                                    )}
+
+                                    {isDesktopApp && isSafeExternalBrowserUrl(mirror.url) && (
+                                      <a
+                                        href={mirror.url.trim()}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title={tr.downloads.detailOpenExternal}
+                                        aria-label={`${tr.downloads.detailOpenExternal}: ${mirror.label}`}
+                                        className="px-2.5 border-s border-[var(--sa-border-subtle)] flex items-center justify-center text-slate-400 hover:text-[var(--sa-accent)] hover:bg-[var(--sa-accent-soft)] transition-colors shrink-0"
+                                      >
+                                        <ArrowSquareOut className="w-3.5 h-3.5" />
                                       </a>
                                     )}
 
@@ -2543,13 +2797,13 @@ export function GameDetailModal({
                                       type="button"
                                       onClick={() => handleCopyMirrorUrl(mirrorKey, mirror.url)}
                                       aria-label={`Copy ${mirror.label}`}
-                                      title={isCopied ? 'Copied' : 'Copy Magnet Link'}
-                                      className="px-3 bg-[var(--sa-accent-hover)] hover:brightness-110 text-[var(--sa-accent-fg)] border-s border-white/20 flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
+                                      title={isCopied ? 'Copied' : 'Copy Link'}
+                                      className="px-2.5 border-s border-[var(--sa-border-subtle)] flex items-center justify-center text-slate-400 hover:text-[var(--sa-accent)] hover:bg-[var(--sa-accent-soft)] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sa-accent)]"
                                     >
                                       {isCopied ? (
-                                        <Check className="w-4 h-4 text-emerald-300" />
+                                        <Check className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
                                       ) : (
-                                        <Copy className="w-4 h-4" />
+                                        <Copy className="w-3.5 h-3.5" />
                                       )}
                                     </button>
                                   </div>
@@ -2557,76 +2811,9 @@ export function GameDetailModal({
                                   {renderMirrorNoteInsideButton(mirrorKey, mirror.note)}
                                 </div>
                               );
-                            }
-
-                            return (
-                              <div
-                                key={mirrorKey}
-                                className={`group ${containerWidthClass} inline-flex flex-col rounded-[var(--sa-btn-radius)] overflow-hidden bg-[var(--sa-bg-surface-solid)] border border-[var(--sa-border-subtle)] hover:border-[var(--sa-accent)] shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200`}
-                              >
-                                <div className="w-full inline-flex items-stretch">
-                                  {isDesktopApp && onStartDownload ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => onStartDownload(mirror, game)}
-                                      title={tr.downloads.detailStartInApp}
-                                      className="flex-1 min-w-0 inline-flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[12.5px] sm:text-[13px] font-semibold text-slate-800 group-hover:text-[var(--sa-accent)] dark:text-[#e5e9f0] transition-colors cursor-pointer text-start"
-                                    >
-                                      <span className="flex items-center gap-2 min-w-0">
-                                        <DownloadSimple className="w-3.5 h-3.5 text-[var(--sa-accent)] shrink-0 group-hover:translate-y-0.5 transition-transform duration-200" />
-                                        <span className="truncate">{mirror.label}</span>
-                                      </span>
-                                      <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[var(--sa-accent)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-200 shrink-0" />
-                                    </button>
-                                  ) : (
-                                    <a
-                                      href={isSafeExternalBrowserUrl(mirror.url) ? mirror.url.trim() : '#'}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={() => onStartDownload?.(mirror, game)}
-                                      className="flex-1 min-w-0 inline-flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[12.5px] sm:text-[13px] font-semibold text-slate-800 group-hover:text-[var(--sa-accent)] dark:text-[#e5e9f0] transition-colors"
-                                    >
-                                      <span className="flex items-center gap-2 min-w-0">
-                                        <DownloadSimple className="w-3.5 h-3.5 text-[var(--sa-accent)] shrink-0 group-hover:translate-y-0.5 transition-transform duration-200" />
-                                        <span className="truncate">{mirror.label}</span>
-                                      </span>
-                                      <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[var(--sa-accent)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-200 shrink-0" />
-                                    </a>
-                                  )}
-
-                                  {isDesktopApp && isSafeExternalBrowserUrl(mirror.url) && (
-                                    <a
-                                      href={mirror.url.trim()}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      title={tr.downloads.detailOpenExternal}
-                                      aria-label={`${tr.downloads.detailOpenExternal}: ${mirror.label}`}
-                                      className="px-2.5 border-s border-[var(--sa-border-subtle)] flex items-center justify-center text-slate-400 hover:text-[var(--sa-accent)] hover:bg-[var(--sa-accent-soft)] transition-colors shrink-0"
-                                    >
-                                      <ArrowSquareOut className="w-3.5 h-3.5" />
-                                    </a>
-                                  )}
-
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopyMirrorUrl(mirrorKey, mirror.url)}
-                                    aria-label={`Copy ${mirror.label}`}
-                                    title={isCopied ? 'Copied' : 'Copy Link'}
-                                    className="px-2.5 border-s border-[var(--sa-border-subtle)] flex items-center justify-center text-slate-400 hover:text-[var(--sa-accent)] hover:bg-[var(--sa-accent-soft)] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sa-accent)]"
-                                  >
-                                    {isCopied ? (
-                                      <Check className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
-                                    ) : (
-                                      <Copy className="w-3.5 h-3.5" />
-                                    )}
-                                  </button>
-                                </div>
-
-                                {renderMirrorNoteInsideButton(mirrorKey, mirror.note)}
-                              </div>
-                            );
-                          })}
-                        </div>
+                            })}
+                          </div>
+                        )}
                       </motion.div>
                     );
                   })}
@@ -2634,6 +2821,216 @@ export function GameDetailModal({
               </div>
             )}
           </motion.section>
+
+          {/* Arabic DLC Section (Directly Below Download Channels) */}
+          {(game.arabicDlcs || []).length > 0 && (() => {
+            const arabicDlcs = game.arabicDlcs || [];
+            const getPlatformUiMeta = (dlc: ArabicDlcItem) => {
+              switch (dlc.platform) {
+                case 'steam':
+                  return {
+                    tag: 'STEAM',
+                    icon: <SteamIcon className="w-4 h-4" />,
+                    iconClass:
+                      'bg-[#1b2838]/10 text-[#1b2838] border-[#1b2838]/20 dark:bg-[#66c0f4]/15 dark:text-[#66c0f4] dark:border-[#66c0f4]/30',
+                  };
+                case 'xbox':
+                  return {
+                    tag: 'XBOX',
+                    icon: <XboxIcon className="w-4 h-4" />,
+                    iconClass:
+                      'bg-[#107C10]/12 text-[#107C10] border-[#107C10]/25 dark:bg-[#6ee755]/15 dark:text-[#6ee755] dark:border-[#6ee755]/30',
+                  };
+                case 'playstation':
+                  return {
+                    tag: 'PLAYSTATION',
+                    icon: <Ps5Icon className="w-4 h-4" />,
+                    iconClass:
+                      'bg-[#0057b8]/12 text-[#0057b8] border-[#0057b8]/25 dark:bg-[#60a5fa]/15 dark:text-[#60a5fa] dark:border-[#60a5fa]/30',
+                  };
+                case 'secretarea':
+                default:
+                  return {
+                    tag: 'SECRETAREA',
+                    icon: <SecretAreaIcon className="w-5 h-5" />,
+                    iconClass:
+                      'bg-[var(--sa-accent-soft)] border-[var(--sa-accent-ring)]',
+                  };
+              }
+            };
+
+            return (
+              <motion.section
+                id="arabic-dlc"
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.38, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                className="sa-ps5-panel relative rounded-[var(--sa-card-radius)] p-4 sm:p-6 lg:p-7 bg-[var(--sa-bg-surface-solid)] border border-[var(--sa-border-subtle)] shadow-[0_14px_42px_rgba(15,23,42,0.06)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)] space-y-5 overflow-hidden"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-500 via-[var(--sa-accent)] to-transparent"
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="sa-icon-badge w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center shrink-0 !bg-emerald-500/10 !border-emerald-500/25">
+                      <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                    </div>
+                    <h2 className="font-display text-[16px] sm:text-[18px] lg:text-[19px] font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+                      {t.arabicDlc}
+                    </h2>
+                  </div>
+
+                  <span className="px-2.5 py-1 rounded-[var(--sa-btn-radius)] bg-emerald-500/10 border border-emerald-500/25 text-[11.5px] font-bold font-mono-tabular text-emerald-700 dark:text-emerald-300">
+                    {arabicDlcs.length}{' '}
+                    {arabicDlcs.length === 1 ? t.packageSingular : t.packagePlural}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+                  {arabicDlcs.map((dlc) => {
+                    const meta = getPlatformUiMeta(dlc);
+                    const dlcKey = `arabic-dlc-${dlc.id}`;
+                    const isCopied = copiedMirrorKey === dlcKey;
+                    const dlcMirror: MirrorLink = {
+                      label: `${dlc.label} (${meta.tag})`,
+                      group: 'Arabic DLC',
+                      url: dlc.url,
+                      isMagnet: dlc.isMagnet,
+                      ...(dlc.note ? { note: dlc.note } : {}),
+                    };
+
+                    const safeDlcHref = dlc.isMagnet
+                      ? /^magnet:\?[^\s"'<>“”‘’]+$/i.test(dlc.url.trim())
+                        ? dlc.url.trim()
+                        : '#'
+                      : isSafeExternalBrowserUrl(dlc.url)
+                      ? dlc.url.trim()
+                      : '#';
+
+                    return (
+                      <div
+                        key={dlc.id}
+                        className="group flex flex-col rounded-[var(--sa-btn-radius)] overflow-hidden bg-[var(--sa-bg-subsurface)] border border-[var(--sa-border-subtle)] hover:border-[var(--sa-accent)] shadow-xs hover:shadow-md transition-all duration-200"
+                      >
+                        <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2.5">
+                          {isDesktopApp && onStartDownload ? (
+                            <button
+                              type="button"
+                              onClick={() => onStartDownload(dlcMirror, game)}
+                              title={tr.downloads.detailStartInApp}
+                              className="flex items-center gap-2.5 min-w-0 flex-1 text-start cursor-pointer"
+                            >
+                              <span
+                                className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 ${meta.iconClass}`}
+                              >
+                                {meta.icon}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[10px] font-bold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
+                                  {t.arabicDlc}
+                                </span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[13px] sm:text-[13.5px] font-bold text-slate-900 group-hover:text-[var(--sa-accent)] dark:text-white truncate transition-colors">
+                                    {dlc.label}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded-[var(--sa-card-inner-radius)] bg-amber-100/90 text-amber-800 border border-amber-300/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/30 text-[9.5px] font-bold uppercase tracking-[0.06em] shrink-0">
+                                    {meta.tag}
+                                  </span>
+                                </span>
+                              </span>
+                            </button>
+                          ) : (
+                            <a
+                              href={safeDlcHref}
+                              target={dlc.isMagnet ? undefined : '_blank'}
+                              rel={dlc.isMagnet ? undefined : 'noopener noreferrer'}
+                              onClick={() => onStartDownload?.(dlcMirror, game)}
+                              className="flex items-center gap-2.5 min-w-0 flex-1 text-start"
+                            >
+                              <span
+                                className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 ${meta.iconClass}`}
+                              >
+                                {meta.icon}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[10px] font-bold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
+                                  {t.arabicDlc}
+                                </span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[13px] sm:text-[13.5px] font-bold text-slate-900 group-hover:text-[var(--sa-accent)] dark:text-white truncate transition-colors">
+                                    {dlc.label}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded-[var(--sa-card-inner-radius)] bg-amber-100/90 text-amber-800 border border-amber-300/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/30 text-[9.5px] font-bold uppercase tracking-[0.06em] shrink-0">
+                                    {meta.tag}
+                                  </span>
+                                </span>
+                              </span>
+                            </a>
+                          )}
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isDesktopApp && onStartDownload ? (
+                              <button
+                                type="button"
+                                onClick={() => onStartDownload(dlcMirror, game)}
+                                aria-label={dlc.label}
+                                title={tr.downloads.detailStartInApp}
+                                className="w-8 h-8 rounded-full bg-[var(--sa-bg-surface-solid)] border border-[var(--sa-border-subtle)] hover:border-[var(--sa-accent)] text-slate-700 hover:text-[var(--sa-accent)] dark:text-[#dce4ee] flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <DownloadSimple className="w-4 h-4" />
+                              </button>
+                            ) : (
+                              <a
+                                href={safeDlcHref}
+                                target={dlc.isMagnet ? undefined : '_blank'}
+                                rel={dlc.isMagnet ? undefined : 'noopener noreferrer'}
+                                onClick={() => onStartDownload?.(dlcMirror, game)}
+                                aria-label={dlc.label}
+                                className="w-8 h-8 rounded-full bg-[var(--sa-bg-surface-solid)] border border-[var(--sa-border-subtle)] hover:border-[var(--sa-accent)] text-slate-700 hover:text-[var(--sa-accent)] dark:text-[#dce4ee] flex items-center justify-center transition-colors"
+                              >
+                                <DownloadSimple className="w-4 h-4" />
+                              </a>
+                            )}
+
+                            {isDesktopApp && !dlc.isMagnet && isSafeExternalBrowserUrl(dlc.url) && (
+                              <a
+                                href={dlc.url.trim()}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={tr.downloads.detailOpenExternal}
+                                aria-label={`${tr.downloads.detailOpenExternal}: ${dlc.label}`}
+                                className="w-7 h-7 rounded-[var(--sa-card-inner-radius)] border border-[var(--sa-border-subtle)] flex items-center justify-center text-slate-400 hover:text-[var(--sa-accent)] hover:bg-[var(--sa-accent-soft)] transition-colors"
+                              >
+                                <ArrowSquareOut className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => handleCopyMirrorUrl(dlcKey, dlc.url)}
+                              aria-label={`Copy ${dlc.label}`}
+                              title={isCopied ? 'Copied' : 'Copy Link'}
+                              className="w-7 h-7 rounded-[var(--sa-card-inner-radius)] border border-[var(--sa-border-subtle)] flex items-center justify-center text-slate-400 hover:text-[var(--sa-accent)] hover:bg-[var(--sa-accent-soft)] transition-colors cursor-pointer"
+                            >
+                              {isCopied ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {renderMirrorNoteInsideButton(dlcKey, dlc.note)}
+                      </div>
+                    );
+                  })}
+                </div>
+              </motion.section>
+            );
+          })()}
 
           {/* Recommended For You: Same Genres Auto-Slide (No Scrollbar, Button + Auto Controls; omitted on SteamTools) */}
           {!isSteamTools && recommendedGames.length > 0 && (

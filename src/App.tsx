@@ -28,6 +28,7 @@ import type {
   HardwareMonitorSnapshot,
   LibrarySectionTab,
   MirrorLink,
+  OverlayRuntimeState,
   PerformanceAdvancedSettings,
   PerformanceMode,
   PrimarySection,
@@ -75,6 +76,11 @@ const DownloadsView = lazy(() =>
 );
 const HardwareMonitorView = lazy(() =>
   import('./components/HardwareMonitorView').then((m) => ({ default: m.HardwareMonitorView }))
+);
+const PerformanceOverlayView = lazy(() =>
+  import('./components/overlay/PerformanceOverlayView').then((m) => ({
+    default: m.PerformanceOverlayView,
+  }))
 );
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
@@ -138,6 +144,7 @@ import {
   QBIT_OFFICIAL_DOWNLOAD_URL,
 } from './services/qbitSetup';
 import { getDesktopHardwareMonitorBridge } from './services/hardwareMonitor';
+import { getDesktopOverlayBridge } from './services/overlayService';
 import {
   ARIA2_OFFICIAL_RELEASES_URL,
   createWebFallbackComponentSnapshot,
@@ -301,13 +308,16 @@ function computeCatalogTabSignature(items: GameItem[]): string {
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
     const mirrorsSig = (item.mirrors || [])
-      .map((m) => `${m.label}:${m.url}:${m.note || ''}`)
+      .map((m) => `${m.group}:${m.label}:${m.url}:${m.note || ''}`)
+      .join(',');
+    const dlcsSig = (item.arabicDlcs || [])
+      .map((d) => `${d.id}:${d.label}:${d.url}:${d.note || ''}`)
       .join(',');
     const rawEntriesSig = Object.entries(item.rawFields || {})
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([k, v]) => `${k}=${v}`)
       .join('&');
-    const token = `${item.id}|${item.name}|${item.version}|${item.coverImage}|${mirrorsSig}|${item.dateAdded}|${item.repackSize}|${item.originalSize}|${item.repackBy}|${item.genresRaw}|${item.languages}|${item.category}|${item.isPinned ? 1 : 0}|${item.isFree ? 1 : 0}|${item.description}|${item.trailerUrl}|${item.parsedRequirements?.raw || ''}|${(item.parsedSteps || []).join('|')}|${rawEntriesSig}`;
+    const token = `${item.id}|${item.name}|${item.version}|${item.coverImage}|${mirrorsSig}|${dlcsSig}|${item.dateAdded}|${item.repackSize}|${item.originalSize}|${item.repackBy}|${item.genresRaw}|${item.languages}|${item.category}|${item.isPinned ? 1 : 0}|${item.isFree ? 1 : 0}|${item.description}|${item.trailerUrl}|${item.parsedRequirements?.raw || ''}|${(item.parsedSteps || []).join('|')}|${rawEntriesSig}`;
     for (let j = 0; j < token.length; j += 1) {
       hash = ((hash << 5) - hash + token.charCodeAt(j)) | 0;
     }
@@ -384,6 +394,7 @@ export default function App() {
   const downloadsBridge = useMemo(() => getDesktopDownloadsBridge(), []);
   const qbitSetupBridge = useMemo(() => getDesktopQbitSetupBridge(), []);
   const hardwareMonitorBridge = useMemo(() => getDesktopHardwareMonitorBridge(), []);
+  const overlayBridge = useMemo(() => getDesktopOverlayBridge(), []);
   const componentBridge = useMemo(() => getDesktopComponentManagerBridge(), []);
   const [desktopUpdateState, setDesktopUpdateState] = useState<DesktopUpdateState | null>(null);
   const [isUpdaterModalOpen, setIsUpdaterModalOpen] = useState(false);
@@ -411,6 +422,7 @@ export default function App() {
   const [isQbitSetupModalOpen, setIsQbitSetupModalOpen] = useState(false);
   const hasAutoPromptedQbitRef = useRef(false);
   const [hardwareSnapshot, setHardwareSnapshot] = useState<HardwareMonitorSnapshot | null>(null);
+  const [overlayRuntimeState, setOverlayRuntimeState] = useState<OverlayRuntimeState | null>(null);
   const [componentSnapshot, setComponentSnapshot] = useState<ComponentManagerSnapshot>(() =>
     createWebFallbackComponentSnapshot()
   );
@@ -840,6 +852,22 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [hardwareMonitorBridge]);
+
+  // Sync Performance Overlay state from lightweight background service
+  useEffect(() => {
+    if (!overlayBridge) return;
+    let active = true;
+    void overlayBridge.getState().then((state) => {
+      if (active && state) setOverlayRuntimeState(state);
+    });
+    const unsubscribe = overlayBridge.onStateChange((state) => {
+      if (active && state) setOverlayRuntimeState(state);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [overlayBridge]);
 
   // Sync unified ComponentManager snapshot (qBittorrent, aria2)
   useEffect(() => {
@@ -2625,11 +2653,24 @@ export default function App() {
       if (prev) {
         const sameEntry = catalog[prev.tab]?.find((x) => x.id === prev.id);
         if (sameEntry) {
+          const prevMirrorsSig = (prev.mirrors || [])
+            .map((m) => `${m.group}:${m.label}:${m.url}:${m.note || ''}`)
+            .join('|');
+          const nextMirrorsSig = (sameEntry.mirrors || [])
+            .map((m) => `${m.group}:${m.label}:${m.url}:${m.note || ''}`)
+            .join('|');
+          const prevDlcsSig = (prev.arabicDlcs || [])
+            .map((d) => `${d.id}:${d.label}:${d.url}:${d.note || ''}`)
+            .join('|');
+          const nextDlcsSig = (sameEntry.arabicDlcs || [])
+            .map((d) => `${d.id}:${d.label}:${d.url}:${d.note || ''}`)
+            .join('|');
           const isUnchanged =
             prev.name === sameEntry.name &&
             prev.version === sameEntry.version &&
             prev.description === sameEntry.description &&
-            prev.mirrors.length === sameEntry.mirrors.length &&
+            prevMirrorsSig === nextMirrorsSig &&
+            prevDlcsSig === nextDlcsSig &&
             prev.parsedSteps.length === sameEntry.parsedSteps.length &&
             prev.parsedTools.length === sameEntry.parsedTools.length &&
             prev.rawFields.gameId === sameEntry.rawFields.gameId &&
@@ -3321,6 +3362,19 @@ export default function App() {
               language={launcherSettings.language}
               snapshot={hardwareSnapshot}
               effectivePerformance={effectivePerformance}
+              onOpenOverlay={() => setActiveSection('overlay')}
+            />
+          )}
+
+          {activeSection === 'overlay' && (
+            <PerformanceOverlayView
+              isDesktopApp={isDesktopApp}
+              language={launcherSettings.language}
+              hardwareSnapshot={hardwareSnapshot}
+              runtimeState={overlayRuntimeState}
+              onUpdateRuntimeState={setOverlayRuntimeState}
+              onSyncStartWithOs={handleToggleStartWithComputer}
+              onNotify={notify}
             />
           )}
 

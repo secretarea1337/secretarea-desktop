@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, shell, session, Tray, nativeImage, nativeTheme, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, session, Tray, nativeImage, nativeTheme, powerMonitor, screen, globalShortcut } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -17,6 +17,7 @@ const { createQbitSetupManager } = require('./qbitSetupManager.cjs');
 const { createAria2Manager } = require('./aria2Manager.cjs');
 const { createComponentManager, SETUP_SCHEMA_VERSION } = require('./componentManager.cjs');
 const { createHardwareMonitor } = require('./hardwareMonitor.cjs');
+const { createOverlayManager } = require('./overlay/overlayManager.cjs');
 const { isRealUserMount } = require('./hardware/platformTelemetry.cjs');
 const {
   detectOsMetadata,
@@ -55,6 +56,7 @@ let qbitSetupManager = null;
 let aria2Manager = null;
 let componentManager = null;
 let hardwareMonitor = null;
+let overlayManager = null;
 
 function readPackageVersion() {
   if (app.isPackaged) {
@@ -1251,6 +1253,11 @@ function stopNonDownloadSubsystemsSync() {
   isQuitting = true;
   clearStartupDeferredTimers();
   try {
+    if (overlayManager) overlayManager.shutdown();
+  } catch {
+    // ignore
+  }
+  try {
     if (hardwareMonitor) hardwareMonitor.shutdown();
   } catch {
     // ignore
@@ -1327,8 +1334,122 @@ function getLinuxAutostartDesktopPath() {
   return path.join(xdgConfigHome, 'autostart', 'secretarea.desktop');
 }
 
+function buildTrayMenuTemplate() {
+  const ovState = overlayManager?.getRuntimeState?.() || null;
+  const ovEnabled = Boolean(ovState?.config?.enabled);
+  const ovVisible = Boolean(ovState?.config?.visible);
+  const ovPaused = Boolean(ovState?.monitoringPaused);
+  const ovMode = ovState?.config?.behavior?.mode || 'desktop';
+  const profiles = Array.isArray(ovState?.config?.profiles) ? ovState.config.profiles : [];
+  const activeProfileId = ovState?.config?.activeProfileId || '';
+
+  const template = [
+    {
+      label: 'Open SecretArea',
+      click: () => showAndFocusMainWindow(),
+    },
+    { type: 'separator' },
+    {
+      label: ovEnabled ? 'Disable Performance Overlay' : 'Enable Performance Overlay',
+      click: () => {
+        if (overlayManager) {
+          overlayManager.setEnabled(!ovEnabled);
+        }
+      },
+    },
+  ];
+
+  if (ovEnabled) {
+    template.push(
+      {
+        label: ovVisible ? 'Hide Overlay' : 'Show Overlay',
+        click: () => overlayManager?.toggleVisibility?.(),
+      },
+      {
+        label: ovPaused ? 'Resume Hardware Monitoring' : 'Pause Hardware Monitoring',
+        click: () => overlayManager?.togglePauseMonitoring?.(),
+      },
+      {
+        label: 'Overlay Mode',
+        submenu: [
+          {
+            label: 'In-Game Overlay (Auto Detect)',
+            type: 'radio',
+            checked: ovMode === 'in-game',
+            click: () => overlayManager?.setMode?.('in-game'),
+          },
+          {
+            label: 'Desktop Overlay',
+            type: 'radio',
+            checked: ovMode === 'desktop',
+            click: () => overlayManager?.setMode?.('desktop'),
+          },
+          {
+            label: 'Both (In-Game & Desktop)',
+            type: 'radio',
+            checked: ovMode === 'both',
+            click: () => overlayManager?.setMode?.('both'),
+          },
+        ],
+      }
+    );
+    if (profiles.length > 0) {
+      template.push({
+        label: 'Overlay Profile',
+        submenu: profiles.map((p) => ({
+          label: p.name,
+          type: 'radio',
+          checked: p.id === activeProfileId,
+          click: () => overlayManager?.switchProfile?.(p.id),
+        })),
+      });
+    }
+    template.push({
+      label: 'Stop Overlay Background Service',
+      click: () => overlayManager?.exitBackgroundService?.(),
+    });
+  }
+
+  template.push(
+    { type: 'separator' },
+    {
+      label: 'Exit SecretArea Completely',
+      click: () => performFullAppShutdown(),
+    }
+  );
+  return template;
+}
+
+function refreshSystemTrayMenu() {
+  if (!appTray || appTray.isDestroyed()) return;
+  try {
+    appTray.setContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate()));
+  } catch {
+    // ignore tray menu rebuild error
+  }
+}
+
+function syncTrayLifecycleForSettings() {
+  const persisted = readDesktopLauncherSettings();
+  const shouldKeepTray =
+    persisted.startWithComputer ||
+    persisted.closeBehavior === 'minimize-to-tray' ||
+    isTrayLaunchRequested() ||
+    Boolean(overlayManager?.shouldKeepBackgroundAlive?.());
+
+  if (shouldKeepTray) {
+    ensureSystemTray();
+    refreshSystemTrayMenu();
+  } else {
+    destroySystemTray();
+  }
+}
+
 function ensureSystemTray() {
-  if (appTray && !appTray.isDestroyed()) return appTray;
+  if (appTray && !appTray.isDestroyed()) {
+    refreshSystemTrayMenu();
+    return appTray;
+  }
   const iconPath = resolveAppIcon();
   let trayImg = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
   if (!trayImg.isEmpty()) {
@@ -1338,20 +1459,7 @@ function ensureSystemTray() {
   try {
     appTray = new Tray(trayImg);
     appTray.setToolTip('SecretArea');
-
-    const contextMenu = Menu.buildFromTemplate([
-      {
-        label: 'Open SecretArea',
-        click: () => showAndFocusMainWindow(),
-      },
-      { type: 'separator' },
-      {
-        label: 'Exit SecretArea Completely',
-        click: () => performFullAppShutdown(),
-      },
-    ]);
-
-    appTray.setContextMenu(contextMenu);
+    refreshSystemTrayMenu();
     appTray.on('click', () => showAndFocusMainWindow());
     appTray.on('double-click', () => showAndFocusMainWindow());
     return appTray;
@@ -1475,24 +1583,14 @@ function getDesktopSettingsPayload() {
 function applyStartWithComputerSetting(enabled) {
   writeDesktopLauncherSettings({ startWithComputer: enabled });
   syncLoginItemWithOs(enabled);
-  const current = readDesktopLauncherSettings();
-  if (enabled || current.closeBehavior === 'minimize-to-tray') {
-    ensureSystemTray();
-  } else if (!isTrayLaunchRequested()) {
-    destroySystemTray();
-  }
+  syncTrayLifecycleForSettings();
   return getDesktopSettingsPayload();
 }
 
 function applyCloseBehaviorSetting(rawBehavior) {
   const closeBehavior = rawBehavior === 'minimize-to-tray' ? 'minimize-to-tray' : 'exit';
   writeDesktopLauncherSettings({ closeBehavior });
-  const current = readDesktopLauncherSettings();
-  if (closeBehavior === 'minimize-to-tray' || current.startWithComputer) {
-    ensureSystemTray();
-  } else if (!isTrayLaunchRequested()) {
-    destroySystemTray();
-  }
+  syncTrayLifecycleForSettings();
   return getDesktopSettingsPayload();
 }
 
@@ -2410,7 +2508,7 @@ function createWindow(options = {}) {
 
   const handleWindowBackgrounded = () => {
     if (!activePerfConfig.pauseBackgroundWhenMinimized) return;
-    if (hardwareMonitor) {
+    if (hardwareMonitor && !overlayManager?.isMonitoringNeeded?.()) {
       hardwareMonitor.pauseForHidden();
     }
     if (downloadManager && typeof downloadManager.onWindowHidden === 'function') {
@@ -2419,6 +2517,7 @@ function createWindow(options = {}) {
   };
 
   const handleWindowForegrounded = () => {
+    overlayManager?.onMainWindowShown?.();
     if (hardwareMonitor) {
       const hwStats = hardwareMonitor.getRuntimeStats();
       if (hwStats?.pausedByHide) {
@@ -2445,6 +2544,11 @@ function createWindow(options = {}) {
         event.preventDefault();
         mainWindow?.hide();
       }
+      return;
+    }
+    if (!isQuitting && overlayManager?.shouldKeepBackgroundAlive?.()) {
+      // Allow mainWindow to close to free React/Vite renderer RAM while keeping lightweight overlay + tray alive
+      ensureSystemTray();
     }
   });
 
@@ -2474,15 +2578,17 @@ function createWindow(options = {}) {
   }
 
   mainWindow.on('closed', () => {
-    if (hardwareMonitor) {
+    mainWindow = null;
+    overlayManager?.onMainWindowClosed?.();
+    if (hardwareMonitor && !overlayManager?.isMonitoringNeeded?.()) {
       hardwareMonitor.stop();
     }
-    mainWindow = null;
   });
 
   if (downloadManager && typeof downloadManager.onWindowCreated === 'function') {
     downloadManager.onWindowCreated();
   }
+  overlayManager?.onMainWindowShown?.();
 }
 
 app.on('second-instance', () => {
@@ -2732,8 +2838,38 @@ app.whenReady().then(async () => {
 
   hardwareMonitor = createHardwareMonitor({
     getMainWindow: () => mainWindow,
+    onSnapshot: (snap) => {
+      overlayManager?.onHardwareSnapshot?.(snap);
+    },
   });
   hardwareMonitor.registerIpc(ipcMain, isTrustedSender);
+
+  overlayManager = createOverlayManager({
+    electronApp: app,
+    BrowserWindowCtor: BrowserWindow,
+    screenApi: screen,
+    globalShortcutApi: globalShortcut,
+    getMainWindow: () => mainWindow,
+    getUserDataPath: () => app.getPath('userData'),
+    hardwareMonitor,
+    syncStartWithOs: (enabled) => {
+      applyStartWithComputerSetting(Boolean(enabled));
+    },
+    onTraySyncNeeded: () => {
+      syncTrayLifecycleForSettings();
+    },
+    onBackgroundExited: () => {
+      const persistedNow = readDesktopLauncherSettings();
+      const stayInTray = persistedNow.closeBehavior === 'minimize-to-tray';
+      if ((!mainWindow || mainWindow.isDestroyed()) && !stayInTray && process.platform !== 'darwin') {
+        destroySystemTray();
+        app.quit();
+      } else {
+        syncTrayLifecycleForSettings();
+      }
+    },
+  });
+  overlayManager.registerIpc(ipcMain, isTrustedSender);
 
   const dealsCredentialsManager = createDealsCredentialsManager({
     getUserDataPath: () => app.getPath('userData'),
@@ -2758,6 +2894,8 @@ app.whenReady().then(async () => {
     applyPerformanceConfigToSubsystems(DEFAULT_DESKTOP_PERF_CONFIG);
   }
 
+  overlayManager.init();
+
   // Stagger background dependency/release checks cleanly so startup avoids concurrent subprocess + network spikes
   const qbitDelayMs = activePerfConfig.deferBackgroundChecks ? 3500 : 800;
   const aria2DelayMs = activePerfConfig.deferBackgroundChecks ? 5000 : 1150;
@@ -2776,9 +2914,7 @@ app.whenReady().then(async () => {
   );
 
   const launchInTray = isTrayLaunchRequested();
-  if (persisted.startWithComputer || persisted.closeBehavior === 'minimize-to-tray' || launchInTray) {
-    ensureSystemTray();
-  }
+  syncTrayLifecycleForSettings();
 
   createWindow({ startHidden: launchInTray });
 
@@ -2831,7 +2967,8 @@ app.on('before-quit', (event) => {
 app.on('window-all-closed', () => {
   const persisted = readDesktopLauncherSettings();
   const stayInTray = !isQuitting && persisted.closeBehavior === 'minimize-to-tray' && appTray && !appTray.isDestroyed();
-  if (process.platform !== 'darwin' && !stayInTray) {
+  const keepOverlayBg = !isQuitting && Boolean(overlayManager?.shouldKeepBackgroundAlive?.());
+  if (process.platform !== 'darwin' && !stayInTray && !keepOverlayBg) {
     app.quit();
   }
 });

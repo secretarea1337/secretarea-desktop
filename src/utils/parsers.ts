@@ -1,4 +1,6 @@
 import type {
+  ArabicDlcItem,
+  ArabicDlcPlatform,
   GameItem,
   MirrorLink,
   ParsedRequirements,
@@ -519,9 +521,99 @@ function cleanMirrorNote(raw: string): string | undefined {
     }
   }
 
-  // Also strip lone stray leading/trailing outer straight quotes if user typed e.g. 'Note without closing
+  // Strip unmatched stray outer double/curly quotes if a user accidentally omitted one quote
+  const outerChars = ['"', '“', '”'];
+  if (trimmed.length >= 2 && outerChars.includes(trimmed[0]) && !outerChars.includes(trimmed[trimmed.length - 1])) {
+    if (!outerChars.some((c) => trimmed.slice(1).includes(c))) {
+      trimmed = trimmed.slice(1).trim();
+    }
+  } else if (
+    trimmed.length >= 2 &&
+    outerChars.includes(trimmed[trimmed.length - 1]) &&
+    !outerChars.includes(trimmed[0])
+  ) {
+    if (!outerChars.some((c) => trimmed.slice(0, -1).includes(c))) {
+      trimmed = trimmed.slice(0, -1).trim();
+    }
+  }
+
   trimmed = trimmed.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   return trimmed || undefined;
+}
+
+interface ParsedCellLink {
+  url: string;
+  isMagnet: boolean;
+  note?: string;
+}
+
+function parseLinkCellEntries(rawValue: unknown): ParsedCellLink[] {
+  if (typeof rawValue !== 'string' || !rawValue.trim()) return [];
+  const trimmedRaw = rawValue.trim();
+
+  if (/magnet:\?/i.test(trimmedRaw)) {
+    const magnetRegex = /magnet:\?[^\s"'<>“”‘’]+/gi;
+    const matches = Array.from(trimmedRaw.matchAll(magnetRegex));
+    return matches.map((match, idx) => {
+      const mag = match[0];
+      const start = match.index ?? 0;
+      const end = start + mag.length;
+      const nextStart =
+        idx + 1 < matches.length ? (matches[idx + 1].index ?? trimmedRaw.length) : trimmedRaw.length;
+      const trailingRaw = trimmedRaw.slice(end, nextStart);
+      const trailingNote = cleanMirrorNote(trailingRaw);
+      const leadingNote = idx === 0 && start > 0 ? cleanMirrorNote(trimmedRaw.slice(0, start)) : undefined;
+      const note =
+        leadingNote && trailingNote
+          ? `${leadingNote} · ${trailingNote}`
+          : trailingNote || leadingNote;
+
+      return {
+        url: mag,
+        isMagnet: true,
+        ...(note ? { note } : {}),
+      };
+    });
+  }
+
+  let normalizedInput = trimmedRaw;
+  if (/^["']?https:\/\/https\/\//i.test(normalizedInput)) {
+    normalizedInput = normalizedInput.replace(/https:\/\/https\/\//i, 'https://');
+  } else if (/^["']?http:\/\/http\/\//i.test(normalizedInput)) {
+    normalizedInput = normalizedInput.replace(/http:\/\/http\/\//i, 'http://');
+  }
+
+  const urlMatch = normalizedInput.match(/https?:\/\/[^\s"'<>“”‘’]+/i);
+  if (!urlMatch) return [];
+
+  const extractedUrl = urlMatch[0];
+  const url = sanitizeUrl(extractedUrl);
+  if (!/^https?:\/\//i.test(url)) return [];
+
+  const matchStart = urlMatch.index ?? 0;
+  const matchEnd = matchStart + extractedUrl.length;
+  const beforeText = cleanMirrorNote(normalizedInput.slice(0, matchStart));
+  const afterText = cleanMirrorNote(normalizedInput.slice(matchEnd));
+  const note = [beforeText, afterText].filter(Boolean).join(' ') || undefined;
+
+  return [
+    {
+      url,
+      isMagnet: false,
+      ...(note ? { note } : {}),
+    },
+  ];
+}
+
+function getRowFieldByKeyVariants(row: RawSheetRow, normalizedKeys: string[]): unknown {
+  const targetSet = new Set(normalizedKeys.map((k) => k.toLowerCase().replace(/\s+/g, '')));
+  for (const [key, val] of Object.entries(row)) {
+    const cleanKey = key.trim().toLowerCase().replace(/\s+/g, '');
+    if (targetSet.has(cleanKey)) {
+      return val;
+    }
+  }
+  return undefined;
 }
 
 export function extractMirrors(
@@ -537,64 +629,27 @@ export function extractMirrors(
     group: MirrorLink['group'],
     httpLabelOverride?: string
   ) => {
-    if (typeof rawValue !== 'string' || !rawValue.trim()) return;
-    const trimmedRaw = rawValue.trim();
-
-    // Some rows contain magnets (optionally multiple, and optionally followed/preceded by a quoted/text note)
-    if (trimmedRaw.includes('magnet:?')) {
-      const magnetRegex = /magnet:\?[^\s"'<>]+/g;
-      const matches = Array.from(trimmedRaw.matchAll(magnetRegex));
-      matches.forEach((match, idx) => {
-        const mag = match[0];
-        const start = match.index ?? 0;
-        const end = start + mag.length;
-        const nextStart = idx + 1 < matches.length ? (matches[idx + 1].index ?? trimmedRaw.length) : trimmedRaw.length;
-        const trailingRaw = trimmedRaw.slice(end, nextStart);
-        let note = cleanMirrorNote(trailingRaw);
-        if (!note && idx === 0 && start > 0) {
-          note = cleanMirrorNote(trimmedRaw.slice(0, start));
-        }
-
-        if (!primaryMagnet) primaryMagnet = mag;
+    const entries = parseLinkCellEntries(rawValue);
+    entries.forEach((entry, idx) => {
+      if (entry.isMagnet) {
+        if (!primaryMagnet) primaryMagnet = entry.url;
         mirrors.push({
-          label: matches.length > 1 ? `${label} #${idx + 1}` : label,
+          label: entries.length > 1 ? `${label} #${idx + 1}` : label,
           group,
-          url: mag,
+          url: entry.url,
           isMagnet: true,
-          ...(note ? { note } : {}),
+          ...(entry.note ? { note: entry.note } : {}),
         });
-      });
-      return;
-    }
-
-    // Handle HTTP/HTTPS URLs that may have a note after (or before) the link
-    let normalizedInput = trimmedRaw;
-    if (/^["']?https:\/\/https\/\//i.test(normalizedInput)) {
-      normalizedInput = normalizedInput.replace(/https:\/\/https\/\//i, 'https://');
-    } else if (/^["']?http:\/\/http\/\//i.test(normalizedInput)) {
-      normalizedInput = normalizedInput.replace(/http:\/\/http\/\//i, 'http://');
-    }
-
-    const urlMatch = normalizedInput.match(/https?:\/\/[^\s"'<>]+/i);
-    if (!urlMatch) return;
-
-    const extractedUrl = urlMatch[0];
-    const url = sanitizeUrl(extractedUrl);
-    if (/^https?:\/\//i.test(url)) {
-      const matchStart = urlMatch.index ?? 0;
-      const matchEnd = matchStart + extractedUrl.length;
-      const beforeText = cleanMirrorNote(normalizedInput.slice(0, matchStart));
-      const afterText = cleanMirrorNote(normalizedInput.slice(matchEnd));
-      const note = [beforeText, afterText].filter(Boolean).join(' ') || undefined;
-
-      mirrors.push({
-        label: httpLabelOverride || label,
-        group: group === 'Magnet Link' ? 'Direct Mirrors' : group,
-        url,
-        isMagnet: false,
-        ...(note ? { note } : {}),
-      });
-    }
+      } else {
+        mirrors.push({
+          label: httpLabelOverride || label,
+          group: group === 'Magnet Link' ? 'Direct Mirrors' : group,
+          url: entry.url,
+          isMagnet: false,
+          ...(entry.note ? { note: entry.note } : {}),
+        });
+      }
+    });
   };
 
   const primaryDirectGroup: MirrorLink['group'] =
@@ -607,7 +662,7 @@ export function extractMirrors(
   } else if (tab === 'architect') {
     const torrentColumnVal = row['µTorrent'] ?? row['uTorrent'] ?? row['utorrent'];
     pushMirror(torrentColumnVal, 'Torrent Magnet', 'Magnet Link', 'Torrent Link');
-    if (typeof row.full === 'string' && row.full.includes('magnet:?')) {
+    if (typeof row.full === 'string' && /magnet:\?/i.test(row.full)) {
       pushMirror(row.full, 'Magnet Link', 'Magnet Link', 'Full Download');
     } else {
       const isFreeTool = isTruthyFlag(row.Free ?? row.free);
@@ -644,6 +699,22 @@ export function extractMirrors(
     pushMirror(row[`button${b}`], `PS5 Mirror #${b}`, 'Direct Mirrors');
   }
 
+  pushMirror(
+    getRowFieldByKeyVariants(row, ['secretarea01', 'secretarea1']),
+    'SecretArea 01',
+    'SecretArea'
+  );
+  pushMirror(
+    getRowFieldByKeyVariants(row, ['secretarea02', 'secretarea2']),
+    'SecretArea 02',
+    'SecretArea'
+  );
+  pushMirror(
+    getRowFieldByKeyVariants(row, ['secretarea03', 'secretarea3']),
+    'SecretArea 03',
+    'SecretArea'
+  );
+
   pushMirror(row['dodi 1'], 'DoDI #1', 'DoDI-Repack');
   pushMirror(row['dodi 2'], 'DoDI #2', 'DoDI-Repack');
   pushMirror(row['dodi 3'], 'DoDI #3', 'DoDI-Repack');
@@ -668,6 +739,50 @@ export function extractMirrors(
   pushMirror(row['digital products'], 'Digital Products', 'Resources');
 
   return { mirrors, primaryMagnet };
+}
+
+function getArabicDlcPlatform(dlcNumber: number): ArabicDlcPlatform {
+  if (dlcNumber === 1) return 'steam';
+  if (dlcNumber === 2) return 'xbox';
+  if (dlcNumber === 3) return 'playstation';
+  return 'secretarea';
+}
+
+export function extractArabicDlcs(row: RawSheetRow): ArabicDlcItem[] {
+  const candidates: Array<{ dlcNumber: number; label: string; value: unknown }> = [];
+
+  for (const [key, value] of Object.entries(row)) {
+    const match = key.trim().match(/^dlc\s*(\d+)$/i);
+    if (!match) continue;
+    const dlcNumber = Number.parseInt(match[1], 10);
+    if (!Number.isFinite(dlcNumber) || dlcNumber <= 0) continue;
+    candidates.push({
+      dlcNumber,
+      label: `DLC ${dlcNumber}`,
+      value,
+    });
+  }
+
+  candidates.sort((a, b) => a.dlcNumber - b.dlcNumber);
+
+  const items: ArabicDlcItem[] = [];
+  for (const candidate of candidates) {
+    const entries = parseLinkCellEntries(candidate.value);
+    const platform = getArabicDlcPlatform(candidate.dlcNumber);
+    entries.forEach((entry, idx) => {
+      items.push({
+        id: entries.length > 1 ? `dlc-${candidate.dlcNumber}-${idx + 1}` : `dlc-${candidate.dlcNumber}`,
+        label: entries.length > 1 ? `${candidate.label} #${idx + 1}` : candidate.label,
+        dlcNumber: candidate.dlcNumber,
+        platform,
+        url: entry.url,
+        isMagnet: entry.isMagnet,
+        ...(entry.note ? { note: entry.note } : {}),
+      });
+    });
+  }
+
+  return items;
 }
 
 function buildFallbackName(row: RawSheetRow, tab: SheetTabKey, index: number): string {
@@ -895,6 +1010,7 @@ export function normalizeRow(row: RawSheetRow, tab: SheetTabKey, index: number):
       : '';
   const { watchUrl, embedUrl } = extractYouTubeEmbedUrl(trailerRaw);
   const { mirrors, primaryMagnet } = extractMirrors(row, tab);
+  const arabicDlcs = extractArabicDlcs(row);
 
   const rawDate = String(row.Date || row.date || row.releaseDate || '').trim();
   const parsedDate = rawDate ? Date.parse(rawDate) : NaN;
@@ -942,6 +1058,7 @@ export function normalizeRow(row: RawSheetRow, tab: SheetTabKey, index: number):
     ),
     parsedSteps: parseSteps(typeof row.steps === 'string' ? row.steps : ''),
     mirrors,
+    arabicDlcs,
     primaryMagnet,
     trailerUrl: watchUrl,
     embedTrailerUrl: embedUrl,

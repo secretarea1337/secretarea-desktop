@@ -49,6 +49,7 @@ export interface LauncherTranslations {
     extras: string;
     requests: string;
     hardwareMonitor: string;
+    overlay: string;
     settings: string;
     switchLight: string;
     switchDark: string;
@@ -616,6 +617,10 @@ export interface LauncherTranslations {
     downloadChannels: string;
     channelSingular: string;
     channelPlural: string;
+    arabicDlc: string;
+    packageSingular: string;
+    packagePlural: string;
+    officialBadge: string;
     license: string;
     pinned: string;
     standard: string;
@@ -1834,6 +1839,205 @@ export interface LauncherTranslations {
     openSpinWheelBtn: string;
     openUpdaterBtn: string;
   };
+  overlay: {
+    pageTitle: string;
+    pageSubtitle: string;
+    webPreviewBannerTitle: string;
+    webPreviewBannerDesc: string;
+    masterEnableLabel: string;
+    statusActive: string;
+    statusDisabled: string;
+    statusPaused: string;
+    statusBackgroundActive: string;
+    statusWaitingForGame: string;
+    showOverlayBtn: string;
+    hideOverlayBtn: string;
+    pauseMonitoringBtn: string;
+    resumeMonitoringBtn: string;
+    clickThroughLockedBtn: string;
+    clickThroughUnlockedBtn: string;
+    stopBackgroundBtn: string;
+    modeLabel: string;
+    modeInGame: string;
+    modeDesktop: string;
+    modeBoth: string;
+    footprintOverlayRam: string;
+    footprintOverlayCpu: string;
+    footprintPayload: string;
+    footprintTimers: string;
+    profileBarTitle: string;
+    profileNewBtn: string;
+    profileDuplicateBtn: string;
+    profileRenameBtn: string;
+    profileDeleteBtn: string;
+    profileNamePlaceholder: string;
+    profileSaveBtn: string;
+    tabMetrics: string;
+    tabAppearance: string;
+    tabPosition: string;
+    tabBehavior: string;
+    livePreviewTitle: string;
+    livePreviewSubtitle: string;
+    previewBgLabel: string;
+    previewBgGame: string;
+    previewBgDesktop: string;
+    previewSampleToggle: string;
+    previewDragHint: string;
+    previewLockedHint: string;
+    previewNoMetricsWarning: string;
+    metricsSectionTitle: string;
+    metricsSelectedCount: string;
+    layoutModeLabel: string;
+    layoutDetailed: string;
+    layoutCompact: string;
+    layoutCustom: string;
+    columnsLabel: string;
+    columnsAuto: string;
+    showLabelsToggle: string;
+    showGraphsToggle: string;
+    showHeaderToggle: string;
+    hideUnavailableToggle: string;
+    updateIntervalLabel: string;
+    thresholdLabel: string;
+    thresholdPlaceholder: string;
+    metricGraphToggle: string;
+    metricColorReset: string;
+    fpsHonestyTitle: string;
+    fpsHonestyDesc: string;
+    fpsSourceLabel: string;
+    fpsSourceAuto: string;
+    fpsSourceCustomFile: string;
+    fpsSourceDisabled: string;
+    fpsTelemetryPathLabel: string;
+    fpsTelemetryPathPlaceholder: string;
+    fpsCurrentStatusLabel: string;
+    fpsAvailableLabel: string;
+    fpsUnavailableLabel: string;
+    stateLive: string;
+    stateUnavailable: string;
+    stateUnsupported: string;
+    statePermissionRequired: string;
+    stateError: string;
+    providerSectionTitle: string;
+    providerCheckBtn: string;
+    providerInstallBtn: string;
+    providerConfigureMangoHudBtn: string;
+    providerVersionLabel: string;
+    providerPermissionLabel: string;
+    providerSessionActiveLabel: string;
+    providerInstalledLabel: string;
+    providerNotInstalledLabel: string;
+    consentDialogTitle: string;
+    consentLicenseLabel: string;
+    consentPermissionsLabel: string;
+    consentCompatibilityLabel: string;
+    consentResourcesLabel: string;
+    consentConfirmBtn: string;
+    consentCancelBtn: string;
+    mangoHudConsentTitle: string;
+    mangoHudConsentDesc: string;
+    mangoHudConsentConfirmBtn: string;
+    themePresetsTitle: string;
+    themeGlass: string;
+    themeDark: string;
+    themePureBlack: string;
+    themeLight: string;
+    themeCustom: string;
+    colorsTitle: string;
+    colorBg: string;
+    colorText: string;
+    colorAccent: string;
+    colorGraph: string;
+    colorWarning: string;
+    colorBorder: string;
+    opacityLabel: string;
+    blurLabel: string;
+    fontFamilyLabel: string;
+    fontMono: string;
+    fontSystem: string;
+    fontDisplay: string;
+    fontInter: string;
+    fontSizeLabel: string;
+    fontWeightLabel: string;
+    weightNormal: string;
+    weightMedium: string;
+    weightSemibold: string;
+    weightBold: string;
+    borderRadiusLabel: string;
+    borderWidthLabel: string;
+    paddingLabel: string;
+    rowGapLabel: string;
+    shadowIntensityLabel: string;
+    shadowNone: string;
+    shadowSubtle: string;
+    shadowMedium: string;
+    shadowStrong: string;
+    positionAnchorTitle: string;
+    anchorTopLeft: string;
+    anchorTopCenter: string;
+    anchorTopRight: string;
+    anchorBottomLeft: string;
+    anchorBottomCenter: string;
+    anchorBottomRight: string;
+    anchorCustom: string;
+    coordXLabel: string;
+    coordYLabel: string;
+    displayLabel: string;
+    refreshDisplaysBtn: string;
+    uiScaleLabel: string;
+    respectDpiLabel: string;
+    alwaysOnTopLabel: string;
+    clickThroughLabel: string;
+    backgroundLifecycleTitle: string;
+    startWithOsLabel: string;
+    startWithOsDesc: string;
+    startOnLaunchLabel: string;
+    startOnLaunchDesc: string;
+    destroyWhenHiddenLabel: string;
+    destroyWhenHiddenDesc: string;
+    gameWatchIntervalLabel: string;
+    hotkeysTitle: string;
+    hotkeyToggleVisibility: string;
+    hotkeyPauseMonitoring: string;
+    hotkeyClickThrough: string;
+    autoHideAppsTitle: string;
+    autoHideAppsDesc: string;
+    autoHidePlaceholder: string;
+    addBtn: string;
+    perGameRulesTitle: string;
+    perGameRulesDesc: string;
+    ruleProcessPlaceholder: string;
+    ruleTitlePlaceholder: string;
+    ruleActionShow: string;
+    ruleActionHide: string;
+    ruleActionProfile: string;
+    ruleEmptyText: string;
+    compatTitle: string;
+    compatDisplayServer: string;
+    compatDesktopOverlay: string;
+    compatBorderlessGames: string;
+    compatExclusiveFullscreen: string;
+    compatHotkeys: string;
+    compatSupported: string;
+    compatUnsupported: string;
+    metricLabels: {
+      fps: string;
+      frametime: string;
+      fps_avg: string;
+      fps_1_low: string;
+      cpu_usage: string;
+      cpu_temp: string;
+      cpu_freq: string;
+      gpu_usage: string;
+      gpu_temp: string;
+      gpu_freq: string;
+      gpu_power: string;
+      vram_usage: string;
+      ram_usage: string;
+      net_down: string;
+      net_up: string;
+    };
+  };
 }
 
 const EN: LauncherTranslations = {
@@ -1846,6 +2050,7 @@ const EN: LauncherTranslations = {
     extras: 'Extras',
     requests: 'Requests',
     hardwareMonitor: 'Hardware Monitor',
+    overlay: 'Overlay',
     settings: 'Settings',
     switchLight: 'Switch to Light mode',
     switchDark: 'Switch to Dark mode',
@@ -2413,6 +2618,10 @@ const EN: LauncherTranslations = {
     downloadChannels: 'Download Channels',
     channelSingular: 'Channel',
     channelPlural: 'Channels',
+    arabicDlc: 'Arabic DLC',
+    packageSingular: 'Package',
+    packagePlural: 'Packages',
+    officialBadge: 'OFFICIAL',
     license: 'License',
     pinned: 'Pinned',
     standard: 'Standard',
@@ -3650,6 +3859,205 @@ const EN: LauncherTranslations = {
     openSpinWheelBtn: 'Launch Spin Wheel',
     openUpdaterBtn: 'Check App Updates',
   },
+  overlay: {
+    pageTitle: 'Performance Overlay',
+    pageSubtitle: 'Ultra-lightweight on-screen telemetry for desktop and borderless games with zero process injection.',
+    webPreviewBannerTitle: 'Web Preview Mode',
+    webPreviewBannerDesc: 'Live desktop window floating, tray control, and real hardware polling run in the SecretArea Desktop app. You can design profiles and test layout here.',
+    masterEnableLabel: 'Enable Overlay',
+    statusActive: 'Overlay Active',
+    statusDisabled: 'Overlay Stopped',
+    statusPaused: 'Monitoring Paused',
+    statusBackgroundActive: 'Running in Background',
+    statusWaitingForGame: 'Waiting for Game Launch',
+    showOverlayBtn: 'Show Overlay',
+    hideOverlayBtn: 'Hide Overlay',
+    pauseMonitoringBtn: 'Pause Monitoring',
+    resumeMonitoringBtn: 'Resume Monitoring',
+    clickThroughLockedBtn: 'Click-Through Locked',
+    clickThroughUnlockedBtn: 'Draggable (Unlocked)',
+    stopBackgroundBtn: 'Stop Background Service',
+    modeLabel: 'Mode',
+    modeInGame: 'In-Game Only',
+    modeDesktop: 'Desktop',
+    modeBoth: 'In-Game + Desktop',
+    footprintOverlayRam: 'Overlay RAM',
+    footprintOverlayCpu: 'Overlay CPU',
+    footprintPayload: 'IPC Packet',
+    footprintTimers: 'Timers',
+    profileBarTitle: 'Active Profile',
+    profileNewBtn: 'New',
+    profileDuplicateBtn: 'Duplicate',
+    profileRenameBtn: 'Rename',
+    profileDeleteBtn: 'Delete',
+    profileNamePlaceholder: 'Profile name',
+    profileSaveBtn: 'Save',
+    tabMetrics: 'Metrics & Layout',
+    tabAppearance: 'Appearance & Theme',
+    tabPosition: 'Position & Displays',
+    tabBehavior: 'Behavior & Rules',
+    livePreviewTitle: 'Interactive Live Preview',
+    livePreviewSubtitle: 'Drag the overlay inside the canvas to position it precisely.',
+    previewBgLabel: 'Preview Surface',
+    previewBgGame: 'Game Viewport',
+    previewBgDesktop: 'Desktop Workspace',
+    previewSampleToggle: 'Sample Preview Values',
+    previewDragHint: 'Drag overlay box to reposition · Saves X/Y immediately',
+    previewLockedHint: 'Click-through is enabled on desktop. Unlock above or drag here in preview.',
+    previewNoMetricsWarning: 'Enable at least one metric to display content inside the overlay.',
+    metricsSectionTitle: 'Telemetry Metrics & Order',
+    metricsSelectedCount: 'enabled',
+    layoutModeLabel: 'Layout Preset',
+    layoutDetailed: 'Detailed Stack',
+    layoutCompact: 'Compact Bar',
+    layoutCustom: 'Custom Grid',
+    columnsLabel: 'Columns',
+    columnsAuto: 'Auto',
+    showLabelsToggle: 'Show Labels',
+    showGraphsToggle: 'Show Sparklines',
+    showHeaderToggle: 'Show Header Bar',
+    hideUnavailableToggle: 'Hide Unavailable Sensors',
+    updateIntervalLabel: 'Polling Interval',
+    thresholdLabel: 'Warn at',
+    thresholdPlaceholder: 'Off',
+    metricGraphToggle: 'Graph',
+    metricColorReset: 'Reset color',
+    fpsHonestyTitle: 'Non-Injecting FPS & Frametime Telemetry',
+    fpsHonestyDesc: 'SecretArea never injects DLLs or hooks DirectX/Vulkan games. When no external PresentMon or MangoHud telemetry file is active, FPS metrics honestly report N/A instead of simulated values.',
+    fpsSourceLabel: 'FPS Telemetry Source',
+    fpsSourceAuto: 'Auto-Detect (PresentMon / MangoHud)',
+    fpsSourceCustomFile: 'Custom Log File Path',
+    fpsSourceDisabled: 'Disabled',
+    fpsTelemetryPathLabel: 'Telemetry Log Path (CSV / NDJSON)',
+    fpsTelemetryPathPlaceholder: 'C:\\PresentMon\\frame_stats.csv or ~/.config/MangoHud/log.csv',
+    fpsCurrentStatusLabel: 'Current Feed',
+    fpsAvailableLabel: 'Live',
+    fpsUnavailableLabel: 'Unavailable',
+    stateLive: 'Live',
+    stateUnavailable: 'Unavailable',
+    stateUnsupported: 'Unsupported',
+    statePermissionRequired: 'Permission Required',
+    stateError: 'Error',
+    providerSectionTitle: 'Trusted Telemetry Provider & Consent',
+    providerCheckBtn: 'Check Provider',
+    providerInstallBtn: 'Review & Install Provider',
+    providerConfigureMangoHudBtn: 'Configure MangoHud Logging',
+    providerVersionLabel: 'Version',
+    providerPermissionLabel: 'Access & Status',
+    providerSessionActiveLabel: 'Active PID Session',
+    providerInstalledLabel: 'Installed',
+    providerNotInstalledLabel: 'Not Installed',
+    consentDialogTitle: 'Confirm Optional Telemetry Provider Setup',
+    consentLicenseLabel: 'License & Source',
+    consentPermissionsLabel: 'Permissions & Privacy',
+    consentCompatibilityLabel: 'Compatibility',
+    consentResourcesLabel: 'Resource Impact',
+    consentConfirmBtn: 'Approve & Install',
+    consentCancelBtn: 'Cancel',
+    mangoHudConsentTitle: 'Approve MangoHud Logging Configuration',
+    mangoHudConsentDesc: 'This writes output_folder=~/.local/share/MangoHud, log_interval=500, and autostart_log=1 to ~/.config/MangoHud/MangoHud.conf (backing up any existing file to .secretarea.bak). Launch Vulkan games with MANGOHUD=1 %command% or OpenGL games with mangohud %command% — already-running games cannot be hooked, and MangoHud flushes CSV logs on Shift_L+F2 or game exit.',
+    mangoHudConsentConfirmBtn: 'Approve & Write Config',
+    themePresetsTitle: 'Theme Presets',
+    themeGlass: 'Glass Blur',
+    themeDark: 'Dark Matte',
+    themePureBlack: 'Pure OLED Black',
+    themeLight: 'Crisp Light',
+    themeCustom: 'Custom Colors',
+    colorsTitle: 'Colors & Contrast',
+    colorBg: 'Background',
+    colorText: 'Primary Text',
+    colorAccent: 'Accent',
+    colorGraph: 'Graph Line',
+    colorWarning: 'Warning Alert',
+    colorBorder: 'Border',
+    opacityLabel: 'Panel Opacity',
+    blurLabel: 'Backdrop Blur',
+    fontFamilyLabel: 'Font Family',
+    fontMono: 'Monospace',
+    fontSystem: 'System UI',
+    fontDisplay: 'Display Sans',
+    fontInter: 'Geometric Sans',
+    fontSizeLabel: 'Font Size',
+    fontWeightLabel: 'Font Weight',
+    weightNormal: 'Regular',
+    weightMedium: 'Medium',
+    weightSemibold: 'Semibold',
+    weightBold: 'Bold',
+    borderRadiusLabel: 'Corner Radius',
+    borderWidthLabel: 'Border Width',
+    paddingLabel: 'Inner Padding',
+    rowGapLabel: 'Row Spacing',
+    shadowIntensityLabel: 'Shadow Depth',
+    shadowNone: 'None',
+    shadowSubtle: 'Subtle',
+    shadowMedium: 'Medium',
+    shadowStrong: 'Strong',
+    positionAnchorTitle: 'Screen Placement & Anchoring',
+    anchorTopLeft: 'Top Left',
+    anchorTopCenter: 'Top Center',
+    anchorTopRight: 'Top Right',
+    anchorBottomLeft: 'Bottom Left',
+    anchorBottomCenter: 'Bottom Center',
+    anchorBottomRight: 'Bottom Right',
+    anchorCustom: 'Custom X / Y',
+    coordXLabel: 'X Offset (px)',
+    coordYLabel: 'Y Offset (px)',
+    displayLabel: 'Target Display',
+    refreshDisplaysBtn: 'Detect Displays',
+    uiScaleLabel: 'UI Scale',
+    respectDpiLabel: 'Respect OS DPI Scaling',
+    alwaysOnTopLabel: 'Always on Top',
+    clickThroughLabel: 'Mouse Click-Through (Lock)',
+    backgroundLifecycleTitle: 'Independent Background Operation & Startup',
+    startWithOsLabel: 'Start SecretArea with OS',
+    startWithOsDesc: 'Uses OS startup integration so the tray and enabled overlay stay ready after boot.',
+    startOnLaunchLabel: 'Activate Overlay Automatically on Launch',
+    startOnLaunchDesc: 'Starts lightweight monitoring as soon as SecretArea launches.',
+    destroyWhenHiddenLabel: 'Release Overlay Window RAM When Hidden',
+    destroyWhenHiddenDesc: 'Destroys the small overlay renderer window whenever hidden instead of keeping idle GPU memory.',
+    gameWatchIntervalLabel: 'Game Process Scan Interval',
+    hotkeysTitle: 'Global Hotkeys',
+    hotkeyToggleVisibility: 'Show / Hide Overlay',
+    hotkeyPauseMonitoring: 'Pause / Resume Monitoring',
+    hotkeyClickThrough: 'Toggle Click-Through Lock',
+    autoHideAppsTitle: 'Auto-Hide When Apps Run',
+    autoHideAppsDesc: 'Automatically pauses visibility while any listed executable is running (e.g. obs64.exe, vlc.exe).',
+    autoHidePlaceholder: 'Process name (e.g. obs64.exe)',
+    addBtn: 'Add',
+    perGameRulesTitle: 'Per-Game Visibility & Auto-Profile Rules',
+    perGameRulesDesc: 'Match running games by process name without game modification to show, hide, or switch profile automatically.',
+    ruleProcessPlaceholder: 'Process (e.g. Cyberpunk2077.exe)',
+    ruleTitlePlaceholder: 'Display name',
+    ruleActionShow: 'Show Overlay',
+    ruleActionHide: 'Hide Overlay',
+    ruleActionProfile: 'Switch Profile',
+    ruleEmptyText: 'No custom per-game rules added yet. Built-in common games are detected automatically in In-Game mode.',
+    compatTitle: 'OS & Display Server Compatibility',
+    compatDisplayServer: 'Display Server',
+    compatDesktopOverlay: 'Desktop Overlay',
+    compatBorderlessGames: 'Windowed & Borderless Games',
+    compatExclusiveFullscreen: 'Exclusive Fullscreen (Uninjected)',
+    compatHotkeys: 'Global Shortcuts',
+    compatSupported: 'Supported',
+    compatUnsupported: 'Limited / Unsupported',
+    metricLabels: {
+      fps: 'FPS',
+      frametime: 'Frametime',
+      fps_avg: 'FPS Avg',
+      fps_1_low: 'FPS 1% Low',
+      cpu_usage: 'CPU Load',
+      cpu_temp: 'CPU Temp',
+      cpu_freq: 'CPU Clock',
+      gpu_usage: 'GPU Load',
+      gpu_temp: 'GPU Temp',
+      gpu_freq: 'GPU Clock',
+      gpu_power: 'GPU Power',
+      vram_usage: 'VRAM',
+      ram_usage: 'RAM',
+      net_down: 'Net Down',
+      net_up: 'Net Up',
+    },
+  },
 };
 
 const FR: LauncherTranslations = {
@@ -3662,6 +4070,7 @@ const FR: LauncherTranslations = {
     extras: 'Extras',
     requests: 'Demandes',
     hardwareMonitor: 'Moniteur matériel',
+    overlay: 'Superposition',
     settings: 'Paramètres',
     switchLight: 'Passer en mode clair',
     switchDark: 'Passer en mode sombre',
@@ -4229,6 +4638,10 @@ const FR: LauncherTranslations = {
     downloadChannels: 'Liens de téléchargement',
     channelSingular: 'Source',
     channelPlural: 'Sources',
+    arabicDlc: 'DLC Arabe',
+    packageSingular: 'Paquet',
+    packagePlural: 'Paquets',
+    officialBadge: 'OFFICIEL',
     license: 'Licence',
     pinned: 'Épinglé',
     standard: 'Standard',
@@ -5466,6 +5879,205 @@ const FR: LauncherTranslations = {
     openSpinWheelBtn: 'Lancer la Roue',
     openUpdaterBtn: 'Vérifier les mises à jour',
   },
+  overlay: {
+    pageTitle: 'Superposition Performance',
+    pageSubtitle: 'Télémétrie ultra-légère à l’écran pour le bureau et les jeux sans bordure, sans aucune injection de processus.',
+    webPreviewBannerTitle: 'Mode Aperçu Web',
+    webPreviewBannerDesc: 'La fenêtre flottante, le contrôle depuis la barre système et les capteurs réels fonctionnent dans l’application de bureau SecretArea.',
+    masterEnableLabel: 'Activer la superposition',
+    statusActive: 'Superposition active',
+    statusDisabled: 'Superposition arrêtée',
+    statusPaused: 'Surveillance en pause',
+    statusBackgroundActive: 'Actif en arrière-plan',
+    statusWaitingForGame: 'En attente d’un jeu',
+    showOverlayBtn: 'Afficher',
+    hideOverlayBtn: 'Masquer',
+    pauseMonitoringBtn: 'Mettre en pause',
+    resumeMonitoringBtn: 'Reprendre',
+    clickThroughLockedBtn: 'Clic traversant verrouillé',
+    clickThroughUnlockedBtn: 'Déplaçable (Déverrouillé)',
+    stopBackgroundBtn: 'Arrêter le service',
+    modeLabel: 'Mode',
+    modeInGame: 'En jeu uniquement',
+    modeDesktop: 'Bureau',
+    modeBoth: 'Jeu + Bureau',
+    footprintOverlayRam: 'RAM Overlay',
+    footprintOverlayCpu: 'CPU Overlay',
+    footprintPayload: 'Paquet IPC',
+    footprintTimers: 'Minuteurs',
+    profileBarTitle: 'Profil actif',
+    profileNewBtn: 'Nouveau',
+    profileDuplicateBtn: 'Dupliquer',
+    profileRenameBtn: 'Renommer',
+    profileDeleteBtn: 'Supprimer',
+    profileNamePlaceholder: 'Nom du profil',
+    profileSaveBtn: 'Enregistrer',
+    tabMetrics: 'Métriques & Disposition',
+    tabAppearance: 'Apparence & Thème',
+    tabPosition: 'Position & Écrans',
+    tabBehavior: 'Comportement & Règles',
+    livePreviewTitle: 'Aperçu interactif en direct',
+    livePreviewSubtitle: 'Faites glisser la superposition dans la zone pour la positionner.',
+    previewBgLabel: 'Arrière-plan',
+    previewBgGame: 'Scène de jeu',
+    previewBgDesktop: 'Bureau',
+    previewSampleToggle: 'Valeurs d’aperçu exemple',
+    previewDragHint: 'Glisser pour repositionner · X/Y enregistrés immédiatement',
+    previewLockedHint: 'Le clic traversant est activé sur le bureau. Déverrouillez ou glissez ici.',
+    previewNoMetricsWarning: 'Activez au moins une métrique pour afficher des données.',
+    metricsSectionTitle: 'Métriques et ordre',
+    metricsSelectedCount: 'actives',
+    layoutModeLabel: 'Disposition',
+    layoutDetailed: 'Liste détaillée',
+    layoutCompact: 'Barre compacte',
+    layoutCustom: 'Grille personnalisée',
+    columnsLabel: 'Colonnes',
+    columnsAuto: 'Auto',
+    showLabelsToggle: 'Afficher les libellés',
+    showGraphsToggle: 'Afficher les graphiques',
+    showHeaderToggle: 'Afficher l’en-tête',
+    hideUnavailableToggle: 'Masquer capteurs indisponibles',
+    updateIntervalLabel: 'Intervalle de mise à jour',
+    thresholdLabel: 'Alerte à',
+    thresholdPlaceholder: 'Désact.',
+    metricGraphToggle: 'Graph.',
+    metricColorReset: 'Réinit. couleur',
+    fpsHonestyTitle: 'FPS et Frametime sans injection',
+    fpsHonestyDesc: 'SecretArea n’injecte jamais de DLL dans les jeux. Sans fichier PresentMon ou MangoHud actif, les FPS affichent N/A au lieu de valeurs simulées.',
+    fpsSourceLabel: 'Source FPS',
+    fpsSourceAuto: 'Détection auto (PresentMon / MangoHud)',
+    fpsSourceCustomFile: 'Chemin de fichier personnalisé',
+    fpsSourceDisabled: 'Désactivé',
+    fpsTelemetryPathLabel: 'Chemin du journal (CSV / NDJSON)',
+    fpsTelemetryPathPlaceholder: 'C:\\PresentMon\\frame_stats.csv ou ~/.config/MangoHud/log.csv',
+    fpsCurrentStatusLabel: 'Flux actuel',
+    fpsAvailableLabel: 'Actif',
+    fpsUnavailableLabel: 'Indisponible',
+    stateLive: 'En direct',
+    stateUnavailable: 'Indisponible',
+    stateUnsupported: 'Non pris en charge',
+    statePermissionRequired: 'Autorisation requise',
+    stateError: 'Erreur',
+    providerSectionTitle: 'Fournisseur de télémétrie et consentement',
+    providerCheckBtn: 'Vérifier le fournisseur',
+    providerInstallBtn: 'Examiner et installer',
+    providerConfigureMangoHudBtn: 'Configurer les journaux MangoHud',
+    providerVersionLabel: 'Version',
+    providerPermissionLabel: 'Accès et état',
+    providerSessionActiveLabel: 'Session PID active',
+    providerInstalledLabel: 'Installé',
+    providerNotInstalledLabel: 'Non installé',
+    consentDialogTitle: 'Confirmer l’installation optionnelle',
+    consentLicenseLabel: 'Licence et source',
+    consentPermissionsLabel: 'Autorisations et confidentialité',
+    consentCompatibilityLabel: 'Compatibilité',
+    consentResourcesLabel: 'Impact sur les ressources',
+    consentConfirmBtn: 'Approuver et installer',
+    consentCancelBtn: 'Annuler',
+    mangoHudConsentTitle: 'Approuver la configuration des journaux MangoHud',
+    mangoHudConsentDesc: 'Cette action ajoute output_folder=~/.local/share/MangoHud, log_interval=500 et autostart_log=1 dans ~/.config/MangoHud/MangoHud.conf (sauvegarde .secretarea.bak). Lancez les jeux Vulkan avec MANGOHUD=1 %command% ou OpenGL avec mangohud %command% — les jeux déjà lancés ne sont pas interceptés et les CSV sont écrits à l’arrêt (Shift_L+F2) ou à la sortie.',
+    mangoHudConsentConfirmBtn: 'Approuver et enregistrer',
+    themePresetsTitle: 'Thèmes prédéfinis',
+    themeGlass: 'Verre flouté',
+    themeDark: 'Sombre mat',
+    themePureBlack: 'Noir pur OLED',
+    themeLight: 'Clair épuré',
+    themeCustom: 'Personnalisé',
+    colorsTitle: 'Couleurs et contraste',
+    colorBg: 'Arrière-plan',
+    colorText: 'Texte principal',
+    colorAccent: 'Accent',
+    colorGraph: 'Courbe',
+    colorWarning: 'Alerte',
+    colorBorder: 'Bordure',
+    opacityLabel: 'Opacité du panneau',
+    blurLabel: 'Flou d’arrière-plan',
+    fontFamilyLabel: 'Police',
+    fontMono: 'Monospace',
+    fontSystem: 'Système UI',
+    fontDisplay: 'Display Sans',
+    fontInter: 'Sans géométrique',
+    fontSizeLabel: 'Taille du texte',
+    fontWeightLabel: 'Épaisseur',
+    weightNormal: 'Normal',
+    weightMedium: 'Moyen',
+    weightSemibold: 'Semi-gras',
+    weightBold: 'Gras',
+    borderRadiusLabel: 'Rayon des angles',
+    borderWidthLabel: 'Épaisseur bordure',
+    paddingLabel: 'Marge interne',
+    rowGapLabel: 'Espacement lignes',
+    shadowIntensityLabel: 'Intensité de l’ombre',
+    shadowNone: 'Aucune',
+    shadowSubtle: 'Subtile',
+    shadowMedium: 'Moyenne',
+    shadowStrong: 'Forte',
+    positionAnchorTitle: 'Position à l’écran',
+    anchorTopLeft: 'Haut gauche',
+    anchorTopCenter: 'Haut centre',
+    anchorTopRight: 'Haut droite',
+    anchorBottomLeft: 'Bas gauche',
+    anchorBottomCenter: 'Bas centre',
+    anchorBottomRight: 'Bas droite',
+    anchorCustom: 'X / Y personnalisé',
+    coordXLabel: 'Position X (px)',
+    coordYLabel: 'Position Y (px)',
+    displayLabel: 'Écran cible',
+    refreshDisplaysBtn: 'Détecter les écrans',
+    uiScaleLabel: 'Échelle UI',
+    respectDpiLabel: 'Respecter la mise à l’échelle DPI',
+    alwaysOnTopLabel: 'Toujours au premier plan',
+    clickThroughLabel: 'Verrouiller le clic traversant',
+    backgroundLifecycleTitle: 'Fonctionnement en arrière-plan et démarrage',
+    startWithOsLabel: 'Lancer SecretArea avec le système',
+    startWithOsDesc: 'Garde l’icône de barre système et la superposition prêtes au démarrage.',
+    startOnLaunchLabel: 'Activer automatiquement au lancement',
+    startOnLaunchDesc: 'Démarre la surveillance légère dès l’ouverture de SecretArea.',
+    destroyWhenHiddenLabel: 'Libérer la RAM quand masqué',
+    destroyWhenHiddenDesc: 'Détruit la fenêtre de superposition lorsqu’elle est masquée.',
+    gameWatchIntervalLabel: 'Fréquence de détection des jeux',
+    hotkeysTitle: 'Raccourcis globaux',
+    hotkeyToggleVisibility: 'Afficher / Masquer',
+    hotkeyPauseMonitoring: 'Pause / Reprendre la surveillance',
+    hotkeyClickThrough: 'Basculer le clic traversant',
+    autoHideAppsTitle: 'Masquage automatique selon l’application',
+    autoHideAppsDesc: 'Masque la superposition lorsque l’un de ces exécutables est actif.',
+    autoHidePlaceholder: 'Nom du processus (ex. obs64.exe)',
+    addBtn: 'Ajouter',
+    perGameRulesTitle: 'Règles par jeu et changement automatique de profil',
+    perGameRulesDesc: 'Détecte les jeux par nom de processus sans modification pour afficher, masquer ou changer de profil.',
+    ruleProcessPlaceholder: 'Processus (ex. Cyberpunk2077.exe)',
+    ruleTitlePlaceholder: 'Nom du jeu',
+    ruleActionShow: 'Afficher',
+    ruleActionHide: 'Masquer',
+    ruleActionProfile: 'Changer de profil',
+    ruleEmptyText: 'Aucune règle personnalisée. Les jeux courants sont détectés automatiquement en mode En jeu.',
+    compatTitle: 'Compatibilité OS et serveur d’affichage',
+    compatDisplayServer: 'Serveur d’affichage',
+    compatDesktopOverlay: 'Superposition bureau',
+    compatBorderlessGames: 'Jeux fenêtrés / sans bordure',
+    compatExclusiveFullscreen: 'Plein écran exclusif (sans injection)',
+    compatHotkeys: 'Raccourcis globaux',
+    compatSupported: 'Pris en charge',
+    compatUnsupported: 'Limité / Non pris en charge',
+    metricLabels: {
+      fps: 'FPS',
+      frametime: 'Frametime',
+      fps_avg: 'FPS Moy.',
+      fps_1_low: 'FPS 1% Bas',
+      cpu_usage: 'Charge CPU',
+      cpu_temp: 'Temp. CPU',
+      cpu_freq: 'Fréq. CPU',
+      gpu_usage: 'Charge GPU',
+      gpu_temp: 'Temp. GPU',
+      gpu_freq: 'Fréq. GPU',
+      gpu_power: 'Conso GPU',
+      vram_usage: 'VRAM',
+      ram_usage: 'RAM',
+      net_down: 'Réseau ↓',
+      net_up: 'Réseau ↑',
+    },
+  },
 };
 
 const ES: LauncherTranslations = {
@@ -5478,6 +6090,7 @@ const ES: LauncherTranslations = {
     extras: 'Extras',
     requests: 'Solicitudes',
     hardwareMonitor: 'Monitor de hardware',
+    overlay: 'Overlay',
     settings: 'Ajustes',
     switchLight: 'Cambiar a modo claro',
     switchDark: 'Cambiar a modo oscuro',
@@ -6045,6 +6658,10 @@ const ES: LauncherTranslations = {
     downloadChannels: 'Canales de descarga',
     channelSingular: 'Canal',
     channelPlural: 'Canales',
+    arabicDlc: 'DLC Árabe',
+    packageSingular: 'Paquete',
+    packagePlural: 'Paquetes',
+    officialBadge: 'OFICIAL',
     license: 'Licencia',
     pinned: 'Fijado',
     standard: 'Estándar',
@@ -7282,6 +7899,205 @@ const ES: LauncherTranslations = {
     openSpinWheelBtn: 'Abrir Ruleta',
     openUpdaterBtn: 'Buscar actualizaciones',
   },
+  overlay: {
+    pageTitle: 'Overlay de Rendimiento',
+    pageSubtitle: 'Telemetría ultraligera en pantalla para escritorio y juegos sin bordes, sin inyección de procesos.',
+    webPreviewBannerTitle: 'Modo Vista Previa Web',
+    webPreviewBannerDesc: 'La ventana flotante, el control en la bandeja del sistema y los sensores reales se ejecutan en la aplicación de escritorio SecretArea.',
+    masterEnableLabel: 'Activar Overlay',
+    statusActive: 'Overlay Activo',
+    statusDisabled: 'Overlay Detenido',
+    statusPaused: 'Monitoreo en Pausa',
+    statusBackgroundActive: 'Activo en segundo plano',
+    statusWaitingForGame: 'Esperando inicio de juego',
+    showOverlayBtn: 'Mostrar Overlay',
+    hideOverlayBtn: 'Ocultar Overlay',
+    pauseMonitoringBtn: 'Pausar Monitoreo',
+    resumeMonitoringBtn: 'Reanudar Monitoreo',
+    clickThroughLockedBtn: 'Clic transparente bloqueado',
+    clickThroughUnlockedBtn: 'Arrastrable (Desbloqueado)',
+    stopBackgroundBtn: 'Detener servicio',
+    modeLabel: 'Modo',
+    modeInGame: 'Solo en juegos',
+    modeDesktop: 'Escritorio',
+    modeBoth: 'Juegos + Escritorio',
+    footprintOverlayRam: 'RAM Overlay',
+    footprintOverlayCpu: 'CPU Overlay',
+    footprintPayload: 'Paquete IPC',
+    footprintTimers: 'Temporizadores',
+    profileBarTitle: 'Perfil activo',
+    profileNewBtn: 'Nuevo',
+    profileDuplicateBtn: 'Duplicar',
+    profileRenameBtn: 'Renombrar',
+    profileDeleteBtn: 'Eliminar',
+    profileNamePlaceholder: 'Nombre del perfil',
+    profileSaveBtn: 'Guardar',
+    tabMetrics: 'Métricas y Diseño',
+    tabAppearance: 'Apariencia y Tema',
+    tabPosition: 'Posición y Pantallas',
+    tabBehavior: 'Comportamiento y Reglas',
+    livePreviewTitle: 'Vista previa interactiva',
+    livePreviewSubtitle: 'Arrastra el overlay dentro del lienzo para posicionarlo.',
+    previewBgLabel: 'Fondo de prueba',
+    previewBgGame: 'Escena de juego',
+    previewBgDesktop: 'Escritorio',
+    previewSampleToggle: 'Valores de ejemplo',
+    previewDragHint: 'Arrastra el cuadro para reposicionar · X/Y se guardan al instante',
+    previewLockedHint: 'El clic transparente está activo en escritorio. Desbloquéalo o arrastra aquí.',
+    previewNoMetricsWarning: 'Activa al menos una métrica para mostrar datos en el overlay.',
+    metricsSectionTitle: 'Métricas y orden',
+    metricsSelectedCount: 'activas',
+    layoutModeLabel: 'Diseño',
+    layoutDetailed: 'Lista detallada',
+    layoutCompact: 'Barra compacta',
+    layoutCustom: 'Cuadrícula personalizada',
+    columnsLabel: 'Columnas',
+    columnsAuto: 'Auto',
+    showLabelsToggle: 'Mostrar etiquetas',
+    showGraphsToggle: 'Mostrar mini gráficos',
+    showHeaderToggle: 'Mostrar cabecera',
+    hideUnavailableToggle: 'Ocultar sensores no disponibles',
+    updateIntervalLabel: 'Intervalo de actualización',
+    thresholdLabel: 'Alerta en',
+    thresholdPlaceholder: 'No',
+    metricGraphToggle: 'Gráfico',
+    metricColorReset: 'Restablecer color',
+    fpsHonestyTitle: 'FPS y Frametime sin inyección',
+    fpsHonestyDesc: 'SecretArea nunca inyecta DLLs ni modifica juegos. Sin un archivo externo de PresentMon o MangoHud, FPS muestra N/A en lugar de valores falsos.',
+    fpsSourceLabel: 'Fuente de FPS',
+    fpsSourceAuto: 'Detección auto (PresentMon / MangoHud)',
+    fpsSourceCustomFile: 'Ruta de archivo personalizada',
+    fpsSourceDisabled: 'Desactivado',
+    fpsTelemetryPathLabel: 'Ruta del registro (CSV / NDJSON)',
+    fpsTelemetryPathPlaceholder: 'C:\\PresentMon\\frame_stats.csv o ~/.config/MangoHud/log.csv',
+    fpsCurrentStatusLabel: 'Estado actual',
+    fpsAvailableLabel: 'En vivo',
+    fpsUnavailableLabel: 'No disponible',
+    stateLive: 'En vivo',
+    stateUnavailable: 'No disponible',
+    stateUnsupported: 'No compatible',
+    statePermissionRequired: 'Requiere permiso',
+    stateError: 'Error',
+    providerSectionTitle: 'Proveedor de telemetría y consentimiento',
+    providerCheckBtn: 'Comprobar proveedor',
+    providerInstallBtn: 'Revisar e instalar',
+    providerConfigureMangoHudBtn: 'Configurar registros de MangoHud',
+    providerVersionLabel: 'Versión',
+    providerPermissionLabel: 'Acceso y estado',
+    providerSessionActiveLabel: 'Sesión PID activa',
+    providerInstalledLabel: 'Instalado',
+    providerNotInstalledLabel: 'No instalado',
+    consentDialogTitle: 'Confirmar configuración opcional del proveedor',
+    consentLicenseLabel: 'Licencia y fuente',
+    consentPermissionsLabel: 'Permisos y privacidad',
+    consentCompatibilityLabel: 'Compatibilidad',
+    consentResourcesLabel: 'Impacto en recursos',
+    consentConfirmBtn: 'Aprobar e instalar',
+    consentCancelBtn: 'Cancelar',
+    mangoHudConsentTitle: 'Aprobar configuración de registros de MangoHud',
+    mangoHudConsentDesc: 'Esto escribe output_folder=~/.local/share/MangoHud, log_interval=500 y autostart_log=1 en ~/.config/MangoHud/MangoHud.conf (con copia .secretarea.bak). Inicia juegos Vulkan con MANGOHUD=1 %command% u OpenGL con mangohud %command%: los juegos ya iniciados no se enganchan y MangoHud guarda el CSV al detener (Shift_L+F2) o cerrar el juego.',
+    mangoHudConsentConfirmBtn: 'Aprobar y guardar',
+    themePresetsTitle: 'Temas predefinidos',
+    themeGlass: 'Cristal difuminado',
+    themeDark: 'Oscuro mate',
+    themePureBlack: 'Negro puro OLED',
+    themeLight: 'Claro nítido',
+    themeCustom: 'Personalizado',
+    colorsTitle: 'Colores y contraste',
+    colorBg: 'Fondo',
+    colorText: 'Texto principal',
+    colorAccent: 'Acento',
+    colorGraph: 'Línea de gráfico',
+    colorWarning: 'Alerta',
+    colorBorder: 'Borde',
+    opacityLabel: 'Opacidad del panel',
+    blurLabel: 'Desenfoque de fondo',
+    fontFamilyLabel: 'Tipografía',
+    fontMono: 'Monoespaciada',
+    fontSystem: 'Sistema UI',
+    fontDisplay: 'Display Sans',
+    fontInter: 'Sans geométrica',
+    fontSizeLabel: 'Tamaño de fuente',
+    fontWeightLabel: 'Grosor',
+    weightNormal: 'Normal',
+    weightMedium: 'Medio',
+    weightSemibold: 'Seminegrita',
+    weightBold: 'Negrita',
+    borderRadiusLabel: 'Radio de bordes',
+    borderWidthLabel: 'Grosor del borde',
+    paddingLabel: 'Relleno interno',
+    rowGapLabel: 'Separación entre filas',
+    shadowIntensityLabel: 'Intensidad de sombra',
+    shadowNone: 'Ninguna',
+    shadowSubtle: 'Sutil',
+    shadowMedium: 'Media',
+    shadowStrong: 'Fuerte',
+    positionAnchorTitle: 'Ubicación en pantalla',
+    anchorTopLeft: 'Arriba izquierda',
+    anchorTopCenter: 'Arriba centro',
+    anchorTopRight: 'Arriba derecha',
+    anchorBottomLeft: 'Abajo izquierda',
+    anchorBottomCenter: 'Abajo centro',
+    anchorBottomRight: 'Abajo derecha',
+    anchorCustom: 'X / Y personalizado',
+    coordXLabel: 'Desplazamiento X (px)',
+    coordYLabel: 'Desplazamiento Y (px)',
+    displayLabel: 'Monitor destino',
+    refreshDisplaysBtn: 'Detectar monitores',
+    uiScaleLabel: 'Escala UI',
+    respectDpiLabel: 'Respetar escala DPI del sistema',
+    alwaysOnTopLabel: 'Siempre visible encima',
+    clickThroughLabel: 'Clic transparente (Bloquear)',
+    backgroundLifecycleTitle: 'Ejecución en segundo plano e inicio',
+    startWithOsLabel: 'Iniciar SecretArea con el sistema',
+    startWithOsDesc: 'Mantiene la bandeja del sistema y el overlay listos tras encender el PC.',
+    startOnLaunchLabel: 'Activar overlay al iniciar la app',
+    startOnLaunchDesc: 'Comienza el monitoreo ligero automáticamente al abrir SecretArea.',
+    destroyWhenHiddenLabel: 'Liberar RAM al ocultar el overlay',
+    destroyWhenHiddenDesc: 'Destruye la ventana ligera cuando está oculta para evitar consumo inactivo.',
+    gameWatchIntervalLabel: 'Intervalo de detección de juegos',
+    hotkeysTitle: 'Atajos globales',
+    hotkeyToggleVisibility: 'Mostrar / Ocultar Overlay',
+    hotkeyPauseMonitoring: 'Pausar / Reanudar monitoreo',
+    hotkeyClickThrough: 'Alternar clic transparente',
+    autoHideAppsTitle: 'Ocultar automáticamente con aplicaciones',
+    autoHideAppsDesc: 'Oculta el overlay mientras cualquiera de estos procesos esté en ejecución.',
+    autoHidePlaceholder: 'Nombre de proceso (ej. obs64.exe)',
+    addBtn: 'Añadir',
+    perGameRulesTitle: 'Reglas por juego y cambio de perfil',
+    perGameRulesDesc: 'Detecta juegos por nombre de proceso sin modificaciones para mostrar, ocultar o cambiar perfil.',
+    ruleProcessPlaceholder: 'Proceso (ej. Cyberpunk2077.exe)',
+    ruleTitlePlaceholder: 'Nombre del juego',
+    ruleActionShow: 'Mostrar Overlay',
+    ruleActionHide: 'Ocultar Overlay',
+    ruleActionProfile: 'Usar Perfil',
+    ruleEmptyText: 'Sin reglas personalizadas aún. Los juegos populares se detectan automáticamente en modo En juego.',
+    compatTitle: 'Compatibilidad del sistema operativo',
+    compatDisplayServer: 'Servidor gráfico',
+    compatDesktopOverlay: 'Overlay en escritorio',
+    compatBorderlessGames: 'Juegos en ventana / sin bordes',
+    compatExclusiveFullscreen: 'Pantalla completa exclusiva (sin inyección)',
+    compatHotkeys: 'Atajos globales',
+    compatSupported: 'Compatible',
+    compatUnsupported: 'Limitado / No compatible',
+    metricLabels: {
+      fps: 'FPS',
+      frametime: 'Frametime',
+      fps_avg: 'FPS Prom.',
+      fps_1_low: 'FPS 1% Bajo',
+      cpu_usage: 'Uso CPU',
+      cpu_temp: 'Temp. CPU',
+      cpu_freq: 'Frec. CPU',
+      gpu_usage: 'Uso GPU',
+      gpu_temp: 'Temp. GPU',
+      gpu_freq: 'Frec. GPU',
+      gpu_power: 'Potencia GPU',
+      vram_usage: 'VRAM',
+      ram_usage: 'RAM',
+      net_down: 'Red ↓',
+      net_up: 'Red ↑',
+    },
+  },
 };
 
 const AR: LauncherTranslations = {
@@ -7294,6 +8110,7 @@ const AR: LauncherTranslations = {
     extras: 'إضافات',
     requests: 'الطلبات',
     hardwareMonitor: 'مراقب العتاد',
+    overlay: 'شاشة الأداء',
     settings: 'الإعدادات',
     switchLight: 'التبديل إلى الوضع الفاتح',
     switchDark: 'التبديل إلى الوضع الداكن',
@@ -7861,6 +8678,10 @@ const AR: LauncherTranslations = {
     downloadChannels: 'روابط التحميل',
     channelSingular: 'قناة',
     channelPlural: 'قنوات',
+    arabicDlc: 'الإضافات العربية',
+    packageSingular: 'حزمة',
+    packagePlural: 'حزم',
+    officialBadge: 'رسمي',
     license: 'الترخيص',
     pinned: 'مثبت',
     standard: 'قياسي',
@@ -9097,6 +9918,205 @@ const AR: LauncherTranslations = {
     openHypervisorBtn: 'فتح دليل Hypervisor',
     openSpinWheelBtn: 'تشغيل عجلة الألعاب',
     openUpdaterBtn: 'التحقق من التحديثات',
+  },
+  overlay: {
+    pageTitle: 'شاشة الأداء العائمة',
+    pageSubtitle: 'مراقبة خفيفة جداً لمؤشرات الأداء فوق سطح المكتب والألعاب بدون أي حقن أو تعديل لملفات الألعاب.',
+    webPreviewBannerTitle: 'وضع معاينة الويب',
+    webPreviewBannerDesc: 'النافذة العائمة، أيقونة شريط المهام، وقراءة الحساسات الحقيقية تعمل في تطبيق سطح المكتب SecretArea. يمكنك تخصيص الملفات وتجربة التخطيط هنا.',
+    masterEnableLabel: 'تفعيل شاشة الأداء',
+    statusActive: 'الشاشة نشطة',
+    statusDisabled: 'الشاشة متوقفة',
+    statusPaused: 'المراقبة متوقفة مؤقتاً',
+    statusBackgroundActive: 'تعمل في الخلفية',
+    statusWaitingForGame: 'بانتظار تشغيل لعبة',
+    showOverlayBtn: 'إظهار الشاشة',
+    hideOverlayBtn: 'إخفاء الشاشة',
+    pauseMonitoringBtn: 'إيقاف المراقبة مؤقتاً',
+    resumeMonitoringBtn: 'استئناف المراقبة',
+    clickThroughLockedBtn: 'تمرير النقرات مقفل',
+    clickThroughUnlockedBtn: 'قابل للسحب (مفتوح)',
+    stopBackgroundBtn: 'إيقاف خدمة الخلفية',
+    modeLabel: 'الوضع',
+    modeInGame: 'داخل الألعاب فقط',
+    modeDesktop: 'سطح المكتب',
+    modeBoth: 'الألعاب + سطح المكتب',
+    footprintOverlayRam: 'ذاكرة الشاشة',
+    footprintOverlayCpu: 'معالج الشاشة',
+    footprintPayload: 'حجم الحزمة',
+    footprintTimers: 'المؤقتات',
+    profileBarTitle: 'الملف الشخصي النشط',
+    profileNewBtn: 'جديد',
+    profileDuplicateBtn: 'تكرار',
+    profileRenameBtn: 'إعادة تسمية',
+    profileDeleteBtn: 'حذف',
+    profileNamePlaceholder: 'اسم الملف',
+    profileSaveBtn: 'حفظ',
+    tabMetrics: 'المؤشرات والتخطيط',
+    tabAppearance: 'المظهر والألوان',
+    tabPosition: 'الموقع والشاشات',
+    tabBehavior: 'السلوك والقواعد',
+    livePreviewTitle: 'معاينة تفاعلية مباشرة',
+    livePreviewSubtitle: 'اسحب الشاشة داخل المعاينة لتحديد موقعها بدقة.',
+    previewBgLabel: 'خلفية المعاينة',
+    previewBgGame: 'مشهد لعبة',
+    previewBgDesktop: 'سطح المكتب',
+    previewSampleToggle: 'عرض قيم تجريبية للمعاينة',
+    previewDragHint: 'اسحب الصندوق لتغيير الموقع · يتم حفظ الإحداثيات فوراً',
+    previewLockedHint: 'تمرير النقرات مفعّل على سطح المكتب. افتحه أعلاه أو اسحب هنا في المعاينة.',
+    previewNoMetricsWarning: 'فعّل مؤشراً واحداً على الأقل لعرض البيانات داخل الشاشة.',
+    metricsSectionTitle: 'مؤشرات الأداء والترتيب',
+    metricsSelectedCount: 'مفعّل',
+    layoutModeLabel: 'نمط العرض',
+    layoutDetailed: 'قائمة مفصلة',
+    layoutCompact: 'شريط مدمج',
+    layoutCustom: 'شبكة مخصصة',
+    columnsLabel: 'الأعمدة',
+    columnsAuto: 'تلقائي',
+    showLabelsToggle: 'إظهار التسميات',
+    showGraphsToggle: 'إظهار الرسوم البيانية',
+    showHeaderToggle: 'إظهار الشريط العلوي',
+    hideUnavailableToggle: 'إخفاء الحساسات غير المتاحة',
+    updateIntervalLabel: 'معدل التحديث',
+    thresholdLabel: 'تنبيه عند',
+    thresholdPlaceholder: 'إيقاف',
+    metricGraphToggle: 'رسم',
+    metricColorReset: 'إعادة اللون',
+    fpsHonestyTitle: 'مؤشرات FPS بدون حقن',
+    fpsHonestyDesc: 'تطبيق SecretArea لا يحقن مكتبات DLL ولا يتدخل في ملفات الألعاب. عند عدم توفر سجل PresentMon أو MangoHud، ستظهر قيمة N/A بصدق دون أي أرقام وهمية.',
+    fpsSourceLabel: 'مصدر FPS',
+    fpsSourceAuto: 'كشف تلقائي (PresentMon / MangoHud)',
+    fpsSourceCustomFile: 'مسار ملف سجل مخصص',
+    fpsSourceDisabled: 'معطّل',
+    fpsTelemetryPathLabel: 'مسار سجل الإطارات (CSV / NDJSON)',
+    fpsTelemetryPathPlaceholder: 'C:\\PresentMon\\frame_stats.csv أو ~/.config/MangoHud/log.csv',
+    fpsCurrentStatusLabel: 'الحالة الحالية',
+    fpsAvailableLabel: 'متصل',
+    fpsUnavailableLabel: 'غير متاح',
+    stateLive: 'مباشر',
+    stateUnavailable: 'غير متاح',
+    stateUnsupported: 'غير مدعوم',
+    statePermissionRequired: 'يتطلب صلاحية',
+    stateError: 'خطأ',
+    providerSectionTitle: 'مزود قياس الأداء والموافقة الصريحة',
+    providerCheckBtn: 'فحص المزود',
+    providerInstallBtn: 'مراجعة وتثبيت المزود',
+    providerConfigureMangoHudBtn: 'تهيئة سجلات MangoHud',
+    providerVersionLabel: 'الإصدار',
+    providerPermissionLabel: 'الصلاحيات والحالة',
+    providerSessionActiveLabel: 'جلسة PID النشطة',
+    providerInstalledLabel: 'مثبّت',
+    providerNotInstalledLabel: 'غير مثبّت',
+    consentDialogTitle: 'تأكيد إعداد مزود القياس الاختياري',
+    consentLicenseLabel: 'الترخيص والمصدر',
+    consentPermissionsLabel: 'الصلاحيات والخصوصية',
+    consentCompatibilityLabel: 'التوافق',
+    consentResourcesLabel: 'تأثير استهلاك الموارد',
+    consentConfirmBtn: 'موافقة وتثبيت',
+    consentCancelBtn: 'إلغاء',
+    mangoHudConsentTitle: 'الموافقة على تهيئة سجلات MangoHud',
+    mangoHudConsentDesc: 'سيتم كتابة output_folder=~/.local/share/MangoHud و log_interval=500 و autostart_log=1 في ~/.config/MangoHud/MangoHud.conf مع حفظ نسخة احتياطية .secretarea.bak. شغّل ألعاب Vulkan عبر MANGOHUD=1 %command% أو OpenGL عبر mangohud %command% — لا يمكن ربط الألعاب قيد التشغيل مسبقاً، وتُحفظ ملفات CSV عند الإيقاف (Shift_L+F2) أو إغلاق اللعبة.',
+    mangoHudConsentConfirmBtn: 'موافقة وحفظ الإعداد',
+    themePresetsTitle: 'قوالب المظهر الجاهزة',
+    themeGlass: 'زجاجي ضبابي',
+    themeDark: 'داكن مطفي',
+    themePureBlack: 'أسود نقي OLED',
+    themeLight: 'فاتح نقي',
+    themeCustom: 'ألوان مخصصة',
+    colorsTitle: 'الألوان والتباين',
+    colorBg: 'الخلفية',
+    colorText: 'النص الأساسي',
+    colorAccent: 'لون التمييز',
+    colorGraph: 'خط الرسم',
+    colorWarning: 'لون التحذير',
+    colorBorder: 'الإطار',
+    opacityLabel: 'شفافية اللوحة',
+    blurLabel: 'ضبابية الخلفية',
+    fontFamilyLabel: 'نوع الخط',
+    fontMono: 'أحادي العرض (Mono)',
+    fontSystem: 'خط النظام',
+    fontDisplay: 'عرض حديث',
+    fontInter: 'هندسي واضح',
+    fontSizeLabel: 'حجم الخط',
+    fontWeightLabel: 'سماكة الخط',
+    weightNormal: 'عادي',
+    weightMedium: 'متوسط',
+    weightSemibold: 'شبه عريض',
+    weightBold: 'عريض',
+    borderRadiusLabel: 'استدارة الحواف',
+    borderWidthLabel: 'سماكة الإطار',
+    paddingLabel: 'الهوامش الداخلية',
+    rowGapLabel: 'تباعد الأسطر',
+    shadowIntensityLabel: 'قوة الظل',
+    shadowNone: 'بدون',
+    shadowSubtle: 'خفيف',
+    shadowMedium: 'متوسط',
+    shadowStrong: 'قوي',
+    positionAnchorTitle: 'موضع الشاشة والربط',
+    anchorTopLeft: 'أعلى اليسار',
+    anchorTopCenter: 'أعلى الوسط',
+    anchorTopRight: 'أعلى اليمين',
+    anchorBottomLeft: 'أسفل اليسار',
+    anchorBottomCenter: 'أسفل الوسط',
+    anchorBottomRight: 'أسفل اليمين',
+    anchorCustom: 'إحداثيات X / Y مخصصة',
+    coordXLabel: 'الإزاحة الأفقية X',
+    coordYLabel: 'الإزاحة العمودية Y',
+    displayLabel: 'الشاشة المستهدفة',
+    refreshDisplaysBtn: 'تحديث الشاشات',
+    uiScaleLabel: 'حجم الواجهة',
+    respectDpiLabel: 'مراعاة مقياس DPI للنظام',
+    alwaysOnTopLabel: 'دائماً في المقدمة',
+    clickThroughLabel: 'تمرير نقرات الماوس (قفل)',
+    backgroundLifecycleTitle: 'التشغيل المستقل في الخلفية وبدء النظام',
+    startWithOsLabel: 'تشغيل SecretArea مع بدء النظام',
+    startWithOsDesc: 'يبقي أيقونة شريط النظام وشاشة الأداء جاهزة تلقائياً بعد التشغيل.',
+    startOnLaunchLabel: 'تفعيل شاشة الأداء عند فتح التطبيق',
+    startOnLaunchDesc: 'يبدأ المراقبة الخفيفة فور تشغيل SecretArea.',
+    destroyWhenHiddenLabel: 'تحرير الذاكرة عند الإخفاء',
+    destroyWhenHiddenDesc: 'يحرر نافذة العرض الخفيفة عند إخفائها لتقليل استهلاك الذاكرة.',
+    gameWatchIntervalLabel: 'فترة فحص تشغيل الألعاب',
+    hotkeysTitle: 'الاختصارات العامة',
+    hotkeyToggleVisibility: 'إظهار / إخفاء الشاشة',
+    hotkeyPauseMonitoring: 'إيقاف مؤقت / استئناف المراقبة',
+    hotkeyClickThrough: 'تبديل قفل تمرير النقرات',
+    autoHideAppsTitle: 'إخفاء تلقائي مع تطبيقات محددة',
+    autoHideAppsDesc: 'يخفي شاشة الأداء تلقائياً أثناء تشغيل أي عملية في هذه القائمة.',
+    autoHidePlaceholder: 'اسم العملية (مثال: obs64.exe)',
+    addBtn: 'إضافة',
+    perGameRulesTitle: 'قواعد مخصصة لكل لعبة وتبديل الملفات',
+    perGameRulesDesc: 'يتعرف على الألعاب من اسم العملية دون أي تعديل لإظهار الشاشة أو إخفائها أو تبديل الملف.',
+    ruleProcessPlaceholder: 'اسم العملية (مثال: Cyberpunk2077.exe)',
+    ruleTitlePlaceholder: 'اسم اللعبة',
+    ruleActionShow: 'إظهار الشاشة',
+    ruleActionHide: 'إخفاء الشاشة',
+    ruleActionProfile: 'تبديل الملف الشخصي',
+    ruleEmptyText: 'لا توجد قواعد مخصصة بعد. يتم التعرف على الألعاب الشائعة تلقائياً في وضع الألعاب.',
+    compatTitle: 'التوافق مع النظام وخادم العرض',
+    compatDisplayServer: 'خادم العرض',
+    compatDesktopOverlay: 'شاشة سطح المكتب',
+    compatBorderlessGames: 'الألعاب بنافذة / بدون حدود',
+    compatExclusiveFullscreen: 'ملء الشاشة الحصري (بدون حقن)',
+    compatHotkeys: 'الاختصارات العامة',
+    compatSupported: 'مدعوم',
+    compatUnsupported: 'محدود / غير مدعوم',
+    metricLabels: {
+      fps: 'FPS',
+      frametime: 'زمن الإطار',
+      fps_avg: 'متوسط FPS',
+      fps_1_low: 'أقل 1% FPS',
+      cpu_usage: 'حمل المعالج',
+      cpu_temp: 'حرارة المعالج',
+      cpu_freq: 'تردد المعالج',
+      gpu_usage: 'حمل الرسوميات',
+      gpu_temp: 'حرارة الرسوميات',
+      gpu_freq: 'تردد الرسوميات',
+      gpu_power: 'طاقة الرسوميات',
+      vram_usage: 'ذاكرة VRAM',
+      ram_usage: 'الذاكرة RAM',
+      net_down: 'التنزيل ↓',
+      net_up: 'الرفع ↑',
+    },
   },
 };
 

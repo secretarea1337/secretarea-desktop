@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none';"
+    />
+    <title>SecretArea Performance Overlay</title>
+    <link rel="stylesheet" href="./overlay.css" />
+  </head>
+  <body>
+    <div id="overlay-root" class="overlay-card" data-theme="glass" data-layout="detailed">
+      <div id="overlay-header" class="overlay-header">
+        <span id="overlay-title" class="overlay-title">PERFORMANCE</span>
+        <span id="overlay-status" class="overlay-status">LIVE</span>
+      </div>
+      <div id="overlay-grid" class="overlay-grid"></div>
+    </div>
+    <script src="./overlay.js"></script>
+  </body>
+</html>

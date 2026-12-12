@@ -59,6 +59,13 @@ export interface RawSheetRow {
   'unlock 01'?: string;
   'unlock 02'?: string;
   'unlock 03'?: string;
+  secretarea01?: string;
+  secretarea02?: string;
+  secretarea03?: string;
+  'DLC 1'?: string;
+  'DLC 2'?: string;
+  'DLC 3'?: string;
+  'DLC 4'?: string;
   [key: string]: unknown;
 }
 
@@ -99,6 +106,7 @@ export interface MirrorLink {
     | 'Full Download'
     | 'MediaFire (Direct Link)'
     | 'Mega (Backup)'
+    | 'SecretArea'
     | 'FitGirl-Repacks'
     | 'DoDI-Repack'
     | 'Skidrow'
@@ -106,7 +114,20 @@ export interface MirrorLink {
     | 'Direct Mirrors'
     | 'Anker'
     | 'Unlockers'
-    | 'Resources';
+    | 'Resources'
+    | 'Arabic DLC';
+  url: string;
+  isMagnet: boolean;
+  note?: string;
+}
+
+export type ArabicDlcPlatform = 'steam' | 'xbox' | 'playstation' | 'secretarea';
+
+export interface ArabicDlcItem {
+  id: string;
+  label: string;
+  dlcNumber: number;
+  platform: ArabicDlcPlatform;
   url: string;
   isMagnet: boolean;
   note?: string;
@@ -132,6 +153,7 @@ export interface GameItem {
   parsedRequirements: ParsedRequirements;
   parsedSteps: string[];
   mirrors: MirrorLink[];
+  arabicDlcs?: ArabicDlcItem[];
   primaryMagnet: string | null;
   trailerUrl: string;
   embedTrailerUrl: string | null;
@@ -193,6 +215,7 @@ export type PrimarySection =
   | 'requests'
   | 'studios'
   | 'hardware'
+  | 'overlay'
   | 'settings';
 
 export type LibrarySectionTab =
@@ -1001,3 +1024,284 @@ export interface DiskDriveSpaceInfo {
   usagePercent?: number | null;
   isDownloadDrive?: boolean;
 }
+
+export type OverlayMetricId =
+  | 'fps'
+  | 'frametime'
+  | 'fps_avg'
+  | 'fps_1_low'
+  | 'cpu_usage'
+  | 'cpu_temp'
+  | 'cpu_freq'
+  | 'gpu_usage'
+  | 'gpu_temp'
+  | 'gpu_freq'
+  | 'gpu_power'
+  | 'vram_usage'
+  | 'ram_usage'
+  | 'net_down'
+  | 'net_up';
+
+export type OverlayMetricGroup = 'performance' | 'cpu' | 'gpu' | 'memory' | 'network';
+
+export interface OverlayMetricConfig {
+  id: OverlayMetricId;
+  enabled: boolean;
+  order: number;
+  group: OverlayMetricGroup;
+  showGraph: boolean;
+  warningThreshold: number | null;
+  colorOverride: string | null;
+}
+
+export type OverlayThemeId = 'glass' | 'dark' | 'pure_black' | 'light' | 'custom';
+export type OverlayFontFamily = 'mono' | 'system' | 'display' | 'inter';
+export type OverlayFontWeight = 'normal' | 'medium' | 'semibold' | 'bold';
+export type OverlayShadowIntensity = 'none' | 'subtle' | 'medium' | 'strong';
+export type OverlayLayoutMode = 'compact' | 'detailed' | 'custom';
+export type OverlayColumnsMode = 1 | 2 | 3 | 'auto';
+export type OverlayAnchor =
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right'
+  | 'top-center'
+  | 'bottom-center'
+  | 'custom';
+
+export interface OverlayVisualConfig {
+  theme: OverlayThemeId;
+  backgroundColor: string;
+  textColor: string;
+  mutedColor: string;
+  accentColor: string;
+  graphColor: string;
+  warningColor: string;
+  criticalColor: string;
+  borderColor: string;
+  opacity: number;
+  blurIntensity: number;
+  fontFamily: OverlayFontFamily;
+  fontSize: number;
+  fontWeight: OverlayFontWeight;
+  borderRadius: number;
+  borderWidth: number;
+  padding: number;
+  rowGap: number;
+  shadowIntensity: OverlayShadowIntensity;
+  layoutMode: OverlayLayoutMode;
+  columns: OverlayColumnsMode;
+  showMetricLabels: boolean;
+  showGraphs: boolean;
+  showHeader: boolean;
+  hideUnavailableMetrics: boolean;
+}
+
+export interface OverlayPositionConfig {
+  anchor: OverlayAnchor;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  displayId: string;
+  uiScale: number;
+  respectDpiScaling: boolean;
+  alwaysOnTop: boolean;
+  clickThrough: boolean;
+}
+
+export interface OverlayPerGameRule {
+  id: string;
+  processName: string;
+  gameTitle: string;
+  action: 'show' | 'hide' | 'use-profile';
+  profileId: string | null;
+  enabled: boolean;
+}
+
+export type OverlayOperationMode = 'in-game' | 'desktop' | 'both';
+export type OverlayFpsSourceMode = 'auto' | 'custom_file' | 'disabled';
+
+export interface OverlayHotkeysConfig {
+  toggleVisibility: string;
+  togglePauseMonitoring: string;
+  toggleClickThrough: string;
+}
+
+export interface OverlayBehaviorConfig {
+  mode: OverlayOperationMode;
+  startWithOs: boolean;
+  startMonitoringOnLaunch: boolean;
+  showOnlyWhenGameRunning: boolean;
+  showOnDesktopWithoutGames: boolean;
+  destroyWindowWhenHidden: boolean;
+  updateIntervalMs: number;
+  gameWatchIntervalMs: number;
+  fpsSourceMode: OverlayFpsSourceMode;
+  fpsTelemetryPath: string;
+  autoHideApps: string[];
+  perGameRules: OverlayPerGameRule[];
+  hotkeys: OverlayHotkeysConfig;
+}
+
+export interface OverlayProfile {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  metrics: OverlayMetricConfig[];
+  visual: OverlayVisualConfig;
+  position: OverlayPositionConfig;
+}
+
+export interface OverlayConfig {
+  schemaVersion: number;
+  enabled: boolean;
+  visible: boolean;
+  monitoringPaused: boolean;
+  activeProfileId: string;
+  profiles: OverlayProfile[];
+  behavior: OverlayBehaviorConfig;
+}
+
+export interface OverlayDisplayBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface OverlayDisplayInfo {
+  id: string;
+  label: string;
+  isPrimary: boolean;
+  scaleFactor: number;
+  bounds: OverlayDisplayBounds;
+  workArea: OverlayDisplayBounds;
+}
+
+export interface OverlayPlatformCompatibility {
+  platform: string;
+  displayServer: string;
+  supportsDesktopOverlay: boolean;
+  supportsInGameBorderless: boolean;
+  supportsInGameExclusiveFullscreen: boolean;
+  supportsClickThrough: boolean;
+  supportsTransparency: boolean;
+  supportsBlur: boolean;
+  supportsGlobalHotkeys: boolean;
+  supportsPositioning: boolean;
+  fpsMethod: 'external_only' | 'unavailable';
+  notes: string[];
+}
+
+export type OverlayMetricState =
+  | 'live'
+  | 'unavailable'
+  | 'unsupported'
+  | 'permission_required'
+  | 'error';
+
+export interface OverlayMetricStatusInfo {
+  state: OverlayMetricState;
+  reason: string;
+}
+
+export interface TelemetryProviderConsentInfo {
+  providerId: string;
+  name: string;
+  license: string;
+  sourceUrl: string;
+  downloadSizeApprox: string;
+  permissionsRequired: string;
+  compatibility: string;
+  resourceImpact: string;
+  installMethod: string;
+}
+
+export interface TelemetryProviderState {
+  platform: string;
+  providerId: 'presentmon' | 'mangohud' | 'macos_native' | string;
+  providerName: string;
+  installed: boolean;
+  version: string | null;
+  executablePath: string | null;
+  permissionState: OverlayMetricState;
+  permissionReason: string | null;
+  mangohudLogDir: string | null;
+  confPath?: string | null;
+  installInProgress: boolean;
+  lastInstallError: string | null;
+  sessionActive: boolean;
+  sessionPid: number | null;
+  sessionError: string | null;
+  lastCheckedAt: number | null;
+  consentInfo: TelemetryProviderConsentInfo;
+}
+
+export interface TelemetryProviderActionResult {
+  ok: boolean;
+  status?: string;
+  error?: string;
+  executablePath?: string;
+  version?: string | null;
+  confPath?: string;
+  logDir?: string;
+  consentInfo?: TelemetryProviderConsentInfo;
+  runtimeState?: OverlayRuntimeState;
+}
+
+export interface OverlayFpsStatus {
+  available: boolean;
+  state?: OverlayMetricState;
+  fps: number | null;
+  frametimeMs: number | null;
+  fpsAvg: number | null;
+  fps1Low: number | null;
+  source: string | null;
+  reason: string | null;
+}
+
+export interface OverlayResourceStats {
+  overlayRssMB: number | null;
+  overlayCpuPercent: number | null;
+  mainCpuPercent?: number | null;
+  mainRssMB: number | null;
+  totalAppRssMB: number | null;
+  activeTimers: number;
+  activeWatchers?: number;
+  providerSessionActive?: boolean;
+  providerPid?: number | null;
+  lastPayloadBytes: number;
+  windowCreated: boolean;
+}
+
+export interface OverlayMatchedGameInfo {
+  pid?: number;
+  processName: string;
+  gameTitle: string;
+  action: 'show' | 'hide' | 'use-profile';
+  profileId: string | null;
+  matchedBy?: string;
+}
+
+export interface OverlayRuntimeState {
+  config: OverlayConfig;
+  effectiveProfileId: string;
+  shouldDisplay: boolean;
+  windowCreated: boolean;
+  windowVisible: boolean;
+  backgroundActive: boolean;
+  monitoringActive: boolean;
+  monitoringPaused: boolean;
+  activeGame: OverlayMatchedGameInfo | null;
+  autoHideApp: string | null;
+  activeProcessCount: number;
+  compatibility: OverlayPlatformCompatibility;
+  displays: OverlayDisplayInfo[];
+  providerState?: TelemetryProviderState;
+  metricStates?: Record<OverlayMetricId, OverlayMetricStatusInfo>;
+  fpsStatus: OverlayFpsStatus;
+  lastError: string | null;
+  resourceStats: OverlayResourceStats;
+}
+

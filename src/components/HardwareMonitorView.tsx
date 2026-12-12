@@ -47,6 +47,7 @@ interface HardwareMonitorViewProps {
   language?: AppLanguage;
   snapshot?: HardwareMonitorSnapshot | null;
   effectivePerformance?: EffectivePerformanceConfig;
+  onOpenOverlay?: () => void;
 }
 
 interface TelemetrySample {
@@ -470,6 +471,7 @@ export function HardwareMonitorView({
   language = 'en',
   snapshot: snapshotProp = null,
   effectivePerformance,
+  onOpenOverlay,
 }: HardwareMonitorViewProps) {
   const tr = getTranslations(language);
   const t = tr.hardware;
@@ -741,6 +743,17 @@ export function HardwareMonitorView({
                   </>
                 )}
               </button>
+
+              {onOpenOverlay && (
+                <button
+                  type="button"
+                  onClick={onOpenOverlay}
+                  className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Gauge className="w-4 h-4 text-[var(--sa-accent)]" />
+                  <span>{tr.overlay.pageTitle}</span>
+                </button>
+              )}
             </div>
           </div>
 

@@ -247,4 +247,38 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
       ipcRenderer.invoke('deals:set-credential', { providerId, apiKey }),
     clearCredential: (providerId) => ipcRenderer.invoke('deals:clear-credential', providerId),
   },
+  overlay: {
+    getState: () => ipcRenderer.invoke('overlay:get-state'),
+    updateConfig: (patch) => ipcRenderer.invoke('overlay:update-config', patch),
+    setEnabled: (enabled) => ipcRenderer.invoke('overlay:set-enabled', Boolean(enabled)),
+    setVisible: (visible) => ipcRenderer.invoke('overlay:set-visible', Boolean(visible)),
+    setMode: (mode) => ipcRenderer.invoke('overlay:set-mode', mode),
+    pauseMonitoring: () => ipcRenderer.invoke('overlay:pause-monitoring'),
+    resumeMonitoring: () => ipcRenderer.invoke('overlay:resume-monitoring'),
+    setClickThrough: (flag) => ipcRenderer.invoke('overlay:set-click-through', Boolean(flag)),
+    upsertProfile: (profile) => ipcRenderer.invoke('overlay:upsert-profile', profile),
+    deleteProfile: (profileId) => ipcRenderer.invoke('overlay:delete-profile', profileId),
+    duplicateProfile: (profileId, name) =>
+      ipcRenderer.invoke('overlay:duplicate-profile', { profileId, name }),
+    switchProfile: (profileId) => ipcRenderer.invoke('overlay:switch-profile', profileId),
+    exitBackground: () => ipcRenderer.invoke('overlay:exit-background'),
+    refreshDisplays: () => ipcRenderer.invoke('overlay:refresh-displays'),
+    checkProviders: () => ipcRenderer.invoke('overlay:check-providers'),
+    installProvider: (userConfirmed) =>
+      ipcRenderer.invoke('overlay:install-provider', { userConfirmed: Boolean(userConfirmed) }),
+    configureMangoHud: (userConfirmed) =>
+      ipcRenderer.invoke('overlay:configure-mangohud', { userConfirmed: Boolean(userConfirmed) }),
+    onStateChange: (callback) => {
+      if (typeof callback !== 'function') {
+        return () => {};
+      }
+      const listener = (_event, state) => {
+        callback(state);
+      };
+      ipcRenderer.on('overlay:state', listener);
+      return () => {
+        ipcRenderer.removeListener('overlay:state', listener);
+      };
+    },
+  },
 });

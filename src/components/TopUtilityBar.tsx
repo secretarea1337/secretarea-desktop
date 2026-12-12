@@ -6,6 +6,7 @@ import {
   CornersOut,
   Cpu,
   DownloadSimple,
+  Gauge,
   Gear,
   GraphicsCard,
   Memory,
@@ -362,6 +363,7 @@ export const TopUtilityBar = memo(function TopUtilityBar({
       count: activeDownloadsCount > 0 ? activeDownloadsCount : undefined,
     },
     { id: 'hardware', label: t.nav.hardwareMonitor, icon: Cpu },
+    { id: 'overlay', label: t.nav.overlay, icon: Gauge },
     { id: 'settings', label: t.nav.settings, icon: Gear },
   ];
 

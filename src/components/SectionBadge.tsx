@@ -33,6 +33,31 @@ export function Ps5Icon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
   );
 }
 
+export function XboxIcon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-4.96 2.85a8.5 8.5 0 0 1 9.92 0c-.8.42-2.75 1.59-4.96 3.55-2.21-1.96-4.16-3.13-4.96-3.55Zm-2.92 2.4c.95.61 3.04 2.13 5.26 4.74-2.16 2.46-3.83 5.05-4.43 6.32A8.5 8.5 0 0 1 4.12 7.25Zm7.88 6.84c2.17 2.26 3.63 4.66 4.19 5.79a8.49 8.49 0 0 1-8.38 0c.56-1.13 2.02-3.53 4.19-5.79Zm7.05 4.22c-.6-1.27-2.27-3.86-4.43-6.32 2.22-2.61 4.31-4.13 5.26-4.74a8.5 8.5 0 0 1-.83 11.06Z" />
+    </svg>
+  );
+}
+
+export function SecretAreaIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <img
+      src="./img/logo01.png"
+      alt=""
+      aria-hidden="true"
+      decoding="async"
+      className={`object-contain select-none ${className}`}
+    />
+  );
+}
+
 interface SectionVisualMeta {
   shortBadge: string;
   label: string;
