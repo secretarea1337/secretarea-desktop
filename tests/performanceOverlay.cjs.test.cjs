@@ -1033,6 +1033,19 @@ test('AUDIT (synthetic fixtures): handles genuine MangoHud CSV naming/BOM/quoted
     } finally {
       h.cleanup();
     }
+
+    // 5. Generic Unreal Win64-Shipping detection & PresentMon FrameTime fallback when MsBetweenPresents=NA
+    const ueMatch = matchRunningProcesses({
+      processes: [{ pid: 8888, name: 'Robocop-Win64-Shipping.exe' }],
+    });
+    assert.equal(ueMatch.activeGame?.pid, 8888);
+    assert.equal(ueMatch.activeGame?.gameTitle, 'Robocop');
+
+    const altFtParsed = parseExternalTelemetryTail(
+      'Application,ProcessID,FrameType,FrameTime,MsBetweenPresents\nGame.exe,8888,Application,10.0,NA\nGame.exe,8888,Application,12.5,0.0\n'
+    );
+    assert.equal(altFtParsed?.fps, 80);
+    assert.equal(altFtParsed?.frametimeMs, 12.5);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

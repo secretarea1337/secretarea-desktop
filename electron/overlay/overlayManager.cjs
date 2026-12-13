@@ -225,6 +225,7 @@ function buildOverlayTelemetryPacket({
     fpsAvailable: Boolean(fpsSample?.available),
     fpsState: metricStates.fps.state,
     fpsReason: fpsSample?.reason || metricStates.fps.reason || null,
+    fpsProviderInstalled: Boolean(providerState?.installed),
     metricStates: compactMetricStatesMap(metricStates),
     cpuUsage: typeof hwSnapshot?.cpu?.usagePercent === 'number' ? hwSnapshot.cpu.usagePercent : null,
     cpuTemp:
@@ -418,6 +419,15 @@ function createOverlayManager({
   function needsProcessWatcher() {
     if (isQuitting || !config.enabled || config.monitoringPaused) return false;
     if (config.behavior.mode === 'in-game' || config.behavior.mode === 'both') return true;
+    if (
+      platform === 'win32' &&
+      needsFpsProbe() &&
+      config.behavior.fpsSourceMode === 'auto' &&
+      !config.behavior.fpsTelemetryPath &&
+      effectiveProviderManager.getState().installed
+    ) {
+      return true;
+    }
     if (Array.isArray(config.behavior.autoHideApps) && config.behavior.autoHideApps.length > 0) {
       return true;
     }

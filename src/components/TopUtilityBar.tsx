@@ -383,7 +383,7 @@ export const TopUtilityBar = memo(function TopUtilityBar({
           : 'bg-slate-50/95 border-slate-200/80 text-slate-600 dark:bg-[#0b0f16]/95 dark:border-white/[0.06] dark:text-[#9fb0c7]'
       }`}
     >
-      <div className="w-full max-w-[1600px] mx-auto h-full px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2 text-[11.5px]">
+      <div className="w-full max-w-[1600px] mx-auto h-full px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-3 text-[11.5px] overflow-hidden">
       {/* Left Zone: Live Desktop Hardware Telemetry (GPU, CPU, RAM, Wi-Fi RX/TX Speed, PC Temp) */}
       <TopHardwareTelemetryStrip
         activeTheme={activeTheme}
@@ -395,13 +395,13 @@ export const TopUtilityBar = memo(function TopUtilityBar({
       />
 
       {/* Center Zone: Clickable SecretArea Web Version Link */}
-      <div className="flex items-center justify-center shrink-0">
+      <div className="flex items-center justify-center min-w-0 shrink">
         <a
           href="https://www.secretarea.site"
           target="_blank"
           rel="noopener noreferrer"
           title="Open https://www.secretarea.site"
-          className={`sa-link inline-flex items-center gap-1.5 font-semibold tracking-[0.02em] whitespace-nowrap transition-colors ${
+          className={`sa-link inline-flex items-center gap-1.5 max-w-full min-w-0 font-semibold tracking-[0.02em] whitespace-nowrap transition-colors ${
             isPs5Theme
               ? 'text-white/90 hover:text-white drop-shadow-[0_1px_6px_rgba(0,118,255,0.45)]'
               : isXboxTheme
@@ -413,13 +413,13 @@ export const TopUtilityBar = memo(function TopUtilityBar({
               : 'text-slate-800 hover:text-[#0284c7] dark:text-[#d4e2f4] dark:hover:text-[#38bdf8]'
           }`}
         >
-          <span>{t.topbar.webVersion}</span>
+          <span className="truncate">{t.topbar.webVersion}</span>
           <ArrowSquareOut className="w-3.5 h-3.5 opacity-80 shrink-0" />
         </a>
       </div>
 
       {/* Right Zone: Desktop Version / Updates + Sound + Utility Nav (Downloads, Hardware Monitor, Settings) + Fullscreen */}
-      <div className="flex items-center justify-end gap-1.5 flex-1 min-w-0">
+      <div className="flex items-center justify-end gap-1.5 shrink-0">
         {desktopVersion && onOpenUpdates ? (
           <button
             type="button"

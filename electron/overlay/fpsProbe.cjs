@@ -109,20 +109,30 @@ function parseCsvColumnIndices(headerLine) {
   const fpsIdx = cols.findIndex((c) => c === 'fps');
   const notMeasuredIdx = cols.findIndex((c) => c === 'notmeasured');
   const frameTypeIdx = cols.findIndex((c) => c === 'frametype');
-  return {
-    ftIdx:
-      betweenPresentsIdx >= 0
-        ? betweenPresentsIdx
-        : frameTimeIdx >= 0
+  const primaryFtIdx =
+    betweenPresentsIdx >= 0
+      ? betweenPresentsIdx
+      : frameTimeIdx >= 0
+      ? frameTimeIdx
+      : displayChangeIdx;
+  const altFtIdx =
+    primaryFtIdx === betweenPresentsIdx
+      ? frameTimeIdx >= 0
         ? frameTimeIdx
-        : displayChangeIdx,
+        : displayChangeIdx
+      : primaryFtIdx === frameTimeIdx
+      ? displayChangeIdx
+      : -1;
+  return {
+    ftIdx: primaryFtIdx,
+    altFtIdx,
     fpsIdx,
     notMeasuredIdx,
     frameTypeIdx,
   };
 }
 
-function parseCsvDataRow(line, { ftIdx, fpsIdx, notMeasuredIdx = -1, frameTypeIdx = -1 }) {
+function parseCsvDataRow(line, { ftIdx, altFtIdx = -1, fpsIdx, notMeasuredIdx = -1, frameTypeIdx = -1 }) {
   const parts = splitCsvRow(line);
   if (notMeasuredIdx >= 0 && parts[notMeasuredIdx] !== undefined) {
     const nm = parts[notMeasuredIdx].trim().toLowerCase();
@@ -137,13 +147,15 @@ function parseCsvDataRow(line, { ftIdx, fpsIdx, notMeasuredIdx = -1, frameTypeId
       return null;
     }
   }
-  if (ftIdx >= 0 && parts[ftIdx] !== undefined) {
-    const raw = parts[ftIdx].trim();
-    if (raw && raw.toUpperCase() !== 'NA') {
-      const ms = Number(raw);
-      // Skip <= 0 ms rows cleanly (PresentMon 2.x frame-gen placeholder rows or empty values)
-      if (Number.isFinite(ms) && ms > 0.1 && ms < 5000) {
-        return ms;
+  for (const idx of [ftIdx, altFtIdx]) {
+    if (idx >= 0 && parts[idx] !== undefined) {
+      const raw = parts[idx].trim();
+      if (raw && raw.toUpperCase() !== 'NA') {
+        const ms = Number(raw);
+        // Skip <= 0 ms rows cleanly (PresentMon 2.x frame-gen placeholder rows or empty values)
+        if (Number.isFinite(ms) && ms > 0.1 && ms < 5000) {
+          return ms;
+        }
       }
     }
   }

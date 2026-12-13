@@ -82,6 +82,14 @@
     if (state === 'error') {
       return { text: 'ERROR', numeric: null, available: false, state };
     }
+    if (id === 'fps' || id === 'frametime' || id === 'fps_avg' || id === 'fps_1_low') {
+      if (packet?.fpsProviderInstalled === false) {
+        return { text: 'NO SRC', numeric: null, available: false, state: 'unavailable' };
+      }
+      if (!packet?.activeGameTitle) {
+        return { text: 'NO GAME', numeric: null, available: false, state: 'unavailable' };
+      }
+    }
     return { text: 'UNAVAIL', numeric: null, available: false, state: 'unavailable' };
   }
 

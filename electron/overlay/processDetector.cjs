@@ -9,6 +9,10 @@ const { sanitizeProcessName } = require('./overlayConfig.cjs');
 const KNOWN_GAME_CATALOG = Object.freeze([
   { processName: 'gta5.exe', title: 'Grand Theft Auto V' },
   { processName: 'gta5_enhanced.exe', title: 'Grand Theft Auto V Enhanced' },
+  { processName: 'playgtav.exe', title: 'Grand Theft Auto V' },
+  { processName: 'fivem_gtaprocess.exe', title: 'FiveM' },
+  { processName: 'fivem.exe', title: 'FiveM' },
+  { processName: 'ragemp_v.exe', title: 'RAGE Multiplayer' },
   { processName: 'rdr2.exe', title: 'Red Dead Redemption 2' },
   { processName: 'cyberpunk2077.exe', title: 'Cyberpunk 2077' },
   { processName: 'witcher3.exe', title: 'The Witcher 3: Wild Hunt' },
@@ -25,27 +29,72 @@ const KNOWN_GAME_CATALOG = Object.freeze([
   { processName: 'fortniteclient-win64-shipping.exe', title: 'Fortnite' },
   { processName: 'r5apex.exe', title: 'Apex Legends' },
   { processName: 'overwatch.exe', title: 'Overwatch 2' },
+  { processName: 'cod.exe', title: 'Call of Duty' },
+  { processName: 'tslgame.exe', title: 'PUBG: BATTLEGROUNDS' },
+  { processName: 'rainbowsix.exe', title: "Rainbow Six Siege" },
+  { processName: 'rainbowsix_vulkan.exe', title: "Rainbow Six Siege" },
+  { processName: 'league of legends.exe', title: 'League of Legends' },
   { processName: 'helldivers2.exe', title: 'Helldivers 2' },
   { processName: 'palworld-win64-shipping.exe', title: 'Palworld' },
   { processName: 'forzahorizon5.exe', title: 'Forza Horizon 5' },
+  { processName: 'fc25.exe', title: 'EA SPORTS FC 25' },
+  { processName: 'fc24.exe', title: 'EA SPORTS FC 24' },
+  { processName: 'nba2k25.exe', title: 'NBA 2K25' },
   { processName: 'tlou-i.exe', title: 'The Last of Us Part I' },
   { processName: 'spider-man.exe', title: "Marvel's Spider-Man" },
+  { processName: 'godofwar.exe', title: 'God of War' },
+  { processName: 'gowr.exe', title: 'God of War Ragnarök' },
+  { processName: 'ghostoftsushima.exe', title: "Ghost of Tsushima" },
   { processName: 're4.exe', title: 'Resident Evil 4' },
+  { processName: 're2.exe', title: 'Resident Evil 2' },
+  { processName: 'revillage.exe', title: 'Resident Evil Village' },
   { processName: 'sekiro.exe', title: 'Sekiro: Shadows Die Twice' },
   { processName: 'hollow_knight.exe', title: 'Hollow Knight' },
   { processName: 'hades2.exe', title: 'Hades II' },
   { processName: 'hades.exe', title: 'Hades' },
+  { processName: 'minecraft.windows.exe', title: 'Minecraft' },
   { processName: 'minecraft.exe', title: 'Minecraft' },
   { processName: 'javaw.exe', title: 'Minecraft (Java)' },
+  { processName: 'robloxplayerbeta.exe', title: 'Roblox' },
+  { processName: 'genshinimpact.exe', title: 'Genshin Impact' },
+  { processName: 'starrail.exe', title: 'Honkai: Star Rail' },
+  { processName: 'zenlesszonezero.exe', title: 'Zenless Zone Zero' },
+  { processName: 'destiny2.exe', title: 'Destiny 2' },
+  { processName: 'warframe.x64.exe', title: 'Warframe' },
+  { processName: 'pathofexile_x64.exe', title: 'Path of Exile' },
+  { processName: 'pathofexile2_x64.exe', title: 'Path of Exile 2' },
+  { processName: 'diablo iv.exe', title: 'Diablo IV' },
+  { processName: 'wow.exe', title: 'World of Warcraft' },
+  { processName: 'ffxiv_dx11.exe', title: 'Final Fantasy XIV' },
+  { processName: 'monhuntwilds.exe', title: 'Monster Hunter Wilds' },
+  { processName: 'monsterhunterworld.exe', title: 'Monster Hunter: World' },
+  { processName: 'rustclient.exe', title: 'Rust' },
+  { processName: 'escapefromtarkov.exe', title: 'Escape from Tarkov' },
+  { processName: 'valheim.exe', title: 'Valheim' },
+  { processName: 'bf2042.exe', title: 'Battlefield 2042' },
   { processName: 'factorio.exe', title: 'Factorio' },
   { processName: 'factorio', title: 'Factorio' },
   { processName: 'terraria.exe', title: 'Terraria' },
   { processName: 'stardew valley.exe', title: 'Stardew Valley' },
   { processName: 'rocketleague.exe', title: 'Rocket League' },
+  { processName: 'eurotrucks2.exe', title: 'Euro Truck Simulator 2' },
+  { processName: 'amtrucks.exe', title: 'American Truck Simulator' },
+  { processName: 'beamng.drive.x64.exe', title: 'BeamNG.drive' },
+  { processName: 'flightsimulator.exe', title: 'Microsoft Flight Simulator' },
+  { processName: 'msfs2024.exe', title: 'Microsoft Flight Simulator 2024' },
+  { processName: 'acc.exe', title: 'Assetto Corsa Competizione' },
+  { processName: 'acs.exe', title: 'Assetto Corsa' },
   { processName: 'blackmythwukong-win64-shipping.exe', title: 'Black Myth: Wukong' },
   { processName: 'b1-win64-shipping.exe', title: 'Black Myth: Wukong' },
   { processName: 'stalker2-win64-shipping.exe', title: 'S.T.A.L.K.E.R. 2' },
   { processName: 'space marine 2 - retail.exe', title: 'Warhammer 40,000: Space Marine 2' },
+  { processName: 'deathstranding.exe', title: 'Death Stranding' },
+  { processName: 'alanwake2.exe', title: 'Alan Wake 2' },
+  { processName: 'metroexodus.exe', title: 'Metro Exodus' },
+  { processName: 'dl2.exe', title: 'Dying Light 2' },
+  { processName: 'acshadows.exe', title: "Assassin's Creed Shadows" },
+  { processName: 'acmirage.exe', title: "Assassin's Creed Mirage" },
+  { processName: 'acvalhalla.exe', title: "Assassin's Creed Valhalla" },
   { processName: 'wine64-preloader', title: 'Wine / Proton Game' },
   { processName: 'wine-preloader', title: 'Wine / Proton Game' },
   { processName: 'gamescope', title: 'Gamescope Session' },
@@ -223,6 +272,42 @@ function matchRunningProcesses({
           pid: hit.pid,
           processName: hit.name,
           gameTitle: entry.title,
+          source: 'catalog',
+          action: 'show',
+          profileId: null,
+          ruleId: null,
+        };
+        break;
+      }
+    }
+  }
+
+  // 4. Generic Unreal Engine Win64-Shipping & FiveM GTA process matching
+  if (!matchedGame) {
+    for (const proc of processes) {
+      const exact = sanitizeProcessName(proc?.name);
+      if (!exact) continue;
+      if (/^fivem_b\d+_gtaprocess\.exe$/i.test(exact) || /^fivem.*gtaprocess\.exe$/i.test(exact)) {
+        matchedGame = {
+          pid: proc.pid,
+          processName: exact,
+          gameTitle: 'FiveM',
+          source: 'catalog',
+          action: 'show',
+          profileId: null,
+          ruleId: null,
+        };
+        break;
+      }
+      if (/-win64-shipping\.exe$/i.test(exact) && !/crash|cef|helper|updater|bootstrap/i.test(exact)) {
+        const rawLabel = exact.replace(/-win64-shipping\.exe$/i, '').replace(/[_-]+/g, ' ').trim();
+        const prettyTitle = rawLabel
+          ? rawLabel.replace(/\b\w/g, (ch) => ch.toUpperCase())
+          : exact;
+        matchedGame = {
+          pid: proc.pid,
+          processName: exact,
+          gameTitle: prettyTitle,
           source: 'catalog',
           action: 'show',
           profileId: null,

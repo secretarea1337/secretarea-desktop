@@ -253,24 +253,31 @@ function createTelemetryProviderManager({
 
   async function discoverWindowsPresentMon() {
     const managedDir = getManagedToolsDir();
+    const intelLocalDir = path.join(env.LOCALAPPDATA || '', 'Intel', 'PresentMon');
+    const intelProgDir = path.join(env.ProgramFiles || 'C:\\Program Files', 'Intel', 'PresentMon');
+    const intelProg86Dir = path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Intel', 'PresentMon');
     const candidates = [
       path.join(managedDir, 'PresentMon.exe'),
       path.join(env.LOCALAPPDATA || '', 'Programs', 'PresentMon', 'PresentMon.exe'),
-      path.join(env.ProgramFiles || 'C:\\Program Files', 'Intel', 'PresentMon', 'PresentMon.exe'),
+      path.join(intelLocalDir, 'PresentMon.exe'),
+      path.join(intelProgDir, 'PresentMon.exe'),
+      path.join(intelProg86Dir, 'PresentMon.exe'),
       path.join(env.ProgramFiles || 'C:\\Program Files', 'PresentMon', 'PresentMon.exe'),
     ].filter(Boolean);
 
-    // Also include any versioned PresentMon-*.exe inside managedDir
-    try {
-      if (fs.existsSync(managedDir)) {
-        for (const entry of fs.readdirSync(managedDir)) {
-          if (/^PresentMon.*\.exe$/i.test(entry)) {
-            candidates.unshift(path.join(managedDir, entry));
+    // Also include any versioned PresentMon-*.exe inside managedDir or Intel PresentMon directories
+    for (const dir of [managedDir, intelLocalDir, intelProgDir]) {
+      try {
+        if (dir && fs.existsSync(dir)) {
+          for (const entry of fs.readdirSync(dir)) {
+            if (/^PresentMon.*\.exe$/i.test(entry)) {
+              candidates.unshift(path.join(dir, entry));
+            }
           }
         }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
     }
 
     let foundPath = null;
@@ -415,6 +422,7 @@ function createTelemetryProviderManager({
   async function refreshDiscovery() {
     let details = {};
     if (platform === 'win32') {
+      cachedWinPermissionResult = null;
       details = await discoverWindowsPresentMon();
     } else if (platform === 'linux') {
       details = await discoverLinuxMangoHud();

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowClockwise,
   ArrowDown,
@@ -146,6 +146,29 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
   const [showMangoHudConfigConsent, setShowMangoHudConfigConsent] = useState(false);
   const [isProviderBusy, setIsProviderBusy] = useState(false);
   const [providerFeedback, setProviderFeedback] = useState<string | null>(null);
+  const providerSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const hasEnabledFpsMetrics = useMemo(
+    () =>
+      activeProfile.metrics.some(
+        (m) =>
+          m.enabled &&
+          (m.id === 'fps' || m.id === 'frametime' || m.id === 'fps_avg' || m.id === 'fps_1_low')
+      ),
+    [activeProfile.metrics]
+  );
+
+  const openProviderSetupFromBanner = useCallback((mode: 'install' | 'mangohud') => {
+    setActiveTab('metrics');
+    if (mode === 'install') {
+      setShowProviderConsent(true);
+    } else {
+      setShowMangoHudConfigConsent(true);
+    }
+    setTimeout(() => {
+      providerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  }, []);
 
   useEffect(() => {
     setProfileNameDraft(activeProfile.name);
@@ -867,6 +890,67 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
               </button>
             </div>
           </div>
+
+          {hasDesktopOverlay &&
+            hasEnabledFpsMetrics &&
+            !effectiveState.fpsStatus.available &&
+            effectiveState.providerState &&
+            config.behavior.fpsSourceMode !== 'disabled' && (
+              <div className="pt-3 border-t border-slate-200/80 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3 text-[12px]">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <WarningCircle
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      effectiveState.providerState.permissionState === 'permission_required'
+                        ? 'text-amber-500'
+                        : 'text-[#0284c7] dark:text-[#38bdf8]'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <span className="font-semibold text-slate-900 dark:text-white me-2">
+                      {t.providerSectionTitle}: {effectiveState.providerState.providerName}
+                    </span>
+                    <span className="text-slate-600 dark:text-[#9cb0c9]">
+                      {effectiveState.fpsStatus.reason || effectiveState.providerState.permissionReason}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {!effectiveState.providerState.installed &&
+                  effectiveState.providerState.providerId !== 'macos_native' ? (
+                    <button
+                      type="button"
+                      disabled={isProviderBusy || effectiveState.providerState.installInProgress}
+                      onClick={() => openProviderSetupFromBanner('install')}
+                      className="sa-btn-primary inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      <span>{t.providerInstallBtn}</span>
+                    </button>
+                  ) : effectiveState.providerState.providerId === 'mangohud' &&
+                    effectiveState.providerState.installed &&
+                    !effectiveState.providerState.mangohudLogDir ? (
+                    <button
+                      type="button"
+                      disabled={isProviderBusy}
+                      onClick={() => openProviderSetupFromBanner('mangohud')}
+                      className="sa-btn-primary inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      <span>{t.providerConfigureMangoHudBtn}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isProviderBusy}
+                      onClick={() => void handleCheckProviders()}
+                      className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      <ArrowClockwise className={`w-3.5 h-3.5 ${isProviderBusy ? 'animate-spin' : ''}`} />
+                      <span>{t.providerCheckBtn}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
         </section>
 
         {/* Main Split Workspace: Live Preview + Configurator */}
@@ -1232,7 +1316,10 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                     </p>
 
                     {effectiveState.providerState && (
-                      <div className="rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#12171f] p-3 space-y-2.5 text-[12px]">
+                      <div
+                        ref={providerSectionRef}
+                        className="rounded-lg border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#12171f] p-3 space-y-2.5 text-[12px]"
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="min-w-0">
                             <div className="font-bold text-slate-900 dark:text-white">
