@@ -164,8 +164,13 @@ function parseWindowsWhoamiGroups(output) {
   if (typeof output !== 'string' || !output.trim()) {
     return { isAdmin: null, isPerfLogUser: null };
   }
-  const hasAdminSid = /S-1-5-32-544/i.test(output);
-  const hasPerfSid = /S-1-5-32-559/i.test(output) || /Performance Log Users/i.test(output);
+  const lines = output.split(/\r?\n/);
+  const adminLine = lines.find((l) => /S-1-5-32-544/i.test(l));
+  const perfLine = lines.find((l) => /S-1-5-32-559/i.test(l) || /Performance Log Users/i.test(l));
+  const isDenied = (line) => /\bdeny\s+only\b/i.test(line);
+
+  const hasAdminSid = Boolean(adminLine && !isDenied(adminLine));
+  const hasPerfSid = Boolean(perfLine && !isDenied(perfLine));
   return {
     isAdmin: hasAdminSid,
     isPerfLogUser: hasPerfSid,
@@ -173,9 +178,20 @@ function parseWindowsWhoamiGroups(output) {
   };
 }
 
+function extractPresentMonSessionError(stderrText) {
+  if (typeof stderrText !== 'string' || !stderrText.trim()) return '';
+  const lines = stderrText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const fatalLines = lines.filter((l) => !/^warning:/i.test(l));
+  const chosen = fatalLines.length > 0 ? fatalLines.join(' ') : lines.join(' ');
+  return chosen.slice(0, 420);
+}
+
 function parsePresentMonPermissionError(stderrText) {
   if (typeof stderrText !== 'string' || !stderrText.trim()) return false;
-  return /(access is denied|0x80070005|performance log users|administrator privileges|failed to start trace session|insufficient privilege)/i.test(
+  return /(access is denied|0x80070005|performance log users|administrator privileges|failed to start(?: trace)? session|insufficient privilege)/i.test(
     stderrText
   );
 }
@@ -319,7 +335,7 @@ function createTelemetryProviderManager({
     } else if (cachedWinPermissionResult?.hasEtwRights === false) {
       permissionState = 'permission_required';
       permissionReason =
-        'Windows ETW frame capture requires Administrator rights or membership in the "Performance Log Users" group.';
+        'Windows ETW frame capture requires running SecretArea as Administrator (UAC elevated) or adding your Windows user to the "Performance Log Users" group.';
     } else if (cachedWinPermissionResult?.hasEtwRights === true) {
       permissionState = 'live';
       permissionReason = cachedWinPermissionResult.isAdmin
@@ -527,10 +543,14 @@ function createTelemetryProviderManager({
       '--process_id',
       String(cleanPid),
       '--output_stdout',
+      '--session_name',
+      'SecretAreaPresentMon',
       '--stop_existing_session',
       '--no_console_stats',
-      '--terminate_on_proc_exit',
     ];
+    if (cachedWinPermissionResult?.isAdmin !== false) {
+      args.push('--terminate_on_proc_exit');
+    }
     let child;
     try {
       child = spawnFn(activeProviderState.executablePath, args, {
@@ -566,15 +586,19 @@ function createTelemetryProviderManager({
         stderrAcc += chunk.toString('utf8');
       }
       if (parsePresentMonPermissionError(stderrAcc)) {
+        const sampleCb = presentMonSampleListener;
+        const cleanDetail = extractPresentMonSessionError(stderrAcc);
+        const permReason =
+          'PresentMon ETW trace session requires Administrator privileges (Run as administrator) or "Performance Log Users" group membership.';
+        stopPresentMonSession();
         activeProviderState = {
           ...activeProviderState,
           permissionState: 'permission_required',
-          permissionReason:
-            'PresentMon ETW trace session requires Administrator or Performance Log Users privileges.',
-          sessionError: stderrAcc.trim().slice(0, 300),
+          permissionReason: permReason,
+          sessionError: cleanDetail || permReason,
         };
-        if (presentMonSampleListener) {
-          presentMonSampleListener({
+        if (typeof sampleCb === 'function') {
+          sampleCb({
             available: false,
             state: 'permission_required',
             fps: null,
@@ -582,10 +606,9 @@ function createTelemetryProviderManager({
             fpsAvg: null,
             fps1Low: null,
             source: 'presentmon',
-            reason: activeProviderState.permissionReason,
+            reason: permReason,
           });
         }
-        stopPresentMonSession();
       }
     });
 
@@ -594,14 +617,16 @@ function createTelemetryProviderManager({
       const sampleCb = presentMonSampleListener;
       const endCb = presentMonEndListener;
       const permDenied = parsePresentMonPermissionError(stderrAcc);
+      const cleanDetail = extractPresentMonSessionError(stderrAcc);
       const errMsg = permDenied
-        ? 'PresentMon ETW trace session requires Administrator or Performance Log Users privileges.'
+        ? cleanDetail || 'PresentMon ETW trace session requires Administrator or Performance Log Users privileges.'
         : code && code !== 0
-        ? `PresentMon exited with code ${code}${stderrAcc ? `: ${stderrAcc.trim().slice(0, 180)}` : ''}`
+        ? `PresentMon exited with code ${code}${cleanDetail ? `: ${cleanDetail}` : ''}`
         : null;
       if (permDenied) {
         activeProviderState.permissionState = 'permission_required';
-        activeProviderState.permissionReason = errMsg;
+        activeProviderState.permissionReason =
+          'PresentMon ETW trace session requires Administrator privileges (Run as administrator) or "Performance Log Users" group membership.';
       }
       activeProviderState = {
         ...activeProviderState,
@@ -903,6 +928,7 @@ module.exports = {
   parseMangoHudVersion,
   parseMangoHudConfigOutputFolder,
   parseWindowsWhoamiGroups,
+  extractPresentMonSessionError,
   parsePresentMonPermissionError,
   selectPresentMonReleaseAsset,
   buildProviderConsentInfo,

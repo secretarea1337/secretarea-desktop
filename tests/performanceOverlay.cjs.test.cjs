@@ -35,6 +35,7 @@ const {
 const {
   isAllowedHttpsProviderUrl,
   parseWindowsWhoamiGroups,
+  extractPresentMonSessionError,
   parsePresentMonPermissionError,
   parseMangoHudConfigOutputFolder,
   selectPresentMonReleaseAsset,
@@ -821,7 +822,23 @@ test('telemetryProviderManager enforces explicit user consent, checksums, Window
   assert.equal(selected?.version, '2.3.0');
 
   assert.equal(parseWindowsWhoamiGroups('BUILTIN\\Administrators S-1-5-32-544').hasEtwRights, true);
+  assert.equal(
+    parseWindowsWhoamiGroups('BUILTIN\\Administrators Alias S-1-5-32-544 Group used for deny only').hasEtwRights,
+    false
+  );
+  assert.equal(
+    parseWindowsWhoamiGroups(
+      'BUILTIN\\Administrators Alias S-1-5-32-544 Group used for deny only\nBUILTIN\\Performance Log Users Alias S-1-5-32-559 Enabled group'
+    ).hasEtwRights,
+    true
+  );
   assert.equal(parseWindowsWhoamiGroups('BUILTIN\\Users S-1-5-32-545').hasEtwRights, false);
+  assert.equal(
+    extractPresentMonSessionError(
+      'warning: PresentMon requires elevated privilege\nerror: failed to start session (Access is denied)\n'
+    ),
+    'error: failed to start session (Access is denied)'
+  );
   assert.equal(parsePresentMonPermissionError('error: failed to start trace session (Access is denied 0x80070005)'), true);
   assert.equal(
     parseMangoHudConfigOutputFolder('# comment\noutput_folder=~/Documents/MangoLogs\n', '/home/tester'),
@@ -915,11 +932,30 @@ test('telemetryProviderManager enforces explicit user consent, checksums, Window
     assert.equal(samples[samples.length - 1].state, 'live');
     assert.equal(samples[samples.length - 1].source, 'presentmon_etw');
 
-    // PresentMon stderr Access Denied flips permissionState cleanly to permission_required
-    mockChild.stderr.emit('data', Buffer.from('Access is denied starting ETW trace session\n'));
+    // PresentMon stderr Access Denied clears sessionActive BEFORE notifying callback
+    let stateDuringPermCallback = null;
+    const permProvSamples = [];
+    const permRes = winProv.startPresentMonSession({
+      pid: 7777,
+      intervalMs: 500,
+      onSample: (s) => {
+        permProvSamples.push(s);
+        if (s.state === 'permission_required') {
+          stateDuringPermCallback = winProv.getState();
+        }
+      },
+    });
+    assert.equal(permRes, true);
+    mockChild.stderr.emit(
+      'data',
+      Buffer.from(
+        'warning: PresentMon requires elevated privilege in order to query processes.\nerror: Access is denied starting ETW trace session\n'
+      )
+    );
     assert.equal(winProv.getState().permissionState, 'permission_required');
     assert.equal(spawnKillCalled, true);
     assert.equal(winProv.getState().sessionActive, false);
+    assert.equal(stateDuringPermCallback?.sessionActive, false);
     winProv.shutdown();
   } finally {
     fs.rmSync(tmpWin, { recursive: true, force: true });
@@ -1109,6 +1145,8 @@ test('Windows uncataloged game candidate detection triggers PresentMon v2.6 Fram
       onSample: (s) => samples.push(s),
     });
     assert.equal(started, true);
+    assert.ok(spawnCalls[0].args.includes('--session_name'));
+    assert.ok(spawnCalls[0].args.includes('SecretAreaPresentMon'));
     assert.ok(spawnCalls[0].args.includes('--no_console_stats'));
     assert.ok(spawnCalls[0].args.includes('--terminate_on_proc_exit'));
 
