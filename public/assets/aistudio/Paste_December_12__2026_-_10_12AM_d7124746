@@ -1,0 +1,1123 @@
+Run set -euo pipefail
+  set -euo pipefail
+  node --test --test-force-exit tests/*.cjs.test.cjs tests/aria2AndComponentSetup.test.cjs
+  node --import tsx --test --test-force-exit tests/*.ts.test.ts
+  shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+TAP version 13
+# Subtest: aria2 unit checks: version parsing, semver comparison, allowlist, release selection, checksum parsing, and secret scrubbing
+ok 1 - aria2 unit checks: version parsing, semver comparison, allowlist, release selection, checksum parsing, and secret scrubbing
+  ---
+  duration_ms: 1.9145
+  type: 'test'
+  ...
+# [aria2][check] Starting aria2 status check { force: true, verifyRpc: false, platform: 'win32' }
+# [aria2][discover] No aria2 executable detected on system { platform: 'win32', checkedCount: 0 }
+# [aria2][check] Completed aria2 status check {
+#   installed: false,
+#   healthy: false,
+#   verified: false,
+#   rpcReady: false,
+#   rpcState: 'not_installed',
+#   executablePath: null,
+#   error: null
+# }
+# [aria2][discover] No aria2 executable detected on system { platform: 'win32', checkedCount: 0 }
+# [aria2][discover] No aria2 executable detected on system { platform: 'win32', checkedCount: 0 }
+# [aria2][rpc] Starting aria2 installation & JSON-RPC verification
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.36.0',
+#   issue: null
+# }
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.36.0',
+#   issue: null
+# }
+# [aria2][spawn] Spawning aria2c JSON-RPC daemon {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   port: 49192,
+#   cwd: '/Users/runner/Downloads/SecretArea',
+#   argsCount: 28
+# }
+# [aria2][rpc] aria2c JSON-RPC daemon ready { pid: null, port: 49192, version: '1.36.0', features: [ 'HTTPS' ] }
+# [aria2][rpc] aria2 JSON-RPC verified successfully {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   version: '1.36.0'
+# }
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.36.0',
+#   issue: null
+# }
+# [aria2][rpc] Starting aria2 installation & JSON-RPC verification
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.36.0',
+#   issue: null
+# }
+# [aria2][rpc] aria2 JSON-RPC verified successfully {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   version: '1.36.0'
+# }
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.36.0',
+#   issue: null
+# }
+# [aria2][spawn] aria2c exited { code: 0, signal: null, detail: null }
+# [aria2][rpc] Starting aria2 installation & JSON-RPC verification
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.37.0',
+#   issue: null
+# }
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.37.0',
+#   issue: null
+# }
+# [aria2][spawn] Spawning aria2c JSON-RPC daemon {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   port: 49194,
+#   cwd: '/Users/runner/Downloads/SecretArea',
+#   argsCount: 28
+# }
+# [aria2][spawn] aria2c exited { code: 0, signal: null, detail: null }
+# [aria2][rpc] aria2c JSON-RPC readiness failed { reason: 'aria2c exited (0)', rpcState: 'daemon_crashed' }
+# [aria2][rpc] aria2 JSON-RPC verification failed { rpcState: 'daemon_crashed', error: 'aria2c exited (0)' }
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.36.0',
+#   issue: null
+# }
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.36.0',
+#   issue: null
+# }
+# [aria2][rpc] Starting aria2 installation & JSON-RPC verification
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.37.0',
+#   issue: null
+# }
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.37.0',
+#   issue: null
+# }
+# [aria2][spawn] Spawning aria2c JSON-RPC daemon {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   port: 49240,
+#   cwd: '/Users/runner/Downloads/SecretArea',
+#   argsCount: 28
+# }
+# [aria2][rpc] aria2c JSON-RPC daemon ready { pid: null, port: 49240, version: '1.37.0', features: [ 'HTTPS' ] }
+# [aria2][rpc] aria2 JSON-RPC verified successfully {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-mgr-JtJHHq/tools/aria2/current/aria2c.exe',
+#   version: '1.37.0'
+# }
+# [aria2][spawn] aria2c exited { code: 0, signal: null, detail: null }
+# Subtest: aria2Manager lifecycle: confirmation guard, SHA-256 mismatch abort, Zip-Slip protection, verified RPC startup without exposing secrets, update & rollback
+ok 2 - aria2Manager lifecycle: confirmation guard, SHA-256 mismatch abort, Zip-Slip protection, verified RPC startup without exposing secrets, update & rollback
+  ---
+  duration_ms: 7315.420459
+  type: 'test'
+  ...
+# Subtest: downloadManager intelligent routing: FTP and large Range HTTP use aria2; small HTTP/cookies/MediaFire/MEGA/Torrents preserve primary & dedicated engines; partial handoff rejects mismatched validators cleanly
+ok 3 - downloadManager intelligent routing: FTP and large Range HTTP use aria2; small HTTP/cookies/MediaFire/MEGA/Torrents preserve primary & dedicated engines; partial handoff rejects mismatched validators cleanly
+  ---
+  duration_ms: 866.423458
+  type: 'test'
+  ...
+# Subtest: downloadManager refuses unsafe partial handoff to aria2 when server changes ETag and preserves partial bytes intact
+ok 4 - downloadManager refuses unsafe partial handoff to aria2 when server changes ETag and preserves partial bytes intact
+  ---
+  duration_ms: 181.31125
+  type: 'test'
+  ...
+# Subtest: aria2 extractZipArchiveSafely extracts valid ZIPs and strictly rejects Zip-Slip traversal
+ok 5 - aria2 extractZipArchiveSafely extracts valid ZIPs and strictly rejects Zip-Slip traversal
+  ---
+  duration_ms: 7.957291
+  type: 'test'
+  ...
+# Subtest: componentManager: truthful status badges and non-destructive upgrade migration schema v1 -> v2 (qBittorrent + aria2)
+ok 6 - componentManager: truthful status badges and non-destructive upgrade migration schema v1 -> v2 (qBittorrent + aria2)
+  ---
+  duration_ms: 0.838416
+  type: 'test'
+  ...
+# Subtest: EN/FR/ES/AR localization keys exist for 5-step Welcome Setup, aria2, and FTP/aria2 badges
+ok 7 - EN/FR/ES/AR localization keys exist for 5-step Welcome Setup, aria2, and FTP/aria2 badges
+  ---
+  duration_ms: 6.365875
+  type: 'test'
+  ...
+# [aria2][discover] No aria2 executable detected on system { platform: 'win32', checkedCount: 0 }
+# [aria2][rpc] Starting aria2 installation & JSON-RPC verification
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-audit-jZ0gif/ud1/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.37.0',
+#   issue: null
+# }
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-audit-jZ0gif/ud1/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.37.0',
+#   issue: null
+# }
+# [aria2][spawn] Spawning aria2c JSON-RPC daemon {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-audit-jZ0gif/ud1/tools/aria2/current/aria2c.exe',
+#   port: 56101,
+#   cwd: '/Users/runner/Downloads/SecretArea',
+#   argsCount: 28
+# }
+# [aria2][rpc] aria2c JSON-RPC daemon ready { pid: 41234, port: 56101, version: '1.37.0', features: [ 'HTTPS' ] }
+# [aria2][rpc] aria2 JSON-RPC verified successfully {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-audit-jZ0gif/ud1/tools/aria2/current/aria2c.exe',
+#   version: '1.37.0'
+# }
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-audit-jZ0gif/ud1/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.37.0',
+#   issue: null
+# }
+# [aria2][discover] Evaluated managed aria2 binary {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-audit-jZ0gif/ud1/tools/aria2/current/aria2c.exe',
+#   healthy: true,
+#   version: '1.37.0',
+#   issue: null
+# }
+# [aria2][discover] Candidate binary failed signature/size check {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-audit-jZ0gif/bin1/aria2c',
+#   allowSymlink: true,
+#   reason: 'Executable file is unexpectedly small (18 bytes; minimum 4096 bytes).'
+# }
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-audit-jZ0gif/bin2/aria2c',
+#   version: '1.37.0',
+#   platform: 'linux'
+# }
+# [aria2][spawn] aria2c exited { code: 0, signal: null, detail: null }
+# Subtest: aria2Manager audit: honest checksumVerified when digest omitted, unhealthy system candidate fallthrough, post-redirect host block, mode allowlist, and orphaned staging/PID cleanup
+ok 8 - aria2Manager audit: honest checksumVerified when digest omitted, unhealthy system candidate fallthrough, post-redirect host block, mode allowlist, and orphaned staging/PID cleanup
+  ---
+  duration_ms: 28.898792
+  type: 'test'
+  ...
+# Subtest: downloadManager + aria2 audit: restart recovery preserves partial bytes safely, blocks Range-ignored or validator-changed resumes, verifies FTP SSRF block, and isolates MediaFire/MEGA/Torrents
+ok 9 - downloadManager + aria2 audit: restart recovery preserves partial bytes safely, blocks Range-ignored or validator-changed resumes, verifies FTP SSRF block, and isolates MediaFire/MEGA/Torrents
+  ---
+  duration_ms: 499.162666
+  type: 'test'
+  ...
+# Subtest: componentManager & FirstLaunchOnboarding structural audit: skip/retry lifecycle, schema v2 migration, 5 pages, responsive mobile/RTL, honest 0/2 readiness
+ok 10 - componentManager & FirstLaunchOnboarding structural audit: skip/retry lifecycle, schema v2 migration, 5 pages, responsive mobile/RTL, honest 0/2 readiness
+  ---
+  duration_ms: 1.981167
+  type: 'test'
+  ...
+# [aria2][check] Starting aria2 status check { force: true, verifyRpc: false, platform: 'linux' }
+# [aria2][discover] No aria2 executable detected on system { platform: 'linux', checkedCount: 1 }
+# [aria2][check] Completed aria2 status check {
+#   installed: false,
+#   healthy: false,
+#   verified: false,
+#   rpcReady: false,
+#   rpcState: 'not_installed',
+#   executablePath: null,
+#   error: null
+# }
+# [aria2][discover] No aria2 executable detected on system { platform: 'linux', checkedCount: 1 }
+# [aria2][check] Starting aria2 status check { force: true, verifyRpc: false, platform: 'linux' }
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   version: '1.36.0',
+#   platform: 'linux'
+# }
+# [aria2][check] Completed aria2 status check {
+#   installed: true,
+#   healthy: true,
+#   verified: false,
+#   rpcReady: false,
+#   rpcState: 'daemon_stopped',
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   error: null
+# }
+# [aria2][rpc] Starting aria2 installation & JSON-RPC verification
+# [aria2][rpc] Starting aria2 installation & JSON-RPC verification
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   version: '1.36.0',
+#   platform: 'linux'
+# }
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   version: '1.36.0',
+#   platform: 'linux'
+# }
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   version: '1.36.0',
+#   platform: 'linux'
+# }
+# [aria2][spawn] Spawning aria2c JSON-RPC daemon {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   port: 56200,
+#   cwd: '/Users/runner/Downloads/SecretArea',
+#   argsCount: 28
+# }
+# [aria2][rpc] aria2c JSON-RPC daemon ready { pid: 51001, port: 56200, version: '1.36.0', features: [ 'HTTPS' ] }
+# [aria2][rpc] aria2 JSON-RPC verified successfully {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   version: '1.36.0'
+# }
+# [aria2][rpc] aria2 JSON-RPC verified successfully {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   version: '1.36.0'
+# }
+# [aria2][spawn] aria2c exited { code: 0, signal: null, detail: null }
+# [aria2][check] Starting aria2 status check { force: true, verifyRpc: false, platform: 'linux' }
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   version: '1.36.0',
+#   platform: 'linux'
+# }
+# [aria2][check] Completed aria2 status check {
+#   installed: true,
+#   healthy: true,
+#   verified: false,
+#   rpcReady: false,
+#   rpcState: 'daemon_stopped',
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   error: null
+# }
+# [aria2][rpc] Starting aria2 installation & JSON-RPC verification
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   version: '1.36.0',
+#   platform: 'linux'
+# }
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   version: '1.36.0',
+#   platform: 'linux'
+# }
+# [aria2][spawn] Spawning aria2c JSON-RPC daemon {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-aria2-rpc-OcqLMu/bin/aria2c',
+#   port: 56299,
+#   cwd: '/Users/runner/Downloads/SecretArea',
+#   argsCount: 28
+# }
+# [aria2][spawn] aria2c exited { code: 1, signal: null, detail: 'crash token:[redacted]' }
+# [aria2][rpc] aria2c JSON-RPC readiness failed {
+#   reason: 'aria2c exited (1): crash token:[redacted]',
+#   rpcState: 'daemon_crashed'
+# }
+# [aria2][rpc] aria2 JSON-RPC verification failed {
+#   rpcState: 'daemon_crashed',
+#   error: 'aria2c exited (1): crash token:[redacted]'
+# }
+# Subtest: aria2 real RPC verification audit: live handshake vs daemon_stopped, verifiedBinaryMeta binding, timeout/crash states, no duplicate daemons, Linux manual UX, and secret redaction
+ok 11 - aria2 real RPC verification audit: live handshake vs daemon_stopped, verifiedBinaryMeta binding, timeout/crash states, no duplicate daemons, Linux manual UX, and secret redaction
+  ---
+  duration_ms: 134.909625
+  type: 'test'
+  ...
+# [component-manager] Blocked untrusted IPC caller for component-manager:check-one
+# [aria2][ipc] Blocked untrusted IPC caller for aria2-setup:check
+# [component-manager] IPC component-manager:check-one received { id: 'aria2', force: true }
+# [component-manager] checkComponent(aria2) requested { force: true, platform: 'linux' }
+# [aria2][check] Starting aria2 status check { force: true, verifyRpc: true, platform: 'linux' }
+# [component-manager] IPC component-manager:check-one received { id: 'aria2', force: true }
+# [component-manager] checkComponent(aria2) requested { force: true, platform: 'linux' }
+# [aria2][check] Joining in-flight aria2 checkStatus request { force: true, verifyRpc: true }
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   version: '1.37.0',
+#   platform: 'linux'
+# }
+# [aria2][rpc] Starting aria2 installation & JSON-RPC verification
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   version: '1.37.0',
+#   platform: 'linux'
+# }
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   version: '1.37.0',
+#   platform: 'linux'
+# }
+# [aria2][spawn] Spawning aria2c JSON-RPC daemon {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   port: 49273,
+#   cwd: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/downloads',
+#   argsCount: 28
+# }
+# [aria2][rpc] aria2c JSON-RPC daemon ready {
+#   pid: 61001,
+#   port: 49273,
+#   version: '1.37.0',
+#   features: [ 'Async DNS', 'HTTPS' ]
+# }
+# [aria2][rpc] aria2 JSON-RPC verified successfully {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   version: '1.37.0'
+# }
+# [aria2][check] Completed aria2 checkStatus with RPC verification {
+#   installed: true,
+#   healthy: true,
+#   verified: true,
+#   rpcReady: true,
+#   rpcState: 'rpc_verified',
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   ok: true,
+#   error: null
+# }
+# [component-manager] checkComponent(aria2) finished {
+#   status: 'Ready',
+#   installed: true,
+#   verified: true,
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   rpcState: 'rpc_verified',
+#   error: null
+# }
+# [component-manager] checkComponent(aria2) finished {
+#   status: 'Ready',
+#   installed: true,
+#   verified: true,
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   rpcState: 'rpc_verified',
+#   error: null
+# }
+# [component-manager] IPC component-manager:check-one received { id: 'aria2', force: true }
+# [component-manager] checkComponent(aria2) requested { force: true, platform: 'linux' }
+# [aria2][check] Starting aria2 status check { force: true, verifyRpc: true, platform: 'linux' }
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   version: '1.37.0',
+#   platform: 'linux'
+# }
+# [aria2][rpc] Starting aria2 installation & JSON-RPC verification
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   version: '1.37.0',
+#   platform: 'linux'
+# }
+# [aria2][rpc] aria2 JSON-RPC verified successfully {
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   version: '1.37.0'
+# }
+# [aria2][check] Completed aria2 checkStatus with RPC verification {
+#   installed: true,
+#   healthy: true,
+#   verified: true,
+#   rpcReady: true,
+#   rpcState: 'rpc_verified',
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   ok: true,
+#   error: null
+# }
+# [component-manager] checkComponent(aria2) finished {
+#   status: 'Ready',
+#   installed: true,
+#   verified: true,
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   rpcState: 'rpc_verified',
+#   error: null
+# }
+# [aria2][discover] Found healthy system aria2 executable {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   version: '1.37.0',
+#   platform: 'linux'
+# }
+# [component-manager] checkComponent(aria2) requested { force: true, platform: 'linux' }
+# [aria2][check] Starting aria2 status check { force: true, verifyRpc: true, platform: 'linux' }
+# [aria2][discover] Candidate binary failed --version probe {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   code: 'EACCES',
+#   issue: 'aria2c binary is not executable (EACCES): /var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c'
+# }
+# [aria2][discover] Only unhealthy system aria2 executable found {
+#   path: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   issue: 'aria2c binary is not executable (EACCES): /var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c'
+# }
+# [aria2][check] Completed aria2 status check {
+#   installed: true,
+#   healthy: false,
+#   verified: false,
+#   rpcReady: false,
+#   rpcState: 'binary_unhealthy',
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   error: 'aria2c binary is not executable (EACCES): /var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c'
+# }
+# [component-manager] checkComponent(aria2) finished {
+#   status: 'Failed',
+#   installed: true,
+#   verified: false,
+#   executablePath: '/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c',
+#   rpcState: 'binary_unhealthy',
+#   error: 'aria2c binary is not executable (EACCES): /var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/sa-linux-aria2-ipc-w1gW7u/usr-bin/aria2c'
+# }
+# [component-manager] checkComponent(aria2) requested { force: true, platform: 'linux' }
+# [aria2][spawn] aria2c exited { code: 0, signal: null, detail: null }
+# Subtest: Linux aria2 integration: /usr/bin/aria2c symlink & small ELF discovery, sanitized spawn env/cwd, Check Status IPC readiness, single-flight deduplication, and failure surfacing
+ok 12 - Linux aria2 integration: /usr/bin/aria2c symlink & small ELF discovery, sanitized spawn env/cwd, Check Status IPC readiness, single-flight deduplication, and failure surfacing
+  ---
+  duration_ms: 12.990167
+  type: 'test'
+  ...
+# Subtest: evaluateUpdateAvailability detects upgrades, downgrades (v1.0.15 -> v1.0.0), and prevents same-build loops
+ok 13 - evaluateUpdateAvailability detects upgrades, downgrades (v1.0.15 -> v1.0.0), and prevents same-build loops
+  ---
+  duration_ms: 1.242
+  type: 'test'
+  ...
+# Subtest: reconcileStartupUpdateState promotes downloaded same-version build and cleans pre-reset v1.0.15 settings
+ok 14 - reconcileStartupUpdateState promotes downloaded same-version build and cleans pre-reset v1.0.15 settings
+  ---
+  duration_ms: 0.212167
+  type: 'test'
+  ...
+# Subtest: extractUpdateCandidateSignature picks arch-specific macOS zip and Windows/Linux assets cleanly
+ok 15 - extractUpdateCandidateSignature picks arch-specific macOS zip and Windows/Linux assets cleanly
+  ---
+  duration_ms: 0.474959
+  type: 'test'
+  ...
+# Subtest: electron/main.cjs enables allowDowngrade and hooks evaluateUpdateAvailability
+ok 16 - electron/main.cjs enables allowDowngrade and hooks evaluateUpdateAvailability
+  ---
+  duration_ms: 0.477084
+  type: 'test'
+  ...
+# Subtest: deterministic build provenance prevents false v1.0.0 self-update loops even when publish-release runs >20 minutes later
+ok 17 - deterministic build provenance prevents false v1.0.0 self-update loops even when publish-release runs >20 minutes later
+  ---
+  duration_ms: 1.545375
+  type: 'test'
+  ...
+# Subtest: macOS vm_stat parser calculates Activity-Monitor-style used, available, and cached memory accurately
+ok 18 - macOS vm_stat parser calculates Activity-Monitor-style used, available, and cached memory accurately
+  ---
+  duration_ms: 1.186542
+  type: 'test'
+  ...
+# Subtest: macOS sysctl and system_profiler SPDisplaysDataType parsers handle Apple Silicon & Intel hardware safely
+ok 19 - macOS sysctl and system_profiler SPDisplaysDataType parsers handle Apple Silicon & Intel hardware safely
+  ---
+  duration_ms: 0.9125
+  type: 'test'
+  ...
+# Subtest: buildMetricAvailability reports honest explicit states across win32, linux, and darwin
+ok 20 - buildMetricAvailability reports honest explicit states across win32, linux, and darwin
+  ---
+  duration_ms: 0.277584
+  type: 'test'
+  ...
+# Subtest: Linux sysfs/RAPL probes fail gracefully without throwing or fabricating data
+ok 21 - Linux sysfs/RAPL probes fail gracefully without throwing or fabricating data
+  ---
+  duration_ms: 3.558209
+  type: 'test'
+  ...
+# Subtest: preload.cjs keeps contextBridge strict and never leaks raw ipcRenderer or arbitrary command exec
+ok 22 - preload.cjs keeps contextBridge strict and never leaks raw ipcRenderer or arbitrary command exec
+  ---
+  duration_ms: 0.295625
+  type: 'test'
+  ...
+# Subtest: isRealUserMount filters Linux virtual, Snap, and portal mounts while preserving real drives and /run/media USB mounts
+ok 23 - isRealUserMount filters Linux virtual, Snap, and portal mounts while preserving real drives and /run/media USB mounts
+  ---
+  duration_ms: 0.325625
+  type: 'test'
+  ...
+# Subtest: electron/main.cjs uses opaque BrowserWindow and disables Linux enable-transparent-visuals to prevent wallpaper bleed
+ok 24 - electron/main.cjs uses opaque BrowserWindow and disables Linux enable-transparent-visuals to prevent wallpaper bleed
+  ---
+  duration_ms: 0.561875
+  type: 'test'
+  ...
+# Subtest: HTTP parseHttpContentRange handles valid, open total, unsatisfied, and malformed headers
+ok 25 - HTTP parseHttpContentRange handles valid, open total, unsatisfied, and malformed headers
+  ---
+  duration_ms: 3.616375
+  type: 'test'
+  ...
+# Subtest: HTTP Resume with Range 206 appends remaining bytes cleanly and promotes verified file
+ok 26 - HTTP Resume with Range 206 appends remaining bytes cleanly and promotes verified file
+  ---
+  duration_ms: 210.799416
+  type: 'test'
+  ...
+# Subtest: HTTP Resume when server ignores Range (returns HTTP 200) preserves existing .part on failure and succeeds cleanly via temp file
+ok 27 - HTTP Resume when server ignores Range (returns HTTP 200) preserves existing .part on failure and succeeds cleanly via temp file
+  ---
+  duration_ms: 118.687375
+  type: 'test'
+  ...
+# Subtest: HTTP Resume rejects mismatched Content-Range, changed ETag, and HTTP 416 preserves or promotes safely
+ok 28 - HTTP Resume rejects mismatched Content-Range, changed ETag, and HTTP 416 preserves or promotes safely
+  ---
+  duration_ms: 956.470375
+  type: 'test'
+  ...
+# Subtest: MEGA pause, resume, duplicate guard, and cancel during active writes release handles cleanly
+ok 29 - MEGA pause, resume, duplicate guard, and cancel during active writes release handles cleanly
+  ---
+  duration_ms: 86.711584
+  type: 'test'
+  ...
+# Subtest: MEGA pause followed by complete resume produces exact uncorrupted file
+ok 30 - MEGA pause followed by complete resume produces exact uncorrupted file
+  ---
+  duration_ms: 70.433
+  type: 'test'
+  ...
+# Subtest: Browser download isolation prevents cross-assignment with out-of-order redirects, identical URLs, and cleans all listeners
+ok 31 - Browser download isolation prevents cross-assignment with out-of-order redirects, identical URLs, and cleans all listeners
+  ---
+  duration_ms: 47.69025
+  type: 'test'
+  ...
+# Subtest: Persistence reconciles completed/incomplete/missing files, deduplicates IDs, and recovers from corrupted primary JSON via .bak
+ok 32 - Persistence reconciles completed/incomplete/missing files, deduplicates IDs, and recovers from corrupted primary JSON via .bak
+  ---
+  duration_ms: 16.189542
+  type: 'test'
+  ...
+# Subtest: qBittorrent shutdown awaits graceful close when managed & idle, respects keepQbitRunningOnClose=true, preserves user-managed & active torrents, and honors timeout
+ok 33 - qBittorrent shutdown awaits graceful close when managed & idle, respects keepQbitRunningOnClose=true, preserves user-managed & active torrents, and honors timeout
+  ---
+  duration_ms: 657.366083
+  type: 'test'
+  ...
+# Subtest: Security PoC 1: SSRF obfuscated IPs, DNS rebinding, private redirect targets, and unsafe coverImage URIs are blocked
+ok 34 - Security PoC 1: SSRF obfuscated IPs, DNS rebinding, private redirect targets, and unsafe coverImage URIs are blocked
+  ---
+  duration_ms: 56.636625
+  type: 'test'
+  ...
+# Subtest: Security PoC 2: MediaFire data-scrambled-url extraction + Download Browser isolated partition & permission lockdown
+ok 35 - Security PoC 2: MediaFire data-scrambled-url extraction + Download Browser isolated partition & permission lockdown
+  ---
+  duration_ms: 93.982042
+  type: 'test'
+  ...
+# Subtest: Security PoC 3: openFile / openFolder block traversal, system dirs, out-of-root paths, and symlinks
+ok 36 - Security PoC 3: openFile / openFolder block traversal, system dirs, out-of-root paths, and symlinks
+  ---
+  duration_ms: 14.162916
+  type: 'test'
+  ...
+# Subtest: HTTP Range survives multi-stage drops at 3%, 35% stall, 60% manual pause, 80% clean shutdown, and 99% crash + primary state corruption with exact SHA-256 on disk
+ok 37 - HTTP Range survives multi-stage drops at 3%, 35% stall, 60% manual pause, 80% clean shutdown, and 99% crash + primary state corruption with exact SHA-256 on disk
+  ---
+  duration_ms: 982.019375
+  type: 'test'
+  ...
+# Subtest: Wi-Fi outage exhausts transient retries, preserves .part while offline, and auto-resumes via notifyNetworkOnline & background poll
+ok 38 - Wi-Fi outage exhausts transient retries, preserves .part while offline, and auto-resumes via notifyNetworkOnline & background poll
+  ---
+  duration_ms: 373.067833
+  type: 'test'
+  ...
+# Subtest: HTTP non-resumable 200 fallback preserves partial .part cleanly, ETag change protects partial data, and 416 promotes complete .part
+ok 39 - HTTP non-resumable 200 fallback preserves partial .part cleanly, ETag change protects partial data, and 416 promotes complete .part
+  ---
+  duration_ms: 196.860042
+  type: 'test'
+  ...
+# Subtest: MediaFire temporary CDN link expiry clears stale resolvedUrl, re-extracts fresh link, and completes byte-identical file
+ok 40 - MediaFire temporary CDN link expiry clears stale resolvedUrl, re-extracts fresh link, and completes byte-identical file
+  ---
+  duration_ms: 79.233
+  type: 'test'
+  ...
+# Subtest: MEGA recovers across stream error at 35%, premature socket close at 60%, stall & shutdown restart at 80% with exact SHA-256 on disk
+ok 41 - MEGA recovers across stream error at 35%, premature socket close at 60%, stall & shutdown restart at 80% with exact SHA-256 on disk
+  ---
+  duration_ms: 206.456375
+  type: 'test'
+  ...
+# Subtest: Electron in-app browser downloads recover interrupted partial files via createInterruptedDownload AND HTTP Range fallback with exact SHA-256
+ok 42 - Electron in-app browser downloads recover interrupted partial files via createInterruptedDownload AND HTTP Range fallback with exact SHA-256
+  ---
+  duration_ms: 180.0945
+  type: 'test'
+  ...
+# Subtest: qBittorrent queued magnet recovers after temporary WebUI disconnect without duplicate submissions and completes after reconnect
+ok 43 - qBittorrent queued magnet recovers after temporary WebUI disconnect without duplicate submissions and completes after reconnect
+  ---
+  duration_ms: 171.007875
+  type: 'test'
+  ...
+# Subtest: Partial file preservation: cancel, unconfirmed remove, clearCompleted, duplicate startDownload, locked stat, orphaned .part.tmp, and qBittorrent fastresume
+ok 44 - Partial file preservation: cancel, unconfirmed remove, clearCompleted, duplicate startDownload, locked stat, orphaned .part.tmp, and qBittorrent fastresume
+  ---
+  duration_ms: 3140.35
+  type: 'test'
+  ...
+# Subtest: GPU classification & discrete-first scoring (Intel Arc iGPU vs discrete Arc A/B)
+ok 45 - GPU classification & discrete-first scoring (Intel Arc iGPU vs discrete Arc A/B)
+  ---
+  duration_ms: 1.505
+  type: 'test'
+  ...
+# Subtest: Multi-monitor matching uses PNP/InstanceName/EDID instead of positional index and preserves GPU link
+ok 46 - Multi-monitor matching uses PNP/InstanceName/EDID instead of positional index and preserves GPU link
+  ---
+  duration_ms: 0.770667
+  type: 'test'
+  ...
+# Subtest: Honest sensor parsing returns null when sensors are missing instead of fabricating values
+ok 47 - Honest sensor parsing returns null when sensors are missing instead of fabricating values
+  ---
+  duration_ms: 1.009041
+  type: 'test'
+  ...
+# Subtest: HardwareMonitor collectSnapshot handles non-empty GPU controller lists on darwin and win32 without ReferenceError
+ok 48 - HardwareMonitor collectSnapshot handles non-empty GPU controller lists on darwin and win32 without ReferenceError
+  ---
+  duration_ms: 600.470459
+  type: 'test'
+  ...
+# Subtest: clamping, sanitization, and bucket mapping respect bounds and defaults
+ok 49 - clamping, sanitization, and bucket mapping respect bounds and defaults
+  ---
+  duration_ms: 0.778291
+  type: 'test'
+  ...
+# Subtest: simultaneous 8-task mixed-engine scenario runs concurrently under raised limits and queues gracefully under defaults
+ok 50 - simultaneous 8-task mixed-engine scenario runs concurrently under raised limits and queues gracefully under defaults
+  ---
+  duration_ms: 3212.262542
+  type: 'test'
+  ...
+# Subtest: per-engine limits cap MediaFire at 3 by default while allowing MEGA, aria2, and qBit simultaneously, draining remaining 2 in FIFO
+ok 51 - per-engine limits cap MediaFire at 3 by default while allowing MEGA, aria2, and qBit simultaneously, draining remaining 2 in FIFO
+  ---
+  duration_ms: 763.755167
+  type: 'test'
+  ...
+# Subtest: engine failure, pause, resume, and cancel isolation do not leak slots or corrupt sibling engines
+ok 52 - engine failure, pause, resume, and cancel isolation do not leak slots or corrupt sibling engines
+  ---
+  duration_ms: 3314.567667
+  type: 'test'
+  ...
+# Subtest: scheduler enforces global FIFO, prevents cross-engine starvation, handles live limit raise/lower cleanly
+ok 53 - scheduler enforces global FIFO, prevents cross-engine starvation, handles live limit raise/lower cleanly
+  ---
+  duration_ms: 700.055542
+  type: 'test'
+  ...
+# Subtest: primary->aria2 handoff obeys aria2 limit, respects configured connections, and falls back to 1 connection on server rejection
+ok 54 - primary->aria2 handoff obeys aria2 limit, respects configured connections, and falls back to 1 connection on server rejection
+  ---
+  duration_ms: 3049.771625
+  type: 'test'
+  ...
+# Subtest: aria2 RPC crash fails task cleanly without breaking sibling downloads or leaking slots
+ok 55 - aria2 RPC crash fails task cleanly without breaking sibling downloads or leaking slots
+  ---
+  duration_ms: 399.863125
+  type: 'test'
+  ...
+# Subtest: qBittorrent counts only downloading/resolving tasks plus unmatched active remote torrents (not seeding/paused)
+ok 56 - qBittorrent counts only downloading/resolving tasks plus unmatched active remote torrents (not seeding/paused)
+  ---
+  duration_ms: 388.709459
+  type: 'test'
+  ...
+# Subtest: legacy maxConcurrent migration, restoreDefaultDownloadLimits, and shutdown/restart recovery
+ok 57 - legacy maxConcurrent migration, restoreDefaultDownloadLimits, and shutdown/restart recovery
+  ---
+  duration_ms: 425.634792
+  type: 'test'
+  ...
+# Subtest: package.json preserves Windows NSIS, Linux AppImage/DEB, and defines macOS DMG/ZIP (x64 & arm64) targets
+ok 58 - package.json preserves Windows NSIS, Linux AppImage/DEB, and defines macOS DMG/ZIP (x64 & arm64) targets
+  ---
+  duration_ms: 4.062916
+  type: 'test'
+  ...
+# Subtest: GitHub Actions workflow builds Windows, Linux, and macOS (x64 & arm64) and publishes atomically
+ok 59 - GitHub Actions workflow builds Windows, Linux, and macOS (x64 & arm64) and publishes atomically
+  ---
+  duration_ms: 1.708875
+  type: 'test'
+  ...
+# Subtest: Heavy unused monitoring/cleaner modules are removed while cross-platform core managers stay platform-guarded
+ok 60 - Heavy unused monitoring/cleaner modules are removed while cross-platform core managers stay platform-guarded
+  ---
+  duration_ms: 5.004042
+  type: 'test'
+  ...
+# Subtest: electron/main.cjs & preload.cjs support macOS Cocoa menu, open-url, arch exposure, and updater fallbacks
+ok 61 - electron/main.cjs & preload.cjs support macOS Cocoa menu, open-url, arch exposure, and updater fallbacks
+  ---
+  duration_ms: 0.503083
+  type: 'test'
+  ...
+# Subtest: macOS platform adaptations cover Apple Silicon hardware and qBittorrent bundle detection
+ok 62 - macOS platform adaptations cover Apple Silicon hardware and qBittorrent bundle detection
+  ---
+  duration_ms: 14.258208
+  type: 'test'
+  ...
+# Subtest: installed electron-updater MacUpdater selects exact x64 vs arm64 ZIP (native and Rosetta) from merged latest-mac.yml
+ok 63 - installed electron-updater MacUpdater selects exact x64 vs arm64 ZIP (native and Rosetta) from merged latest-mac.yml
+  ---
+  duration_ms: 60.753583
+  type: 'test'
+  ...
+# Subtest: Phase 2A: aggregateNetworkMetrics prevents VPN/WSL/Docker double-counting and handles disconnected vs zero traffic cleanly
+ok 64 - Phase 2A: aggregateNetworkMetrics prevents VPN/WSL/Docker double-counting and handles disconnected vs zero traffic cleanly
+  ---
+  duration_ms: 1.65975
+  type: 'test'
+  ...
+# Subtest: Phase 4 Backend: active duration excludes paused intervals, computes honest average speed, and scrubs secrets
+ok 65 - Phase 4 Backend: active duration excludes paused intervals, computes honest average speed, and scrubs secrets
+  ---
+  duration_ms: 0.524334
+  type: 'test'
+  ...
+# Subtest: Phase 4 Backend: durable download-history.json records completions, recovers from .bak, quarantines corrupt JSON, and never deletes files on Clear
+ok 66 - Phase 4 Backend: durable download-history.json records completions, recovers from .bak, quarantines corrupt JSON, and never deletes files on Clear
+  ---
+  duration_ms: 69.67
+  type: 'test'
+  ...
+# Subtest: HardwareMonitor respects live interval updates, pauseForHidden, and resumeFromHidden
+ok 67 - HardwareMonitor respects live interval updates, pauseForHidden, and resumeFromHidden
+  ---
+  duration_ms: 2609.803958
+  type: 'test'
+  ...
+# Subtest: HardwareMonitor suppresses redundant identical IPC snapshots while allowing meaningful deltas and 15s keepalives
+ok 68 - HardwareMonitor suppresses redundant identical IPC snapshots while allowing meaningful deltas and 15s keepalives
+  ---
+  duration_ms: 1.269167
+  type: 'test'
+  ...
+# Subtest: DownloadManager applies live performance config and supports minimize pause/resume
+ok 69 - DownloadManager applies live performance config and supports minimize pause/resume
+  ---
+  duration_ms: 32.688667
+  type: 'test'
+  ...
+# Subtest: All four localization packs (en, fr, es, ar) contain complete performance strings
+ok 70 - All four localization packs (en, fr, es, ar) contain complete performance strings
+  ---
+  duration_ms: 4.777834
+  type: 'test'
+  ...
+# Subtest: electron/performanceConfig.cjs synchronizes Balanced startup defaults and all 3 profiles with launcherSettings
+ok 71 - electron/performanceConfig.cjs synchronizes Balanced startup defaults and all 3 profiles with launcherSettings
+  ---
+  duration_ms: 0.910209
+  type: 'test'
+  ...
+# Subtest: Rapid profile switching causes zero duplicate HardwareMonitor polling timers and preserves minimize/restore
+ok 72 - Rapid profile switching causes zero duplicate HardwareMonitor polling timers and preserves minimize/restore
+  ---
+  duration_ms: 2163.72225
+  type: 'test'
+  ...
+# Subtest: Production build dist/index.html omits heavy optional modulepreloads and keeps lazy views isolated
+ok 73 - Production build dist/index.html omits heavy optional modulepreloads and keeps lazy views isolated
+  ---
+  duration_ms: 0.483667
+  type: 'test'
+  ...
+# Subtest: overlayConfig normalizes values, clamps bounds, preserves metric list, and deduplicates profile IDs
+ok 74 - overlayConfig normalizes values, clamps bounds, preserves metric list, and deduplicates profile IDs
+  ---
+  duration_ms: 2.0425
+  type: 'test'
+  ...
+# Subtest: resolveOverlayDisplayBounds handles multi-monitor anchors, custom clamping, and DPI scaling
+ok 75 - resolveOverlayDisplayBounds handles multi-monitor anchors, custom clamping, and DPI scaling
+  ---
+  duration_ms: 0.287083
+  type: 'test'
+  ...
+# Subtest: getOverlayPlatformCompatibility accurately distinguishes Windows, Linux X11, Linux Wayland, and macOS
+ok 76 - getOverlayPlatformCompatibility accurately distinguishes Windows, Linux X11, Linux Wayland, and macOS
+  ---
+  duration_ms: 0.167459
+  type: 'test'
+  ...
+# Subtest: processDetector parses Windows/macOS lists, reads Linux /proc without spawning, and prioritizes rules cleanly
+ok 77 - processDetector parses Windows/macOS lists, reads Linux /proc without spawning, and prioritizes rules cleanly
+  ---
+  duration_ms: 5.244125
+  type: 'test'
+  ...
+# Subtest: fpsProbe computes real FPS / 1% low stats, parses PresentMon/MangoHud/NDJSON, and rejects stale/missing files
+ok 78 - fpsProbe computes real FPS / 1% low stats, parses PresentMon/MangoHud/NDJSON, and rejects stale/missing files
+  ---
+  duration_ms: 2.297291
+  type: 'test'
+  ...
+# Subtest: overlayManager lifecycle supports independent background operation, in-game idle savings, profiles, dragging, IPC security, and full exit
+ok 79 - overlayManager lifecycle supports independent background operation, in-game idle savings, profiles, dragging, IPC security, and full exit
+  ---
+  duration_ms: 42.594792
+  type: 'test'
+  ...
+# Subtest: Overlay telemetry packet & push path achieve ultra-low payload bytes, zero timer leaks, and sub-millisecond per-tick overhead
+not ok 80 - Overlay telemetry packet & push path achieve ultra-low payload bytes, zero timer leaks, and sub-millisecond per-tick overhead
+  ---
+  duration_ms: 10.891708
+  type: 'test'
+  location: '/Users/runner/work/secretarea-desktop/secretarea-desktop/tests/performanceOverlay.cjs.test.cjs:650:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'unsupported'
+    - 'unavailable'
+         ^
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'unavailable'
+  actual: 'unsupported'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/Users/runner/work/secretarea-desktop/secretarea-desktop/tests/performanceOverlay.cjs.test.cjs:710:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: fpsProbe parses 3-line MangoHud CSVs, skips PresentMon 2.x 0.0ms rows, caches unchanged files, and cleans fs.watch
+ok 81 - fpsProbe parses 3-line MangoHud CSVs, skips PresentMon 2.x 0.0ms rows, caches unchanged files, and cleans fs.watch
+  ---
+  duration_ms: 12.399459
+  type: 'test'
+  ...
+# Subtest: telemetryProviderManager enforces explicit user consent, checksums, Windows ETW permissions, PresentMon streaming, and macOS honesty
+ok 82 - telemetryProviderManager enforces explicit user consent, checksums, Windows ETW permissions, PresentMon streaming, and macOS honesty
+  ---
+  duration_ms: 612.816667
+  type: 'test'
+  ...
+# Subtest: AUDIT (synthetic fixtures): handles genuine MangoHud CSV naming/BOM/quoted GPU commas, PresentMon 2.x NotMeasured/FrameType/NA filtering, and avoids duplicate push timers
+ok 83 - AUDIT (synthetic fixtures): handles genuine MangoHud CSV naming/BOM/quoted GPU commas, PresentMon 2.x NotMeasured/FrameType/NA filtering, and avoids duplicate push timers
+  ---
+  duration_ms: 16.746208
+  type: 'test'
+  ...
+# Subtest: 1. qBittorrent already running -> reuses existing process, connects via WebUI API v2, zero duplicate spawns
+ok 84 - 1. qBittorrent already running -> reuses existing process, connects via WebUI API v2, zero duplicate spawns
+  ---
+  duration_ms: 71.786333
+  type: 'test'
+  ...
+# Subtest: 2 & 7. qBittorrent installed but stopped + slow WebUI startup -> auto-launches minimized, waits with backoff, authenticates & connects
+ok 85 - 2 & 7. qBittorrent installed but stopped + slow WebUI startup -> auto-launches minimized, waits with backoff, authenticates & connects
+  ---
+  duration_ms: 144.662125
+  type: 'test'
+  ...
+# Subtest: 3. qBittorrent not installed -> reports not_installed cleanly with zero spawns
+ok 86 - 3. qBittorrent not installed -> reports not_installed cleanly with zero spawns
+  ---
+  duration_ms: 12.224542
+  type: 'test'
+  ...
+# Subtest: 4. WebUI disabled in qBittorrent configuration -> reports webui_disabled and stops retrying
+ok 87 - 4. WebUI disabled in qBittorrent configuration -> reports webui_disabled and stops retrying
+  ---
+  duration_ms: 9.263
+  type: 'test'
+  ...
+# Subtest: 5. Incorrect WebUI credentials -> reports auth_required immediately without brute-forcing login
+ok 88 - 5. Incorrect WebUI credentials -> reports auth_required immediately without brute-forcing login
+  ---
+  duration_ms: 19.423292
+  type: 'test'
+  ...
+# Subtest: 6. Incorrect WebUI port -> detects config/open port mismatch and switches cleanly via applyDetectedTorrentPort
+ok 89 - 6. Incorrect WebUI port -> detects config/open port mismatch and switches cleanly via applyDetectedTorrentPort
+  ---
+  duration_ms: 38.878375
+  type: 'test'
+  ...
+# Subtest: 8. Failure after max timeout -> bounded backoff terminates cleanly with failed state and no infinite loop
+ok 90 - 8. Failure after max timeout -> bounded backoff terminates cleanly with failed state and no infinite loop
+  ---
+  duration_ms: 28.06825
+  type: 'test'
+  ...
+# Subtest: 9. Concurrent ensureQbitConnected calls -> single-flight deduplication prevents duplicate qBittorrent launches
+ok 91 - 9. Concurrent ensureQbitConnected calls -> single-flight deduplication prevents duplicate qBittorrent launches
+  ---
+  duration_ms: 129.148542
+  type: 'test'
+  ...
+# Subtest: 10. Background persistence on close + active download protection + explicit quitQbitClient
+ok 92 - 10. Background persistence on close + active download protection + explicit quitQbitClient
+  ---
+  duration_ms: 302.5535
+  type: 'test'
+  ...
+# Subtest: 11. Platform-specific detection & background launch: Windows, Linux (GUI + nox + systemd), and macOS (Intel & Apple Silicon)
+ok 93 - 11. Platform-specific detection & background launch: Windows, Linux (GUI + nox + systemd), and macOS (Intel & Apple Silicon)
+  ---
+  duration_ms: 3.074875
+  type: 'test'
+  ...
+# Subtest: 12. Startup & lifecycle preferences persistence, autoStartQbit=false enforcement, security & WebUI API v2 regressions
+ok 94 - 12. Startup & lifecycle preferences persistence, autoStartQbit=false enforcement, security & WebUI API v2 regressions
+  ---
+  duration_ms: 113.731042
+  type: 'test'
+  ...
+# Subtest: 13. Cold-boot auto-enable from qBittorrent.ini + window lifecycle unpause & recovery without manual toggle
+ok 95 - 13. Cold-boot auto-enable from qBittorrent.ini + window lifecycle unpause & recovery without manual toggle
+  ---
+  duration_ms: 36.727666
+  type: 'test'
+  ...
+# Subtest: 14. Localhost -> 127.0.0.1 fallback avoids ERR_CONNECTION_REFUSED + Windows slow PowerShell prevents duplicate spawn
+ok 96 - 14. Localhost -> 127.0.0.1 fallback avoids ERR_CONNECTION_REFUSED + Windows slow PowerShell prevents duplicate spawn
+  ---
+  duration_ms: 18.607875
+  type: 'test'
+  ...
+# Subtest: 15. HTTP .torrent URL fetches bencode metadata + uploads multipart file to qBittorrent WebUI and blocks unsafe SSRF .torrent URLs
+ok 97 - 15. HTTP .torrent URL fetches bencode metadata + uploads multipart file to qBittorrent WebUI and blocks unsafe SSRF .torrent URLs
+  ---
+  duration_ms: 39.695417
+  type: 'test'
+  ...
+# Subtest: 16. startQbitInBackground when WebUI disabled & stopped -> enables WebUI in qBittorrent.ini, launches, and connects via localhost-bypass
+ok 98 - 16. startQbitInBackground when WebUI disabled & stopped -> enables WebUI in qBittorrent.ini, launches, and connects via localhost-bypass
+  ---
+  duration_ms: 13.187417
+  type: 'test'
+  ...
+# Subtest: 17. startQbitInBackground when qBittorrent is running with WebUI disabled -> restarts cleanly, enables WebUI, and connects
+ok 99 - 17. startQbitInBackground when qBittorrent is running with WebUI disabled -> restarts cleanly, enables WebUI, and connects
+  ---
+  duration_ms: 167.091083
+  type: 'test'
+  ...
+# Subtest: 18. Zero-human cold boot: qBittorrent installed on Windows with WebUI=false & LegalNotice unaccepted -> init() auto-enables INI, accepts LegalNotice, launches minimized, and connects
+ok 100 - 18. Zero-human cold boot: qBittorrent installed on Windows with WebUI=false & LegalNotice unaccepted -> init() auto-enables INI, accepts LegalNotice, launches minimized, and connects
+  ---
+  duration_ms: 36.910833
+  type: 'test'
+  ...
+# Subtest: 19. Zero-human self-heal: qBittorrent running stuck on missing LegalNotice while foreign HTTP server holds configured port -> stops stuck process, picks free port, updates INI, relaunches & connects
+ok 101 - 19. Zero-human self-heal: qBittorrent running stuck on missing LegalNotice while foreign HTTP server holds configured port -> stops stuck process, picks free port, updates INI, relaunches & connects
+  ---
+  duration_ms: 2497.836292
+  type: 'test'
+  ...
+# Subtest: 20. Saving wrong qBittorrent port/credentials fails fast, supports clearPassword/clearApiKey, and recovers cleanly on immediate re-save
+ok 102 - 20. Saving wrong qBittorrent port/credentials fails fast, supports clearPassword/clearApiKey, and recovers cleanly on immediate re-save
+  ---
+  duration_ms: 78.793042
+  type: 'test'
+  ...
+# Subtest: 21. Linux Flatpak qBittorrent compatibility: Flatpak config priority, unreadable EACCES surface, flatpak info version, flatpak ps detection, and flatpak kill stop
+ok 103 - 21. Linux Flatpak qBittorrent compatibility: Flatpak config priority, unreadable EACCES surface, flatpak info version, flatpak ps detection, and flatpak kill stop
+  ---
+  duration_ms: 155.680209
+  type: 'test'
+  ...
+# Subtest: OS metadata detection maps Windows 11 builds >= 22000 accurately even when caption mentions Windows 10
+ok 104 - OS metadata detection maps Windows 11 builds >= 22000 accurately even when caption mentions Windows 10
+  ---
+  duration_ms: 2.1595
+  type: 'test'
+  ...
+# Subtest: Linux /etc/os-release and macOS sw_vers parsers preserve real distro, kernel/build, and architecture
+ok 105 - Linux /etc/os-release and macOS sw_vers parsers preserve real distro, kernel/build, and architecture
+  ---
+  duration_ms: 0.861166
+  type: 'test'
+  ...
+# Subtest: 64-bit VRAM resolver bypasses 4 GB Win32_VideoController cap for 8/12/16/24 GB GPUs
+ok 106 - 64-bit VRAM resolver bypasses 4 GB Win32_VideoController cap for 8/12/16/24 GB GPUs
+  ---
+  duration_ms: 2.55175
+  type: 'test'
+  ...
+# Subtest: Windows storage correlation accurately distinguishes physical drives from multiple partitions & external USB
+ok 107 - Windows storage correlation accurately distinguishes physical drives from multiple partitions & external USB
+  ---
+  duration_ms: 16.8325
+  type: 'test'
+  ...
+# Subtest: Linux lsblk parser correlates LUKS/LVM mounts to parent physical disk and filters loop devices
+ok 108 - Linux lsblk parser correlates LUKS/LVM mounts to parent physical disk and filters loop devices
+  ---
+  duration_ms: 1.821542
+  type: 'test'
+  ...
+# Subtest: macOS storage parser excludes synthesized APFS virtual disks from physical count
+ok 109 - macOS storage parser excludes synthesized APFS virtual disks from physical count
+  ---
+  duration_ms: 1.410125
+  type: 'test'
+  ...
+# Subtest: package.json preserves existing Windows NSIS build contract and enables branded config
+ok 110 - package.json preserves existing Windows NSIS build contract and enables branded config
+  ---
+  duration_ms: 1.412792
+  type: 'test'
+  ...
+# Subtest: prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom artwork and handles missing artwork gracefully
+ok 111 - prepareInstallerAssets produces valid BMP/ICO/WAV resources from custom artwork and handles missing artwork gracefully
+  ---
+  duration_ms: 1045.075875
+  type: 'test'
+  ...
+# Subtest: secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand palette, real StartApp hook, and accessibility guards
+ok 112 - secretarea-installer.nsh has complete EN/FR/ES/AR localization, brand palette, real StartApp hook, and accessibility guards
+  ---
+  duration_ms: 16.464959
+  type: 'test'
+  ...
+# Subtest: NSIS compiler builds uninstaller and full installer cleanly with -WX (warnings as errors)
+ok 113 - NSIS compiler builds uninstaller and full installer cleanly with -WX (warnings as errors) # SKIP Cached NSIS toolchain / electron-builder templates not present in this environment
+  ---
+  duration_ms: 0.45875
+  type: 'test'
+  ...
+1..113
+# tests 113
+# suites 0
+# pass 111
+# fail 1
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 20962.778792
+Error: Process completed with exit code 1.

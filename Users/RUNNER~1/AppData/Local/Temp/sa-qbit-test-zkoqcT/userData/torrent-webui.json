@@ -1,0 +1,15 @@
+{
+  "enabled": true,
+  "host": "127.0.0.1",
+  "port": 30508,
+  "username": "admin",
+  "encryptedPassword": "",
+  "encryptedApiKey": "",
+  "storageMode": "session_memory",
+  "lifecyclePrefs": {
+    "autoStartQbit": true,
+    "keepQbitRunningOnClose": true,
+    "launchQbitMinimized": true,
+    "autoReconnect": true
+  }
+}

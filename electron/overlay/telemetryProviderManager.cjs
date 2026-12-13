@@ -75,7 +75,8 @@ function parseMangoHudConfigOutputFolder(confText, homeDir = os.homedir()) {
     if (match) {
       let folder = match[1].trim().replace(/^["']|["']$/g, '');
       if (folder.startsWith('~/')) {
-        folder = path.join(homeDir, folder.slice(2));
+        const pathImpl = String(homeDir || '').startsWith('/') ? path.posix : path;
+        folder = pathImpl.join(homeDir, folder.slice(2));
       }
       return folder || null;
     }

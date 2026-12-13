@@ -704,11 +704,23 @@ test('Overlay telemetry packet & push path achieve ultra-low payload bytes, zero
       fpsSample: null,
       monitoringPaused: false,
       mode: 'desktop',
+      platform: 'win32',
     });
     assert.equal(honestPacket.fps, null);
     assert.equal(honestPacket.fpsAvailable, false);
     assert.equal(honestPacket.fpsState, 'unavailable');
     assert.equal(honestPacket.cpuUsage, 34.2);
+
+    const macHonestPacket = buildOverlayTelemetryPacket({
+      hwSnapshot: sampleSnapshot,
+      fpsSample: null,
+      monitoringPaused: false,
+      mode: 'desktop',
+      platform: 'darwin',
+    });
+    assert.equal(macHonestPacket.fps, null);
+    assert.equal(macHonestPacket.fpsAvailable, false);
+    assert.equal(macHonestPacket.fpsState, 'unsupported');
   } finally {
     h.cleanup();
   }
