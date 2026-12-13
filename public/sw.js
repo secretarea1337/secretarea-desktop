@@ -32,16 +32,31 @@ function isImageRequest(request, url) {
   return /\.(png|jpe?g|webp|gif|svg|avif|ico)(\?.*)?$/i.test(url.pathname);
 }
 
+function isHostOrSubdomain(hostname, domain) {
+  const host = String(hostname || '').toLowerCase();
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
-  const url = new URL(request.url);
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return;
+  }
+
+  // Only handle standard HTTP(S) network requests; ignore chrome-extension:, file:, blob:, data:, etc.
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return;
+  }
 
   // Never intercept Google Apps Script API requests or Vite dev module URLs
   if (
-    url.hostname.includes('script.google.com') ||
-    url.hostname.includes('script.googleusercontent.com') ||
+    isHostOrSubdomain(url.hostname, 'script.google.com') ||
+    isHostOrSubdomain(url.hostname, 'script.googleusercontent.com') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/node_modules/') ||
     url.pathname.startsWith('/@vite/') ||
@@ -57,7 +72,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response && response.ok) {
+          if (response && response.ok && url.origin === self.location.origin) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }
@@ -91,19 +106,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static scripts/styles/fonts
+  // Same-origin static assets & responses
   const isSameOrigin = url.origin === self.location.origin;
-  const isStaticAsset =
-    request.destination === 'script' ||
-    request.destination === 'style' ||
-    request.destination === 'font';
-
-  if (isSameOrigin || isStaticAsset) {
+  if (isSameOrigin) {
     event.respondWith(
       caches.match(request, { ignoreVary: true }).then((cached) => {
         const networkFetch = fetch(request)
           .then((response) => {
-            if (response && (response.ok || response.type === 'opaque')) {
+            if (response && response.ok) {
               const copy = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
             }

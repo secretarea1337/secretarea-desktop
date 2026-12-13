@@ -13,6 +13,13 @@ const fs = require('fs');
 const netTcp = require('net');
 const { execFile, spawn } = require('child_process');
 const qbitLifecycle = require('./qbitLifecycle.cjs');
+const {
+  hasHeaderControlChars,
+  isLoopbackHost,
+  isPrivateOrLoopbackHostname,
+  scrubSensitiveText,
+} = require('./shared/netSafety.cjs');
+const { compareSemver } = require('./shared/versionUtils.cjs');
 
 let MegaFile = null;
 try {
@@ -136,75 +143,6 @@ function sanitizeDownloadLimits(raw, fallback = DEFAULT_DOWNLOAD_LIMITS) {
   };
 }
 
-function isLoopbackHost(host) {
-  const clean = String(host || '').trim().toLowerCase();
-  return (
-    clean === '127.0.0.1' ||
-    clean === 'localhost' ||
-    clean === '::1' ||
-    clean === '[::1]'
-  );
-}
-
-function isPrivateOrLoopbackHostname(rawHostname) {
-  const host = String(rawHostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (!host) return true;
-  if (
-    host === 'localhost' ||
-    host === 'localhost.localdomain' ||
-    host === '0.0.0.0' ||
-    host === '::' ||
-    host === '::1' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal')
-  ) {
-    return true;
-  }
-
-  // Block integer, hex, octal, and short IPv4 literal forms (e.g. 2130706433, 0x7f000001, 0177.0.0.1, 127.1)
-  if (
-    /^\d+$/.test(host) ||
-    /^0x[0-9a-f]+$/i.test(host) ||
-    (/^(?:0[0-7]+|0x[0-9a-f]+|\d+)(?:\.(?:0[0-7]+|0x[0-9a-f]+|\d+)){1,3}$/i.test(host) &&
-      netTcp.isIP(host) === 0)
-  ) {
-    return true;
-  }
-
-  const ipVer = netTcp.isIP(host);
-  if (ipVer === 4) {
-    const parts = host.split('.').map((n) => parseInt(n, 10));
-    const [a, b] = parts;
-    if (a === 127 || a === 10 || a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    return false;
-  }
-  if (ipVer === 6) {
-    if (host === '::1' || host === '::') return true;
-    if (/^fe[89ab][0-9a-f]?:/i.test(host)) return true; // link-local fe80::/10
-    if (/^f[cd][0-9a-f]{0,2}:/i.test(host)) return true; // ULA fc00::/7
-    if (host.startsWith('::ffff:')) {
-      const mapped = host.slice('::ffff:'.length);
-      if (netTcp.isIP(mapped) === 4) {
-        return isPrivateOrLoopbackHostname(mapped);
-      }
-      const hexPair = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
-      if (hexPair) {
-        const hi = parseInt(hexPair[1], 16);
-        const lo = parseInt(hexPair[2], 16);
-        return isPrivateOrLoopbackHostname(`${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`);
-      }
-      return true;
-    }
-    return false;
-  }
-  return false;
-}
-
 function isSafeRemoteDownloadUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return false;
   const trimmed = rawUrl.trim();
@@ -257,10 +195,6 @@ function sanitizeCoverImageUrl(rawUrl) {
     return undefined;
   }
   return undefined;
-}
-
-function hasHeaderControlChars(val) {
-  return typeof val === 'string' && /[\r\n\0\x00-\x1f\x7f]/.test(val);
 }
 
 function assertNotSymlinkIfExists(targetPath, fsAdapter = fs) {
@@ -344,14 +278,6 @@ function isPathInsideDir(targetPath, baseDir) {
 
 function isValidInfoHash(hash) {
   return typeof hash === 'string' && /^[A-Za-z0-9]{32,64}$/.test(hash.trim());
-}
-
-function scrubSensitiveText(text) {
-  return String(text || '')
-    .replace(/Bearer\s+[A-Za-z0-9._+/=-]+/gi, 'Bearer [redacted]')
-    .replace(/(SID=)[^;\s]+/gi, '$1[redacted]')
-    .replace(/(https?:\/\/)[^:/@\s]+:[^/@\s]+@/gi, '$1[redacted]@')
-    .replace(/([?&](?:token|key|apikey|api_key|password|secret|auth|sig|signature|access_token)=)[^&\s]+/gi, '$1[redacted]');
 }
 
 const VALID_HISTORY_STATUSES = new Set(['completed', 'failed', 'cancelled']);
@@ -517,19 +443,6 @@ function sanitizeDownloadHistoryRecord(raw) {
     completedAt,
     createdAt,
   };
-}
-
-function compareSemver(a, b) {
-  const pa = String(a || '').split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = String(b || '').split('.').map((n) => parseInt(n, 10) || 0);
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const va = pa[i] || 0;
-    const vb = pb[i] || 0;
-    if (va > vb) return 1;
-    if (va < vb) return -1;
-  }
-  return 0;
 }
 
 // Lightweight zero-dependency Bencode parser to extract info_hash + display name from .torrent files

@@ -2,6 +2,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
+const { isLoopbackHost } = require('./shared/netSafety.cjs');
+const { normalizeTrimmedVersion: normalizeVersionString } = require('./shared/versionUtils.cjs');
 
 const ALLOWED_EXECUTABLE_BASENAMES = new Set([
   'qbittorrent.exe',
@@ -10,28 +12,6 @@ const ALLOWED_EXECUTABLE_BASENAMES = new Set([
   'qbittorrent.app',
   'org.qbittorrent.qbittorrent',
 ]);
-
-function isLoopbackHost(host) {
-  const clean = String(host || '').trim().toLowerCase();
-  return (
-    clean === '127.0.0.1' ||
-    clean === 'localhost' ||
-    clean === '::1' ||
-    clean === '[::1]'
-  );
-}
-
-function normalizeVersionString(raw) {
-  const str = String(raw || '').trim();
-  if (!str) return '';
-  const match = str.match(/(\d+(?:\.\d+){1,3})/);
-  if (!match || !match[1]) return '';
-  const parts = match[1].split('.').map((n) => parseInt(n, 10) || 0);
-  while (parts.length > 3 && parts[parts.length - 1] === 0) {
-    parts.pop();
-  }
-  return parts.join('.');
-}
 
 function validateQbitExecutablePath(exePath, platform = process.platform) {
   if (typeof exePath !== 'string' || !exePath.trim()) return '';

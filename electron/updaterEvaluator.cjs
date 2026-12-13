@@ -1,3 +1,5 @@
+const { compareSemver } = require('./shared/versionUtils.cjs');
+
 const UPDATE_HISTORY_RESET_EPOCH = '2026-12-01-reset-v1.0.0';
 const DEFAULT_SAME_BUILD_CI_WINDOW_MS = 20 * 60 * 1000;
 const EMBEDDED_BUILD_META_RE = /<!--\s*secretarea-build-meta:(\{[\s\S]{1,1024}?\})\s*-->/i;
@@ -8,21 +10,9 @@ function normalizeVersion(raw) {
 }
 
 function compareSemverVersions(a, b) {
-  const parse = (v) => {
-    const clean = normalizeVersion(typeof v === 'string' ? v : String(v || '')).split('-')[0];
-    if (!clean) return [0, 0, 0];
-    return clean.split('.').map((n) => parseInt(n, 10) || 0);
-  };
-  const pa = parse(a);
-  const pb = parse(b);
-  const len = Math.max(pa.length, pb.length, 3);
-  for (let i = 0; i < len; i += 1) {
-    const va = pa[i] || 0;
-    const vb = pb[i] || 0;
-    if (va > vb) return 1;
-    if (va < vb) return -1;
-  }
-  return 0;
+  const cleanA = normalizeVersion(typeof a === 'string' ? a : String(a || '')).split('-')[0];
+  const cleanB = normalizeVersion(typeof b === 'string' ? b : String(b || '')).split('-')[0];
+  return compareSemver(cleanA, cleanB, { minSegments: 3 });
 }
 
 function parseIsoMs(raw) {

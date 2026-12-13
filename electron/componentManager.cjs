@@ -5,6 +5,7 @@ try {
   electronApi = {};
 }
 const { shell } = electronApi;
+const { scrubSensitiveText } = require('./shared/netSafety.cjs');
 
 const SETUP_SCHEMA_VERSION = 2;
 
@@ -17,11 +18,7 @@ function normalizeComponentMode(rawMode) {
 }
 
 function sanitizeComponentError(err) {
-  const raw = err instanceof Error ? err.message : String(err || '');
-  return raw
-    .replace(/(--rpc-secret=)[^\s]+/gi, '$1[redacted]')
-    .replace(/(token:)[^\s"',]+/gi, '$1[redacted]')
-    .replace(/Bearer\s+[A-Za-z0-9._+/=-]+/gi, 'Bearer [redacted]');
+  return scrubSensitiveText(err instanceof Error ? err.message : String(err || ''));
 }
 
 function createComponentManager({

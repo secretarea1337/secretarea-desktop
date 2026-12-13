@@ -95,6 +95,10 @@ export default defineConfig(() => {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
           if (fs.existsSync(distDir)) {
+            const staleAttachmentAssets = path.resolve(distDir, 'assets/aistudio');
+            if (fs.existsSync(staleAttachmentAssets)) {
+              fs.rmSync(staleAttachmentAssets, {recursive: true, force: true});
+            }
             const buildMeta = {
               version: APP_VERSION,
               builtAt: new Date().toISOString(),

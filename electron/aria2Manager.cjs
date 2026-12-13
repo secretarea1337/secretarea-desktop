@@ -13,6 +13,17 @@ try {
   electronApi = {};
 }
 const { app, net, shell } = electronApi;
+const {
+  isAllowedHttpsUrl,
+  scrubSensitiveText,
+  sanitizeSafeFileName,
+} = require('./shared/netSafety.cjs');
+const {
+  normalizeSemverTripleOrQuad: normalizeVersionString,
+  compareSemver: sharedCompareSemver,
+  parseSha256Digest,
+  parseSha256ForFile,
+} = require('./shared/versionUtils.cjs');
 
 const MAX_ZIP_ENTRY_BYTES = 250 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 4096;
@@ -120,7 +131,11 @@ async function extractZipArchiveSafely(zipPath, destDir, fsOverride = fs) {
       continue;
     }
 
-    if (uncompressedSize > MAX_ZIP_ENTRY_BYTES || totalExtractedBytes + uncompressedSize > MAX_ZIP_ENTRY_BYTES) {
+    if (
+      compressedSize > MAX_ZIP_ENTRY_BYTES ||
+      uncompressedSize > MAX_ZIP_ENTRY_BYTES ||
+      totalExtractedBytes + uncompressedSize > MAX_ZIP_ENTRY_BYTES
+    ) {
       throw new Error('ZIP archive uncompressed size exceeds safety limit.');
     }
 
@@ -140,7 +155,7 @@ async function extractZipArchiveSafely(zipPath, destDir, fsOverride = fs) {
     if (compressionMethod === 0) {
       extractedData = compressedSlice;
     } else if (compressionMethod === 8) {
-      extractedData = zlib.inflateRawSync(compressedSlice);
+      extractedData = zlib.inflateRawSync(compressedSlice, { maxOutputLength: MAX_ZIP_ENTRY_BYTES });
     } else {
       throw new Error(`Unsupported ZIP compression method (${compressionMethod}) for ${entryName}`);
     }
@@ -172,25 +187,7 @@ const ALLOWED_ARIA2_HOSTS = new Set([
 ]);
 
 function isAllowedAria2Url(rawUrl) {
-  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== 'https:') return false;
-    if (parsed.username || parsed.password) return false;
-    return ALLOWED_ARIA2_HOSTS.has(parsed.hostname.toLowerCase());
-  } catch {
-    return false;
-  }
-}
-
-function normalizeVersionString(raw) {
-  if (typeof raw !== 'string') return null;
-  const cleaned = raw
-    .trim()
-    .replace(/^v/i, '')
-    .replace(/^release-/i, '');
-  const match = cleaned.match(/(\d+\.\d+\.\d+(?:\.\d+)?)/);
-  return match ? match[1] : null;
+  return isAllowedHttpsUrl(rawUrl, ALLOWED_ARIA2_HOSTS);
 }
 
 function parseAria2CliVersion(stdout) {
@@ -201,51 +198,11 @@ function parseAria2CliVersion(stdout) {
 }
 
 function compareSemver(a, b) {
-  const va = String(a || '')
-    .split('.')
-    .map((n) => parseInt(n, 10) || 0);
-  const vb = String(b || '')
-    .split('.')
-    .map((n) => parseInt(n, 10) || 0);
-  const len = Math.max(va.length, vb.length, 3);
-  for (let i = 0; i < len; i += 1) {
-    const na = va[i] || 0;
-    const nb = vb[i] || 0;
-    if (na > nb) return 1;
-    if (na < nb) return -1;
-  }
-  return 0;
+  return sharedCompareSemver(a, b, { minSegments: 3 });
 }
 
 function parseDigestString(rawDigest) {
-  if (typeof rawDigest !== 'string') return null;
-  const match = rawDigest.trim().match(/^sha256:([a-fA-F0-9]{64})$/);
-  return match ? match[1].toLowerCase() : null;
-}
-
-function parseSha256ForFile(checksumText, fileName) {
-  if (typeof checksumText !== 'string' || !checksumText.trim() || !fileName) return null;
-  const lowerTarget = String(fileName).toLowerCase();
-  const baseTarget = path.basename(lowerTarget);
-  const lines = checksumText.split(/\r?\n/);
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const stdMatch = trimmed.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
-    if (stdMatch) {
-      const hash = stdMatch[1].toLowerCase();
-      const candidate = stdMatch[2].trim().toLowerCase().replace(/^[*./\\]+/, '');
-      if (candidate === lowerTarget || path.basename(candidate) === baseTarget) {
-        return hash;
-      }
-    }
-    if (trimmed.toLowerCase().includes(baseTarget)) {
-      const anyHash = trimmed.match(/\b([a-fA-F0-9]{64})\b/);
-      if (anyHash) return anyHash[1].toLowerCase();
-    }
-  }
-  return null;
+  return parseSha256Digest(rawDigest, { requirePrefix: true });
 }
 
 function verifyPeHeaderSync(filePath, fsAdapter = fs) {
@@ -460,13 +417,7 @@ function findAria2BinaryInExtractedDir(rootDir, binaryName, fsAdapter = fs, dept
 }
 
 function scrubAria2Secrets(text, secret) {
-  let out = String(text || '');
-  if (secret) {
-    out = out.split(secret).join('[redacted]');
-  }
-  return out
-    .replace(/(--rpc-secret=)[^\s]+/gi, '$1[redacted]')
-    .replace(/(token:)[^\s"',]+/gi, '$1[redacted]');
+  return scrubSensitiveText(text, { extraSecret: secret || '' });
 }
 
 function detectManualAria2Command(platform, fsAdapter = fs) {
@@ -1869,7 +1820,12 @@ function createAria2Manager({
     fsImpl.rmSync(stagingDir, { recursive: true, force: true });
     fsImpl.mkdirSync(stagingDir, { recursive: true });
 
-    const archivePath = path.join(stagingDir, path.basename(asset.assetName || 'aria2-release.zip'));
+    const resolvedStagingDir = path.resolve(stagingDir);
+    const safeArchiveName = sanitizeSafeFileName(asset.assetName, 'aria2-release.zip');
+    const archivePath = path.resolve(resolvedStagingDir, safeArchiveName);
+    if (!archivePath.startsWith(resolvedStagingDir + path.sep)) {
+      throw new Error('Blocked unsafe archive staging path.');
+    }
     const res = await fetchImpl(asset.downloadUrl, {
       signal,
       redirect: 'follow',

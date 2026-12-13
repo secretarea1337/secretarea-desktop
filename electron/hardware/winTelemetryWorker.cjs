@@ -164,6 +164,11 @@ function createWinTelemetryWorker({ platformOverride, spawnOverride } = {}) {
     child.stdout?.on('data', (chunk) => {
       if (proc !== child) return;
       stdoutBuffer += chunk.toString('utf8');
+      if (stdoutBuffer.length > 2 * 1024 * 1024) {
+        stdoutBuffer = '';
+        cleanupProc();
+        return;
+      }
       let nlIdx;
       while ((nlIdx = stdoutBuffer.indexOf('\n')) >= 0) {
         const line = stdoutBuffer.slice(0, nlIdx).replace(/\r$/, '');
@@ -291,8 +296,7 @@ function createWinTelemetryWorker({ platformOverride, spawnOverride } = {}) {
     return typeof res.stdout === 'string' ? res.stdout : '';
   }
 
-  function destroy() {
-    isDestroyed = true;
+  function stopWorkerWithExit(reason) {
     const active = proc;
     if (active && active.stdin && !active.stdin.destroyed) {
       try {
@@ -314,10 +318,15 @@ function createWinTelemetryWorker({ platformOverride, spawnOverride } = {}) {
       if (typeof killTimer.unref === 'function') killTimer.unref();
       proc = null;
       stdoutBuffer = '';
-      rejectAllPending('worker destroyed');
+      rejectAllPending(reason);
     } else {
       cleanupProc();
     }
+  }
+
+  function destroy() {
+    isDestroyed = true;
+    stopWorkerWithExit('worker destroyed');
   }
 
   function reopen() {
@@ -326,31 +335,7 @@ function createWinTelemetryWorker({ platformOverride, spawnOverride } = {}) {
 
   function suspend() {
     // Pause cleanly while keeping instance reusable when resumed
-    const active = proc;
-    if (active && active.stdin && !active.stdin.destroyed) {
-      try {
-        const b64 = Buffer.from(JSON.stringify({ id: 'exit', op: 'exit' }), 'utf8').toString('base64');
-        active.stdin.write(`${b64}\n`);
-        active.stdin.end();
-      } catch {
-        // ignore
-      }
-      const killTimer = setTimeout(() => {
-        if (!active.killed) {
-          try {
-            active.kill();
-          } catch {
-            // ignore
-          }
-        }
-      }, 220);
-      if (typeof killTimer.unref === 'function') killTimer.unref();
-      proc = null;
-      stdoutBuffer = '';
-      rejectAllPending('worker suspended');
-    } else {
-      cleanupProc();
-    }
+    stopWorkerWithExit('worker suspended');
   }
 
   return {

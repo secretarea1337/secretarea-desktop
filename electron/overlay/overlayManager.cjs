@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const {
   createDefaultOverlayConfig,
   createProfile,
@@ -761,9 +762,23 @@ function createOverlayManager({
           sandbox: true,
           webSecurity: true,
           allowRunningInsecureContent: false,
+          webviewTag: false,
           backgroundThrottling: false,
         },
       });
+
+      const allowedOverlayUrl = pathToFileURL(path.resolve(overlayHtmlPath)).href;
+      if (overlayWindow.webContents) {
+        overlayWindow.webContents.setWindowOpenHandler?.(() => ({ action: 'deny' }));
+        overlayWindow.webContents.on?.('will-attach-webview', (event) => {
+          event.preventDefault();
+        });
+        overlayWindow.webContents.on?.('will-navigate', (event, navUrl) => {
+          if (typeof navUrl !== 'string' || navUrl.split('#')[0] !== allowedOverlayUrl) {
+            event.preventDefault();
+          }
+        });
+      }
 
       overlayWindow.on('closed', () => {
         overlayWindow = null;
@@ -884,7 +899,16 @@ function createOverlayManager({
           mangohudLogDir: provState?.mangohudLogDir || null,
         });
         if (isQuitting || !needsFpsProbe()) return;
-        lastFpsSample = sample;
+        if (!sample.available && !config.behavior.fpsTelemetryPath && provState?.sessionError) {
+          lastFpsSample = {
+            ...sample,
+            state: provState.permissionState === 'permission_required' ? 'permission_required' : 'error',
+            source: 'presentmon',
+            reason: provState.sessionError,
+          };
+        } else {
+          lastFpsSample = sample;
+        }
 
         // Attach event-driven watcher when reading a file or MangoHud log folder
         const watchTarget =

@@ -11,6 +11,13 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const qbitLifecycle = require('./qbitLifecycle.cjs');
+const { isAllowedHttpsUrl } = require('./shared/netSafety.cjs');
+const {
+  normalizeTrimmedVersion: normalizeVersionString,
+  compareNormalizedTrimmedSemver: compareSemver,
+  parseSha256Digest,
+  parseSha256ForFile: sharedParseSha256ForFile,
+} = require('./shared/versionUtils.cjs');
 
 const GITHUB_RELEASES_LATEST_API = 'https://api.github.com/repos/qbittorrent/qBittorrent/releases/latest';
 const GITHUB_RELEASES_LIST_API = 'https://api.github.com/repos/qbittorrent/qBittorrent/releases?per_page=10';
@@ -28,48 +35,7 @@ const ALLOWED_DOWNLOAD_SUFFIXES = [
 ];
 
 function isAllowedOfficialUrl(rawUrl) {
-  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    return ALLOWED_DOWNLOAD_SUFFIXES.some(
-      (allowed) => host === allowed || host.endsWith(`.${allowed}`)
-    );
-  } catch {
-    return false;
-  }
-}
-
-function normalizeVersionString(raw) {
-  const str = String(raw || '').trim();
-  if (!str) return '';
-  const match = str.match(/(\d+(?:\.\d+){1,3})/);
-  if (!match || !match[1]) return '';
-  const parts = match[1].split('.').map((n) => parseInt(n, 10) || 0);
-  // Drop trailing 4th ".0" build segment when standard 3-part Windows FileVersion (e.g., 5.3.0.0 -> 5.3.0)
-  while (parts.length > 3 && parts[parts.length - 1] === 0) {
-    parts.pop();
-  }
-  return parts.join('.');
-}
-
-function compareSemver(a, b) {
-  const normA = normalizeVersionString(a);
-  const normB = normalizeVersionString(b);
-  if (!normA && !normB) return 0;
-  if (!normA) return -1;
-  if (!normB) return 1;
-  const pa = normA.split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = normB.split('.').map((n) => parseInt(n, 10) || 0);
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const va = pa[i] || 0;
-    const vb = pb[i] || 0;
-    if (va > vb) return 1;
-    if (va < vb) return -1;
-  }
-  return 0;
+  return isAllowedHttpsUrl(rawUrl, ALLOWED_DOWNLOAD_SUFFIXES, { allowSubdomains: true });
 }
 
 function evaluateVersionAction({ installed, installedVersion, latestVersion, isRunning }) {
@@ -101,25 +67,11 @@ function evaluateVersionAction({ installed, installedVersion, latestVersion, isR
 }
 
 function parseSha256ForFile(text, fileName) {
-  if (typeof text !== 'string' || !text.trim()) return null;
-  const escapedName = String(fileName || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (escapedName) {
-    const lineSpecificRegex = new RegExp(
-      `(?:([0-9a-fA-F]{64})[^\\r\\n]{0,160}${escapedName})|(?:${escapedName}[^\\r\\n]{0,160}([0-9a-fA-F]{64}))`,
-      'i'
-    );
-    const match = text.match(lineSpecificRegex);
-    if (match) {
-      return (match[1] || match[2] || '').toLowerCase() || null;
-    }
-  }
-  return null;
+  return sharedParseSha256ForFile(text, fileName, { sameLineRegexOnly: true });
 }
 
 function parseDigestString(rawDigest) {
-  const str = String(rawDigest || '').trim();
-  const match = str.match(/^(?:sha256:)?([0-9a-fA-F]{64})$/i);
-  return match && match[1] ? match[1].toLowerCase() : null;
+  return parseSha256Digest(rawDigest, { requirePrefix: false });
 }
 
 function selectBestWindowsAsset(releaseJson) {
@@ -168,58 +120,6 @@ function selectBestWindowsAsset(releaseJson) {
     checksumAssetUrl: checksumAsset ? String(checksumAsset.browser_download_url) : null,
     source: 'github_api',
   };
-}
-
-function parseQbitIniWebUi(iniContent) {
-  const result = {
-    configFound: false,
-    webUiEnabled: false,
-    address: '127.0.0.1',
-    port: 8080,
-    username: 'admin',
-    isLoopbackOnly: true,
-  };
-  if (typeof iniContent !== 'string' || !iniContent.trim()) {
-    return result;
-  }
-  result.configFound = true;
-  const lines = iniContent.split(/\r?\n/);
-  let explicitAddress = '';
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#') || line.startsWith(';') || line.startsWith('[')) continue;
-    const eqIdx = line.indexOf('=');
-    if (eqIdx === -1) continue;
-    const key = line.slice(0, eqIdx).trim();
-    const val = line.slice(eqIdx + 1).trim();
-
-    if (key === 'WebUI\\Enabled' || key === 'WebUI/Enabled') {
-      result.webUiEnabled = val.toLowerCase() === 'true';
-    } else if (key === 'WebUI\\Address' || key === 'WebUI/Address') {
-      explicitAddress = val;
-    } else if (key === 'WebUI\\Port' || key === 'WebUI/Port') {
-      const p = parseInt(val, 10);
-      if (Number.isFinite(p) && p > 0 && p <= 65535) {
-        result.port = p;
-      }
-    } else if (key === 'WebUI\\Username' || key === 'WebUI/Username') {
-      if (val) result.username = val;
-    }
-  }
-
-  if (explicitAddress) {
-    result.address = explicitAddress;
-    const lowerAddr = explicitAddress.toLowerCase();
-    result.isLoopbackOnly =
-      lowerAddr === '127.0.0.1' || lowerAddr === 'localhost' || lowerAddr === '::1';
-  } else {
-    // qBittorrent defaults WebUI\Address to "*" (all interfaces) unless bound explicitly
-    result.address = '*';
-    result.isLoopbackOnly = false;
-  }
-
-  return result;
 }
 
 function isTrustedQbitPublisher(subject) {
@@ -364,33 +264,6 @@ function createQbitSetupManager({
     if (writeSettings) {
       writeSettings({ ...prev, ...patch });
     }
-  }
-
-  function resolveQbitIniPath() {
-    if (process.platform === 'win32') {
-      const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-      const candidates = [
-        path.join(appData, 'qBittorrent', 'qBittorrent.ini'),
-        path.join(appData, 'qBittorrent', 'qBittorrent.conf'),
-      ];
-      for (const cand of candidates) {
-        if (fs.existsSync(cand)) return cand;
-      }
-      return candidates[0];
-    }
-    if (process.platform === 'darwin') {
-      const macCandidates = [
-        path.join(os.homedir(), 'Library', 'Preferences', 'qBittorrent', 'qBittorrent.ini'),
-        path.join(os.homedir(), 'Library', 'Preferences', 'qBittorrent', 'qBittorrent.conf'),
-        path.join(os.homedir(), '.config', 'qBittorrent', 'qBittorrent.conf'),
-      ];
-      for (const cand of macCandidates) {
-        if (fs.existsSync(cand)) return cand;
-      }
-      return macCandidates[0];
-    }
-    const homeConf = path.join(os.homedir(), '.config', 'qBittorrent', 'qBittorrent.conf');
-    return homeConf;
   }
 
   function inspectQbitWebUiConfig() {

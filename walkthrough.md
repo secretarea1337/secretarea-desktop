@@ -1,64 +1,45 @@
 # Security Summary
 
-This walkthrough documents the security audit and hardening applied across SecretArea Desktop (`secretarea`), covering the Electron main process, IPC bridges, Download Manager and qBittorrent integration, gaming API credential handling, Hardware Intelligence exports and database updater, React frontend, and Vite production build configuration.
+This walkthrough documents the cleanup, deduplication, and security hardening across SecretArea Desktop (`secretarea`), covering the Service Worker cache, Electron main/overlay windows, download & telemetry installers, shared network/version validation utilities, build artifact hygiene, and frontend protections.
 
-## What Was Audited and Fixed
+## Issues Resolved and Safeguards Verified
 
-1. **Hardware Database Feed Validation & Request Protection (`/electron/hardware/hardwareDbManager.cjs`)**
-   - **Why it matters**: Allowing custom feed URLs or redirects without checking destination hosts can trick the desktop process into sending requests to local services (such as `127.0.0.1` or cloud metadata endpoints) or plain HTTP mirrors, while malformed match patterns could freeze CPU threads during hardware matching.
-   - **What changed**: Added strict public HTTPS enforcement (`isSafeRemoteHttpsFeedUrl`), blocked embedded URL credentials (`user:pass@`), rejected loopback/private/link-local/CGNAT IPs and `.localhost`/`.local`/`.internal` domains (with DNS resolution verification via `assertHostnameResolvesPublic`), enforced a 5-redirect cap that re-validates every `Location` hop, prevented invalid `feedUrlOverride` inputs from being persisted to metadata, and added `isSafeMatchPattern` checks to reject nested backtracking regexes (`(a+)+`) and overly long pattern lists.
-
-2. **API Credentials & Allowlisted Deals Network Bridge (`/electron/deals/dealsCredentialsManager.cjs`, `/electron/deals/dealsNetworkBridge.cjs`)**
-   - **Why it matters**: Control characters (`\r`, `\n`, `\0`) inside saved API keys can inject extra HTTP headers when requests are sent from the main process, and URLs with embedded credentials can trick origin checks.
-   - **What changed**: Added `validateApiKeyFormat` in `dealsCredentialsManager.cjs` to reject empty strings, keys over 2,048 characters, and control/newline characters before storing or injecting keys (enforced in both `setKey` and `getKey`). Confirmed keys are stored encrypted via Electron `safeStorage` when OS keychain encryption is available and fall back strictly to in-memory session storage (`session_memory`)—never plaintext disk files—when unavailable. Hardened `isAllowedDealsApiUrl` in `dealsNetworkBridge.cjs` to block embedded `username`/`password`, control characters, and URLs over 4,096 characters alongside the strict HTTPS host allowlist. Verified `GEMINI_API_KEY` and Firebase are neither used nor bundled in the renderer (`dist/`).
-
-3. **Download Manager & qBittorrent Security (`/electron/downloadManager.cjs`, `/electron/main.cjs`)**
-   - **Why it matters**: An integrated download browser (`will-download`) and local qBittorrent Web UI bridge must never allow web pages or redirects to download `file://` files or hit local loopback services (`127.0.0.1:8080`), follow symlinks out of the download directory, or inject HTTP headers via torrent credentials.
-   - **What changed**:
-     - Hardened `isSafeRemoteDownloadUrl` to reject embedded `user:pass@` credentials and URLs over 4,096 characters, in addition to blocking non-HTTP(S) schemes and private/loopback hosts.
-     - Updated `registerGlobalWillDownload()` so `session.defaultSession.on('will-download')` validates both `item.getURL()` and every entry in `item.getURLChain()` against `isSafeRemoteDownloadUrl`, calling `event.preventDefault()`, `item.cancel()`, and failing any associated task if unsafe.
-     - Added `assertNotSymlinkIfExists` before writing `.part` files and before renaming completed files in `runHttpStreamTask` and `runMegaTask`.
-     - Added `hasHeaderControlChars` checks in `testTorrentConnection` and `saveTorrentConfig` to block newline/control characters in qBittorrent credentials, and expanded `scrubSensitiveText` to redact URL credentials and query-string tokens alongside `Bearer` and `SID` values.
-     - Hardened `parseSafeExternalUrl` in `/electron/main.cjs` so `window.open` / `will-navigate` `shell.openExternal` handoffs reject embedded credentials, private/loopback hostnames, whitespace in `magnet:`/`tg:` URIs, and URLs over 2,048 characters.
-
-4. **PDF Report Window Isolation & Worker Cleanup (`/electron/hardware/hardwareIntelligenceIpc.cjs`, `/electron/hardware/benchmarkRunner.cjs`)**
-   - **Why it matters**: Rendering HTML reports in an offscreen `BrowserWindow` for PDF export requires strict isolation so untrusted text can never execute scripts or fetch remote resources, and multi-threaded CPU benchmarks must terminate cleanly if canceled or closed.
-   - **What changed**:
-     - Added filename sanitization (`sanitizeDefaultReportFilename`) and input size limits (10 MB JSON, 5 MB HTML) to `exportReportJson` and `exportReportPdf`.
-     - Configured the hidden PDF `BrowserWindow` with `webSecurity: true`, `allowRunningInsecureContent: false`, `webviewTag: false`, `javascript: false`, `setWindowOpenHandler(() => ({ action: 'deny' }))`, `will-attach-webview` deny, non-`data:text/html;` `will-navigate` blocking, and `injectStrictReportCsp` (`default-src 'none'; style-src 'unsafe-inline';`).
-     - Updated `benchmarkRunner.cjs` to track spawned CPU `Worker` instances in `activeWorkers`, enforce a 4-second safety timeout, check cancellation state after completion, and terminate active workers immediately when `cancel()` is invoked.
-
-5. **Privacy Shield Redaction & Frontend URL Hygiene (`/src/services/hardwareIntelligence.ts`, `/src/deals/providers/gameCensusProvider.ts`, `/src/services/desktopDownload.ts`, `/src/services/sheetsApi.ts`, `/src/components/GameDetailModal.tsx`, `/src/components/ExtrasView.tsx`, `/vite.config.ts`)**
-   - **Why it matters**: Diagnostic exports with Privacy Shield enabled must scrub hostnames, device serial numbers, network SSIDs, and user profile paths; external store/community/installer URLs must never allow `javascript:`, `data:`, plain `http:`, or local endpoints; and packaged `file://` loads need an in-HTML Content Security Policy fallback.
-   - **What changed**:
-     - Expanded `privacyShield` redaction in `buildHardwareHealthReportPayload` (also shared by `buildPrintableReportHtml`) to mask `storage[].serialMasked`, `memory.modules[].serialMasked`, `displays[].serialMasked`, `network.adapters[].ssid`, `diagnosticEvents.pnpErrors[].deviceId`, and Windows/Unix user paths + hostnames inside `diagnosticEvents.eventLogWarnings[].message`.
-     - Wrapped The Game Census external links (`data.url`, `m.url`) with `sanitizeExternalHttpUrl()`.
-     - Restricted `resolveInstallerUrl` and `triggerExeDownload` in `desktopDownload.ts` to public HTTPS URLs only (`isSafePublicHttpsUrl`), and enforced strict HTTPS public-host validation (`isValidHttpsEndpoint`) before every Apps Script catalog/comments/request `fetch` in `sheetsApi.ts`.
-     - Added defensive protocol checks (`https:` / `http:` / `magnet:?`) on external links and `window.open` handlers in `GameDetailModal.tsx` and `ExtrasView.tsx`.
-     - Added a build-time-only `transformIndexHtml` hook in `/vite.config.ts` to inject a strict Content-Security-Policy `<meta>` tag into `dist/index.html` for packaged `file://` execution without interfering with Vite dev mode.
+| Area | Issue Resolved | Safeguard Verified |
+| :--- | :--- | :--- |
+| Service Worker Cache (`/public/sw.js`) | Non-HTTP(S) schemes (`chrome-extension:`, `file:`, `blob:`) could enter URL routing, subdomain checks used loose `.includes('script.google.com')` matching, and cross-origin scripts/styles could be stored as opaque cache entries. | Restricted fetch handling strictly to `http:` / `https:` requests inside a guarded `URL` parse, enforced exact/subdomain suffix validation (`isHostOrSubdomain`), and limited navigation/asset cache writes to verified same-origin `response.ok` responses. |
+| ZIP Archive Extraction & Staging (`/electron/aria2Manager.cjs`) | Decompression (`zlib.inflateRawSync`) lacked a hard `maxOutputLength` cap against spoofed header sizes, and archive staging relied on `path.basename` without stripping Windows-illegal characters. | Bounded `compressedSize` and `zlib.inflateRawSync(..., { maxOutputLength: MAX_ZIP_ENTRY_BYTES })`, sanitized staging filenames via `sanitizeSafeFileName`, and verified staging path containment. |
+| Overlay BrowserWindow Lockdown (`/electron/overlay/overlayManager.cjs`) | The lightweight overlay window lacked explicit popup, webview, and navigation guards locking it to its local HTML entrypoint. | Disabled `webviewTag`, attached `setWindowOpenHandler(() => ({ action: 'deny' }))`, blocked `will-attach-webview`, and restricted `will-navigate` strictly to the resolved local `overlay.html` `file://` URL. |
+| Telemetry Provider Downloads (`/electron/overlay/telemetryProviderManager.cjs`, `/electron/hardware/winTelemetryWorker.cjs`) | Windows PresentMon metadata and binary fetches did not re-validate redirected destination URLs or cap response payload size, and worker stdout buffering had no upper limit. | Re-validated redirected `metaRes.url` and `binRes.url` against `ALLOWED_PROVIDER_HOSTS`, capped PresentMon downloads at 64 MB, verified `.isFile()` on PATH discovery results, and capped Windows worker stdout buffering at 2 MB. |
+| Shared Validation & Code Deduplication (`/electron/shared/netSafety.cjs`, `/electron/shared/versionUtils.cjs`, Electron managers) | Duplicate hostname SSRF checks, secret redaction regexes, semver comparisons, checksum parsers, and dead qBittorrent INI helpers existed across 7 Electron modules. | Consolidated canonical network safety, secret redaction, filename sanitization, and version/checksum utilities into `electron/shared/`, and removed dead duplicate qBittorrent INI helpers in `qbitSetupManager.cjs`. |
+| Workspace & Desktop Build Hygiene (`/`, `/package.json`, `/vite.config.ts`) | 65 leftover Windows-path scratch files polluted the project root, and ~38 MB of unreferenced prompt attachment files inside `public/assets/aistudio/` would be copied into `dist/` and desktop installers. | Removed all 65 stray root artifacts, excluded `dist/assets/aistudio/**` in `package.json` `build.files`, and pruned `dist/assets/aistudio` at the end of production Vite builds while keeping all live app assets intact. |
+| Download Manager, Feeds, Credentials & Privacy Shield (`/electron/downloadManager.cjs`, `/electron/hardware/*`, `/electron/deals/*`, `/src/*`) | Previously hardened SSRF/DNS rebinding protection, symlink guards, API key control-character filtering, encrypted `safeStorage` persistence, offscreen PDF CSP isolation, and Privacy Shield redaction remain active. | Verified all existing CJS/TS regression suites pass alongside the refactored shared helpers. |
 
 ## PoC Verification
 
-Because this audit environment runs on Linux without Electron's native Windows binary or a live Windows desktop session, CJS module tests were executed under Node 22 / `tsx` using an in-memory `electron` module stub (`safeStorage.isEncryptionAvailable = () => false`, mock `dialog`, `BrowserWindow`, and `session.defaultSession`), while TypeScript checks and production Vite builds ran directly on disk.
+All checks below ran directly in this workspace (`Node.js v22`, `tsx`, `tsc`, Vite production build, and `bun audit`). Platform-specific live desktop binaries (Windows ETW/DPAPI, macOS `.app` bundle execution, Linux GUI desktop session) require verification on target OS hosts.
 
-### Automated Checks Executed and Passed
-- **TypeScript Type Check (`npm run lint` / `tsc --noEmit`)**: Passed with 0 errors.
-- **Production Vite Build (`npm run build`)**: Passed (`dist/index.html`, `dist/assets/index-*.js`, `dist/assets/index-*.css`), 0 source maps (`*.map`) generated, and `dist/index.html` confirmed to contain the production CSP `<meta http-equiv="Content-Security-Policy" ...>` tag.
-- **Production Bundle Secret Scan (`grep` across `dist/`)**: Zero occurrences of `GEMINI_API_KEY`, `STEAM_INDEX_API_KEY`, `APISH_METACRITIC_API_KEY`, `OPENCRITIC_RAPIDAPI_KEY`, `@google/genai`, `GoogleGenAI`, or Google API key prefixes (`AIza...`).
-- **Electron Syntax Check (`node --check`)**: Passed across all 19 `.cjs` modules in `electron/`, `electron/deals/`, and `electron/hardware/`.
-- **Targeted Security & Regression Test Suite (`npx tsx`)**: All 9 verification groups passed:
-  1. `hardwareDbManager.cjs`: Rejected `http://`, `127.0.0.1`, `localhost`, `[::1]`, `169.254.169.254`, `10.0.0.1`, `192.168.1.5`, `172.16.5.1`, and `user:pass@` URLs; kept default feed URL unmutated on rejected override; rejected ReDoS pattern `(a+)+$`.
-  2. `dealsCredentialsManager.cjs`: Rejected `\r\n` and `\0` in API keys; verified `session_memory` fallback with no plaintext `deals-credentials.json` written when `safeStorage` is unavailable; verified masked preview (`••••`) hides raw characters.
-  3. `dealsNetworkBridge.cjs`: Allowed allowlisted HTTPS host and blocked `user:pass@`, `http://`, `127.0.0.1`, and non-allowlisted domains.
-  4. `downloadManager.cjs`: Verified `isSafeRemoteDownloadUrl`, `isPathInsideDir`, and `scrubSensitiveText` (redacting `Bearer`, `SID`, URL credentials, and query `token=`); confirmed `will-download` listener blocks and cancels `http://127.0.0.1:8080/...` and `file:///etc/passwd` while sanitizing safe HTTPS filenames into the configured download directory; verified `testTorrentConnection` and `downloads:save-torrent-config` reject newline/control characters in qBittorrent credentials.
-  5. `hardwareIntelligenceIpc.cjs`: Rejected oversized JSON (> 10 MB) and HTML (> 5 MB) export payloads; verified hidden PDF `BrowserWindow` loads with `default-src 'none'` strict CSP injected.
-  6. `pcCleaner.cjs`: Verified `isPathSafeForCleaner` rejects `C:\Windows\System32\cmd.exe` and user Documents paths while allowing explicit safe cache targets.
-  7. `benchmarkRunner.cjs`: Verified `cpu_multi` worker cancellation returned `cancelled: true` cleanly in 97 ms.
-  8. `hardwareIntelligence.ts`: Verified JSON and PDF HTML reports built with `privacyShield: true` contain none of the test hostname, system/board/RAM/disk/display serials, UUID, MAC, Wi-Fi SSID, PnP device ID, or Windows username path (`C:\Users\JohnSecret`).
-  9. `desktopDownload.ts`, `sheetsApi.ts`, `gameCensusProvider.ts`: Verified `resolveInstallerUrl` rejects `http://`, `127.0.0.1`, and `user:pass@`; verified `fetchCatalogFromGas` rejects non-HTTPS/private/credential URLs before invoking `fetch`; verified `GameCensusProvider` replaces `javascript:` and `data:` `url` values with safe fallback `https://thegamecensus.com/game/<id>` URLs.
+### Verification Proofs Executed and Passed
 
-### Untested on Windows (Requires Live Windows Verification)
-- Live Electron desktop window startup, Chromium sandbox behavior, and `app.isPackaged` `file://` load behavior on Windows.
-- Electron `safeStorage` DPAPI encryption/decryption persistence across restarts on Windows.
-- Real Windows hardware telemetry (WMI/CIM PowerShell queries, multi-GPU enumeration, SMART disk health, battery/fan sensors, PresentMon live capture, PC Cleaner real execution).
-- Live qBittorrent Web UI authentication and download resumption, plus `electron-updater` GitHub Releases install/verification on Windows (installer is currently **unsigned** unless `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` secrets and `build.win.publisherName` are configured).
+1. **Service Worker Scheme & Host Spoofing Guard (`/public/sw.js`)**
+   - Executed `public/sw.js` in a sandboxed `vm` context with mock `fetch`, `caches`, and `self` globals.
+   - Passed `chrome-extension://abcdef/hook.js` and `https://script.google.com/macros/s/1/exec`: verified `respondWith` was never invoked (`respondCalls === 0`).
+   - Verified `isHostOrSubdomain('script.google.com.attacker.tld', 'script.google.com')` returned `false`, while `script.google.com` and `foo.script.google.com` returned `true`.
+
+2. **Shared Safety Helpers, Filename Sanitization & Archive Extraction (`/electron/shared/netSafety.cjs`, `/electron/aria2Manager.cjs`)**
+   - Verified `sanitizeSafeFileName('../../evil<name>.zip')` normalized safely to `evil_name_.zip`.
+   - Verified `isAllowedHttpsUrl('https://user:pass@github.com/a', new Set(['github.com']))` returned `false` while valid allowlisted URLs returned `true`.
+   - Constructed a deflated ZIP archive whose local/central headers claimed `uncompressedSize = 10` for a 256-byte compressed payload and passed it to `extractZipArchiveSafely`: verified it threw `/ZIP size mismatch/i` cleanly and deleted the temporary staging directory.
+
+3. **Overlay Window Lockdown (`/electron/overlay/overlayManager.cjs`)**
+   - Verified `webviewTag: false`, `setWindowOpenHandler(() => ({ action: 'deny' }))`, `will-attach-webview`, and strict `overlay.html` `will-navigate` enforcement are registered on `overlayWindow`.
+
+4. **Telemetry Provider Post-Redirect Validation (`/electron/overlay/telemetryProviderManager.cjs`)**
+   - Instantiated `createTelemetryProviderManager` with a simulated redirect response (`url: 'https://evil.example.com/payload.json'`) and invoked `installProvider({ userConfirmed: true })`.
+   - Verified installation aborted cleanly with `ok: false` and error matching `/Blocked untrusted redirect destination/i`.
+
+5. **Full Regression, Syntax, Build & Dependency Audits**
+   - **Electron Syntax (`node --check`)**: Passed across all `.cjs` and `.js` files in `electron/`.
+   - **CJS Suite (`node --test tests/*.cjs.test.cjs tests/aria2AndComponentSetup.test.cjs`)**: 113 passed, 0 failed (1 skipped where local NSIS binary is not installed on Linux).
+   - **TypeScript Suite (`node --import tsx --test tests/*.ts.test.ts`)**: 40 passed, 0 failed.
+   - **Dependency Audit (`bun audit`)**: 0 vulnerabilities found across 288 packages.
+   - **Type Check & Production Build (`tsc --noEmit` & `vite build`)**: Verified clean build output with `dist/assets/aistudio` excluded and zero stray `C:\*` or `\tmp\*` entries in the workspace root.

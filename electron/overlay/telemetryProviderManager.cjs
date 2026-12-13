@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const { computeFpsStatsFromFrametimes, parseCsvColumnIndices, parseCsvDataRow, isMetricCsvHeaderLine } = require('./fpsProbe.cjs');
+const { isAllowedHttpsUrl } = require('../shared/netSafety.cjs');
 
 let electronNet = null;
 try {
@@ -16,6 +17,7 @@ try {
 const PRESENTMON_GITHUB_API_LATEST = 'https://api.github.com/repos/GameTechDev/PresentMon/releases/latest';
 const PRESENTMON_OFFICIAL_RELEASES_URL = 'https://github.com/GameTechDev/PresentMon/releases/latest';
 const MANGOHUD_OFFICIAL_RELEASES_URL = 'https://github.com/flightlessmango/MangoHud/releases/latest';
+const MAX_PRESENTMON_BINARY_BYTES = 64 * 1024 * 1024;
 const ALLOWED_PROVIDER_HOSTS = new Set([
   'api.github.com',
   'github.com',
@@ -25,15 +27,7 @@ const ALLOWED_PROVIDER_HOSTS = new Set([
 ]);
 
 function isAllowedHttpsProviderUrl(rawUrl) {
-  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
-  try {
-    const u = new URL(rawUrl.trim());
-    if (u.protocol !== 'https:') return false;
-    if (u.username || u.password) return false;
-    return ALLOWED_PROVIDER_HOSTS.has(u.hostname.toLowerCase());
-  } catch {
-    return false;
-  }
+  return isAllowedHttpsUrl(rawUrl, ALLOWED_PROVIDER_HOSTS);
 }
 
 function runExecFileSafe(cmd, args, timeoutMs = 3000) {
@@ -296,8 +290,12 @@ function createTelemetryProviderManager({
       const whereRes = await execFn('where.exe', ['PresentMon.exe'], 1800);
       if (whereRes.ok && whereRes.stdout) {
         const firstLine = whereRes.stdout.split(/\r?\n/)[0]?.trim();
-        if (firstLine && fs.existsSync(firstLine)) {
-          foundPath = firstLine;
+        try {
+          if (firstLine && fs.existsSync(firstLine) && fs.statSync(firstLine).isFile()) {
+            foundPath = firstLine;
+          }
+        } catch {
+          // ignore invalid candidate
         }
       }
     }
@@ -355,7 +353,11 @@ function createTelemetryProviderManager({
       const whichRes = await execFn('which', ['mangohud'], 1500);
       if (whichRes.ok && whichRes.stdout) {
         const first = whichRes.stdout.split(/\r?\n/)[0]?.trim();
-        if (first && fs.existsSync(first)) foundPath = first;
+        try {
+          if (first && fs.existsSync(first) && fs.statSync(first).isFile()) foundPath = first;
+        } catch {
+          // ignore invalid candidate
+        }
       }
     }
 
@@ -487,13 +489,11 @@ function createTelemetryProviderManager({
   function handlePresentMonStdoutLine(line) {
     const trimmed = line.trim();
     if (!trimmed) return;
-    if (!presentMonIndices) {
-      if (isMetricCsvHeaderLine(trimmed)) {
-        presentMonIndices = parseCsvColumnIndices(trimmed);
-      }
+    if (isMetricCsvHeaderLine(trimmed)) {
+      presentMonIndices = parseCsvColumnIndices(trimmed);
       return;
     }
-    if (isMetricCsvHeaderLine(trimmed)) return;
+    if (!presentMonIndices) return;
     const ms = parseCsvDataRow(trimmed, presentMonIndices);
     if (ms === null) return;
     presentMonFrameRing.push(ms);
@@ -523,7 +523,14 @@ function createTelemetryProviderManager({
     presentMonEndListener = typeof onSessionEnded === 'function' ? onSessionEnded : null;
     presentMonTargetPid = cleanPid;
 
-    const args = ['--process_id', String(cleanPid), '--output_stdout', '--stop_existing_session'];
+    const args = [
+      '--process_id',
+      String(cleanPid),
+      '--output_stdout',
+      '--stop_existing_session',
+      '--no_console_stats',
+      '--terminate_on_proc_exit',
+    ];
     let child;
     try {
       child = spawnFn(activeProviderState.executablePath, args, {
@@ -684,8 +691,12 @@ function createTelemetryProviderManager({
           throw new Error('Blocked untrusted telemetry provider URL');
         }
         const metaRes = await doFetch(PRESENTMON_GITHUB_API_LATEST, {
+          redirect: 'follow',
           headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'SecretArea-Desktop' },
         });
+        if (metaRes?.url && !isAllowedHttpsProviderUrl(metaRes.url)) {
+          throw new Error('Blocked untrusted redirect destination for PresentMon metadata.');
+        }
         if (!metaRes || !metaRes.ok) {
           throw new Error(`Failed to fetch PresentMon release metadata (${metaRes?.status || 'network error'})`);
         }
@@ -696,12 +707,23 @@ function createTelemetryProviderManager({
         }
 
         const binRes = await doFetch(asset.url, {
+          redirect: 'follow',
           headers: { 'User-Agent': 'SecretArea-Desktop' },
         });
+        if (binRes?.url && !isAllowedHttpsProviderUrl(binRes.url)) {
+          throw new Error('Blocked untrusted redirect destination for PresentMon binary.');
+        }
         if (!binRes || !binRes.ok) {
           throw new Error(`Failed to download PresentMon executable (${binRes?.status || 'network error'})`);
         }
+        const announcedLength = Number(binRes.headers?.get?.('content-length') || 0);
+        if (Number.isFinite(announcedLength) && announcedLength > MAX_PRESENTMON_BINARY_BYTES) {
+          throw new Error('PresentMon download exceeded maximum allowed binary size.');
+        }
         const buf = Buffer.from(await binRes.arrayBuffer());
+        if (buf.length > MAX_PRESENTMON_BINARY_BYTES) {
+          throw new Error('PresentMon download exceeded maximum allowed binary size.');
+        }
         if (buf.length < 100 * 1024 || buf[0] !== 0x4d || buf[1] !== 0x5a) {
           throw new Error('Downloaded file failed Windows PE executable integrity validation.');
         }

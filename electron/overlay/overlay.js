@@ -89,6 +89,7 @@
       if (!packet?.activeGameTitle) {
         return { text: 'NO GAME', numeric: null, available: false, state: 'unavailable' };
       }
+      return { text: 'WAIT...', numeric: null, available: false, state: 'unavailable' };
     }
     return { text: 'UNAVAIL', numeric: null, available: false, state: 'unavailable' };
   }

@@ -909,8 +909,15 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                     <span className="font-semibold text-slate-900 dark:text-white me-2">
                       {t.providerSectionTitle}: {effectiveState.providerState.providerName}
                     </span>
+                    {effectiveState.activeGame?.gameTitle && (
+                      <span dir="ltr" className="font-mono-tabular text-[11.5px] font-semibold text-emerald-600 dark:text-[#34d399] me-2">
+                        [{effectiveState.activeGame.gameTitle} · PID {effectiveState.activeGame.pid}]
+                      </span>
+                    )}
                     <span className="text-slate-600 dark:text-[#9cb0c9]">
-                      {effectiveState.fpsStatus.reason || effectiveState.providerState.permissionReason}
+                      {effectiveState.providerState.sessionActive && effectiveState.activeGame?.gameTitle
+                        ? `PresentMon ETW streaming for ${effectiveState.activeGame.processName}; waiting for 3D frames...`
+                        : effectiveState.fpsStatus.reason || effectiveState.providerState.permissionReason}
                     </span>
                   </div>
                 </div>

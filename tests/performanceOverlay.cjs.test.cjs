@@ -15,6 +15,7 @@ const {
 const {
   KNOWN_GAME_CATALOG,
   parseWindowsTasklistCsv,
+  parseWindowsTasklistDetailedCsv,
   parseMacPsOutput,
   listLinuxProcProcesses,
   matchRunningProcesses,
@@ -1048,5 +1049,84 @@ test('AUDIT (synthetic fixtures): handles genuine MangoHud CSV naming/BOM/quoted
     assert.equal(altFtParsed?.frametimeMs, 12.5);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Windows uncataloged game candidate detection triggers PresentMon v2.6 FrameTime ETW streaming', async () => {
+  const detailed = parseWindowsTasklistDetailedCsv([
+    '"chrome.exe","1200","Console","1","1,800,000 K"',
+    '"SecretArea.exe","2200","Console","1","320,000 K"',
+    '"BackgroundSvc.exe","3200","Services","0","900,000 K"',
+    '"UnityCrashHandler64.exe","4100","Console","1","220,000 K"',
+    '"NewAdventure2026.exe","5510","Console","1","4,200,500 K"',
+  ].join('\n'));
+
+  const matched = matchRunningProcesses({ processes: detailed });
+  assert.equal(matched.activeGame?.pid, 5510);
+  assert.equal(matched.activeGame?.processName, 'newadventure2026.exe');
+  assert.equal(matched.activeGame?.gameTitle, 'New Adventure 2026');
+  assert.equal(matched.activeGame?.source, 'heuristic');
+
+  const tmpWin = fs.mkdtempSync(path.join(os.tmpdir(), 'sa-pm26-'));
+  try {
+    const toolsDir = path.join(tmpWin, 'tools', 'presentmon');
+    fs.mkdirSync(toolsDir, { recursive: true });
+    fs.writeFileSync(path.join(toolsDir, 'PresentMon.exe'), 'MZ-stub', 'utf8');
+
+    const mockChild = new EventEmitter();
+    mockChild.stdout = new EventEmitter();
+    mockChild.stderr = new EventEmitter();
+    mockChild.killed = false;
+    mockChild.exitCode = null;
+    mockChild.kill = () => {
+      mockChild.killed = true;
+      mockChild.exitCode = 0;
+      mockChild.emit('exit', 0);
+    };
+
+    const spawnCalls = [];
+    const prov = createTelemetryProviderManager({
+      getUserDataPath: () => tmpWin,
+      platform: 'win32',
+      env: {},
+      execFn: async (cmd) => {
+        if (cmd === 'whoami') {
+          return { ok: true, code: 0, stdout: 'BUILTIN\\Administrators S-1-5-32-544', stderr: '' };
+        }
+        return { ok: true, code: 0, stdout: 'PresentMon 2.6.1', stderr: '' };
+      },
+      spawnFn: (exe, args) => {
+        spawnCalls.push({ exe, args });
+        return mockChild;
+      },
+    });
+    await prov.refreshDiscovery();
+
+    const samples = [];
+    const started = prov.startPresentMonSession({
+      pid: matched.activeGame.pid,
+      intervalMs: 500,
+      onSample: (s) => samples.push(s),
+    });
+    assert.equal(started, true);
+    assert.ok(spawnCalls[0].args.includes('--no_console_stats'));
+    assert.ok(spawnCalls[0].args.includes('--terminate_on_proc_exit'));
+
+    // PresentMon 2.6 stdout schema using FrameTime instead of MsBetweenPresents
+    mockChild.stdout.emit(
+      'data',
+      Buffer.from(
+        'Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInMs,FrameTime,CPUBusy\n' +
+          'NewAdventure2026.exe,5510,0x100,DXGI,1,0,0,1000.0,33.33,4.0\n' +
+          'NewAdventure2026.exe,5510,0x100,DXGI,1,0,0,1033.3,33.33,4.2\n'
+      )
+    );
+    await new Promise((r) => setTimeout(r, 600));
+    assert.ok(samples.length >= 1, 'Expected live sample from PresentMon 2.6 FrameTime CSV stream');
+    assert.equal(samples[samples.length - 1].fps, 30);
+    assert.equal(samples[samples.length - 1].frametimeMs, 33.3);
+    prov.shutdown();
+  } finally {
+    fs.rmSync(tmpWin, { recursive: true, force: true });
   }
 });
