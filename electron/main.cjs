@@ -43,7 +43,30 @@ const {
 const GITHUB_OWNER = 'secretarea1337';
 const GITHUB_REPO = 'secretarea-desktop';
 
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
+function requestSingleInstanceLockWithWait() {
+  if (app.requestSingleInstanceLock()) {
+    return true;
+  }
+  const waitArg = process.argv.find(
+    (arg) => typeof arg === 'string' && arg.startsWith('--wait-pid=')
+  );
+  const waitPid = waitArg ? Number(waitArg.slice('--wait-pid='.length)) : 0;
+  if (!Number.isFinite(waitPid) || waitPid <= 0 || waitPid === process.pid) {
+    return false;
+  }
+  const deadline = Date.now() + 4500;
+  const lockSab = new SharedArrayBuffer(4);
+  const lockView = new Int32Array(lockSab);
+  while (Date.now() < deadline) {
+    Atomics.wait(lockView, 0, 0, 100);
+    if (app.requestSingleInstanceLock()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const gotSingleInstanceLock = requestSingleInstanceLockWithWait();
 if (!gotSingleInstanceLock) {
   app.quit();
 }
@@ -2852,6 +2875,30 @@ app.whenReady().then(async () => {
     getMainWindow: () => mainWindow,
     getUserDataPath: () => app.getPath('userData'),
     hardwareMonitor,
+    getRelaunchSpec: () => ({
+      execPath: process.execPath,
+      args: app.isPackaged ? [] : [path.resolve(__dirname, 'main.cjs')],
+    }),
+    onReleaseSingleInstanceLock: () => {
+      try {
+        app.releaseSingleInstanceLock();
+      } catch {
+        // ignore
+      }
+    },
+    onReclaimSingleInstanceLock: () => {
+      try {
+        app.requestSingleInstanceLock();
+      } catch {
+        // ignore
+      }
+    },
+    onRequestRelaunchExit: () => {
+      const exitTimer = setTimeout(() => {
+        void performFullAppShutdown();
+      }, 150);
+      if (typeof exitTimer.unref === 'function') exitTimer.unref();
+    },
     syncStartWithOs: (enabled) => {
       applyStartWithComputerSetting(Boolean(enabled));
     },

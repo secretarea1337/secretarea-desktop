@@ -145,7 +145,10 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
   const [showProviderConsent, setShowProviderConsent] = useState(false);
   const [showMangoHudConfigConsent, setShowMangoHudConfigConsent] = useState(false);
   const [isProviderBusy, setIsProviderBusy] = useState(false);
-  const [providerFeedback, setProviderFeedback] = useState<string | null>(null);
+  const [providerFeedback, setProviderFeedback] = useState<{
+    message: string;
+    tone: 'info' | 'success' | 'error';
+  } | null>(null);
   const providerSectionRef = useRef<HTMLDivElement | null>(null);
 
   const hasEnabledFpsMetrics = useMemo(
@@ -509,7 +512,75 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
     setProviderFeedback(null);
     try {
       const next = await bridge.checkProviders();
-      if (next) onUpdateRuntimeState?.(next);
+      if (next) {
+        onUpdateRuntimeState?.(next);
+        const p = next.providerState;
+        if (p) {
+          if (p.permissionState === 'live') {
+            const msg = p.permissionReason || t.providerCheckLiveMsg;
+            setProviderFeedback({ message: msg, tone: 'success' });
+            onNotify?.(msg, 'success');
+          } else if (p.permissionState === 'permission_required') {
+            const msg =
+              p.providerId === 'presentmon'
+                ? t.providerCheckPermRequiredMsg
+                : p.permissionReason || t.providerCheckPermRequiredMsg;
+            setProviderFeedback({ message: msg, tone: 'info' });
+            onNotify?.(msg, 'info');
+          } else if (!p.installed && p.providerId !== 'macos_native') {
+            const msg = p.permissionReason || t.providerCheckNotInstalledMsg;
+            setProviderFeedback({ message: msg, tone: 'info' });
+            onNotify?.(msg, 'info');
+          } else if (p.permissionReason) {
+            setProviderFeedback({ message: p.permissionReason, tone: 'info' });
+            onNotify?.(p.permissionReason, 'info');
+          }
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to verify telemetry provider';
+      setProviderFeedback({ message: msg, tone: 'error' });
+      onNotify?.(msg, 'error');
+    } finally {
+      setIsProviderBusy(false);
+    }
+  };
+
+  const handleRelaunchElevated = async () => {
+    if (!hasDesktopOverlay || !bridge?.relaunchElevated) return;
+    setIsProviderBusy(true);
+    setProviderFeedback(null);
+    try {
+      const res = await bridge.relaunchElevated(true);
+      if (res?.runtimeState) onUpdateRuntimeState?.(res.runtimeState);
+      if (res?.ok) {
+        onNotify?.(t.providerRelaunchAdminBtn, 'success');
+      } else if (res?.error) {
+        setProviderFeedback({ message: res.error, tone: 'error' });
+        onNotify?.(res.error, 'error');
+      }
+    } finally {
+      setIsProviderBusy(false);
+    }
+  };
+
+  const handleGrantPerfLogUsers = async () => {
+    if (!hasDesktopOverlay || !bridge?.grantPerfLogUsers) return;
+    setIsProviderBusy(true);
+    setProviderFeedback(null);
+    try {
+      const res = await bridge.grantPerfLogUsers(true);
+      if (res?.runtimeState) onUpdateRuntimeState?.(res.runtimeState);
+      if (res?.ok) {
+        const msg = res.relogonRequired
+          ? t.providerPerfLogGrantedRelogonMsg
+          : t.providerCheckLiveMsg;
+        setProviderFeedback({ message: msg, tone: 'success' });
+        onNotify?.(msg, 'success');
+      } else if (res?.error) {
+        setProviderFeedback({ message: res.error, tone: 'error' });
+        onNotify?.(res.error, 'error');
+      }
     } finally {
       setIsProviderBusy(false);
     }
@@ -526,7 +597,7 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
         setShowProviderConsent(false);
         onNotify?.(`${effectiveState.providerState?.providerName || 'Provider'} installed`, 'success');
       } else if (res?.error) {
-        setProviderFeedback(res.error);
+        setProviderFeedback({ message: res.error, tone: 'error' });
         onNotify?.(res.error, 'error');
       }
     } finally {
@@ -545,7 +616,7 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
         setShowMangoHudConfigConsent(false);
         onNotify?.(`MangoHud logging configured (${res.logDir || ''})`, 'success');
       } else if (res?.error) {
-        setProviderFeedback(res.error);
+        setProviderFeedback({ message: res.error, tone: 'error' });
         onNotify?.(res.error, 'error');
       }
     } finally {
@@ -922,7 +993,7 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {!effectiveState.providerState.installed &&
                   effectiveState.providerState.providerId !== 'macos_native' ? (
                     <button
@@ -945,15 +1016,31 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                       <span>{t.providerConfigureMangoHudBtn}</span>
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={isProviderBusy}
-                      onClick={() => void handleCheckProviders()}
-                      className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      <ArrowClockwise className={`w-3.5 h-3.5 ${isProviderBusy ? 'animate-spin' : ''}`} />
-                      <span>{t.providerCheckBtn}</span>
-                    </button>
+                    <>
+                      {effectiveState.providerState.providerId === 'presentmon' &&
+                        effectiveState.providerState.installed &&
+                        effectiveState.providerState.permissionState === 'permission_required' &&
+                        bridge?.relaunchElevated && (
+                          <button
+                            type="button"
+                            disabled={isProviderBusy}
+                            onClick={() => void handleRelaunchElevated()}
+                            className="sa-btn-primary inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>{t.providerRelaunchAdminBtn}</span>
+                          </button>
+                        )}
+                      <button
+                        type="button"
+                        disabled={isProviderBusy}
+                        onClick={() => void handleCheckProviders()}
+                        className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        <ArrowClockwise className={`w-3.5 h-3.5 ${isProviderBusy ? 'animate-spin' : ''}`} />
+                        <span>{t.providerCheckBtn}</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1345,6 +1432,24 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                               <span className={stateToneClass(effectiveState.providerState.permissionState)}>
                                 {t.providerPermissionLabel}: {formatStateText(effectiveState.providerState.permissionState)}
                               </span>
+                              {effectiveState.providerState.providerId === 'presentmon' &&
+                                typeof effectiveState.providerState.isAdmin === 'boolean' && (
+                                  <span className={effectiveState.providerState.isAdmin ? 'text-emerald-600 dark:text-[#34d399]' : 'text-slate-500 dark:text-[#8b9bb4]'}>
+                                    {t.providerAdminRightsLabel}: {effectiveState.providerState.isAdmin ? 'Yes' : 'No'}
+                                  </span>
+                                )}
+                              {effectiveState.providerState.providerId === 'presentmon' &&
+                                typeof effectiveState.providerState.isPerfLogUser === 'boolean' && (
+                                  <span className={effectiveState.providerState.isPerfLogUser ? 'text-emerald-600 dark:text-[#34d399]' : 'text-slate-500 dark:text-[#8b9bb4]'}>
+                                    {t.providerPerfLogGroupLabel}: {effectiveState.providerState.isPerfLogUser ? 'Yes' : 'No'}
+                                  </span>
+                                )}
+                              {effectiveState.providerState.lastCheckedAt && (
+                                <span dir="ltr" className="font-mono-tabular text-slate-500 dark:text-[#7a8ca5]">
+                                  {t.providerLastCheckedLabel}:{' '}
+                                  {new Date(effectiveState.providerState.lastCheckedAt).toLocaleTimeString()}
+                                </span>
+                              )}
                               {effectiveState.providerState.sessionActive && (
                                 <span dir="ltr" className="font-mono-tabular text-emerald-600 dark:text-[#34d399]">
                                   {t.providerSessionActiveLabel}: {effectiveState.providerState.sessionPid}
@@ -1377,6 +1482,34 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                                   </button>
                                 )}
 
+                              {effectiveState.providerState.providerId === 'presentmon' &&
+                                effectiveState.providerState.installed &&
+                                effectiveState.providerState.permissionState === 'permission_required' && (
+                                  <>
+                                    {bridge?.relaunchElevated && (
+                                      <button
+                                        type="button"
+                                        disabled={isProviderBusy}
+                                        onClick={() => void handleRelaunchElevated()}
+                                        className="sa-btn-primary inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                                      >
+                                        <ShieldCheck className="w-3.5 h-3.5" />
+                                        <span>{t.providerRelaunchAdminBtn}</span>
+                                      </button>
+                                    )}
+                                    {bridge?.grantPerfLogUsers && !effectiveState.providerState.isPerfLogUser && (
+                                      <button
+                                        type="button"
+                                        disabled={isProviderBusy}
+                                        onClick={() => void handleGrantPerfLogUsers()}
+                                        className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                                      >
+                                        <span>{t.providerGrantPerfLogBtn}</span>
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+
                               {effectiveState.providerState.providerId === 'mangohud' &&
                                 effectiveState.providerState.installed &&
                                 !effectiveState.providerState.mangohudLogDir && (
@@ -1406,8 +1539,20 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                         )}
 
                         {(providerFeedback || effectiveState.providerState.lastInstallError || effectiveState.providerState.sessionError) && (
-                          <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                            {providerFeedback || effectiveState.providerState.lastInstallError || effectiveState.providerState.sessionError}
+                          <p
+                            className={`text-[11px] font-medium leading-relaxed ${
+                              providerFeedback?.tone === 'success'
+                                ? 'text-emerald-600 dark:text-[#34d399]'
+                                : providerFeedback?.tone === 'info' &&
+                                  !effectiveState.providerState.lastInstallError &&
+                                  !effectiveState.providerState.sessionError
+                                ? 'text-amber-600 dark:text-[#fbbf24]'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {providerFeedback?.message ||
+                              effectiveState.providerState.lastInstallError ||
+                              effectiveState.providerState.sessionError}
                           </p>
                         )}
 
@@ -1834,6 +1979,12 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
               {/* TAB 3: POSITION & DISPLAYS */}
               {activeTab === 'position' && (
                 <div className="space-y-5">
+                  {compat.supportsPositioning === false && (
+                    <div className="rounded-lg border border-amber-200 dark:border-amber-400/25 bg-amber-50 dark:bg-amber-500/[0.08] px-3 py-2 text-[11.5px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                      <WarningCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                      <span>{t.waylandPositionNote}</span>
+                    </div>
+                  )}
                   <div className="space-y-2">
                     <h3 className="text-[12.5px] font-bold text-slate-900 dark:text-white">
                       {t.positionAnchorTitle}

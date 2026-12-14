@@ -408,4 +408,15 @@
 
   window.secretAreaOverlay?.onConfig?.(applyConfig);
   window.secretAreaOverlay?.onData?.(applyPacket);
+  window.secretAreaOverlay
+    ?.getInitialState?.()
+    .then((initial) => {
+      if (initial?.profile && !currentConfig) {
+        applyConfig(initial);
+      }
+      if (initial?.packet && !lastPacket) {
+        applyPacket(initial.packet);
+      }
+    })
+    .catch(() => {});
 })();

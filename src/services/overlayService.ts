@@ -37,6 +37,8 @@ export interface DesktopOverlayBridge {
   checkProviders?: () => Promise<OverlayRuntimeState | null>;
   installProvider?: (userConfirmed: boolean) => Promise<TelemetryProviderActionResult | null>;
   configureMangoHud?: (userConfirmed: boolean) => Promise<TelemetryProviderActionResult | null>;
+  relaunchElevated?: (userConfirmed: boolean) => Promise<TelemetryProviderActionResult | null>;
+  grantPerfLogUsers?: (userConfirmed: boolean) => Promise<TelemetryProviderActionResult | null>;
   onStateChange: (cb: (state: OverlayRuntimeState) => void) => () => void;
 }
 

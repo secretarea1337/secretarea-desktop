@@ -1922,6 +1922,16 @@ export interface LauncherTranslations {
     providerCheckBtn: string;
     providerInstallBtn: string;
     providerConfigureMangoHudBtn: string;
+    providerRelaunchAdminBtn: string;
+    providerGrantPerfLogBtn: string;
+    providerLastCheckedLabel: string;
+    providerAdminRightsLabel: string;
+    providerPerfLogGroupLabel: string;
+    providerCheckLiveMsg: string;
+    providerCheckPermRequiredMsg: string;
+    providerCheckNotInstalledMsg: string;
+    providerPerfLogGrantedRelogonMsg: string;
+    waylandPositionNote: string;
     providerVersionLabel: string;
     providerPermissionLabel: string;
     providerSessionActiveLabel: string;
@@ -3942,6 +3952,16 @@ const EN: LauncherTranslations = {
     providerCheckBtn: 'Check Provider',
     providerInstallBtn: 'Review & Install Provider',
     providerConfigureMangoHudBtn: 'Configure MangoHud Logging',
+    providerRelaunchAdminBtn: 'Relaunch as Administrator',
+    providerGrantPerfLogBtn: 'Add to Performance Log Users',
+    providerLastCheckedLabel: 'Last checked',
+    providerAdminRightsLabel: 'Admin',
+    providerPerfLogGroupLabel: 'Perf Log Users',
+    providerCheckLiveMsg: 'Provider check complete: ready for live telemetry.',
+    providerCheckPermRequiredMsg: 'Provider detected, but Windows ETW access is restricted. Relaunch as Administrator for immediate FPS telemetry or add your user to Performance Log Users.',
+    providerCheckNotInstalledMsg: 'Telemetry provider is not installed yet. Click "Review & Install Provider" to set it up.',
+    providerPerfLogGrantedRelogonMsg: 'Added your Windows account to Performance Log Users. Sign out and back into Windows (or relaunch as Administrator) for the group change to take effect.',
+    waylandPositionNote: 'Wayland native session: compositor restricts arbitrary window placement unless running via XWayland / X11.',
     providerVersionLabel: 'Version',
     providerPermissionLabel: 'Access & Status',
     providerSessionActiveLabel: 'Active PID Session',
@@ -5962,6 +5982,16 @@ const FR: LauncherTranslations = {
     providerCheckBtn: 'Vérifier le fournisseur',
     providerInstallBtn: 'Examiner et installer',
     providerConfigureMangoHudBtn: 'Configurer les journaux MangoHud',
+    providerRelaunchAdminBtn: 'Relancer en administrateur',
+    providerGrantPerfLogBtn: 'Ajouter aux utilisateurs du journal',
+    providerLastCheckedLabel: 'Dernière vérification',
+    providerAdminRightsLabel: 'Admin',
+    providerPerfLogGroupLabel: 'Groupe journaux perf.',
+    providerCheckLiveMsg: 'Vérification terminée : prêt pour la télémétrie en direct.',
+    providerCheckPermRequiredMsg: 'Fournisseur détecté, mais l’accès ETW Windows est restreint. Relancez en administrateur pour le FPS immédiat ou ajoutez votre compte au groupe.',
+    providerCheckNotInstalledMsg: 'Fournisseur non installé. Cliquez sur « Examiner et installer ».',
+    providerPerfLogGrantedRelogonMsg: 'Compte Windows ajouté aux utilisateurs du journal de performances. Déconnectez-vous et reconnectez-vous à Windows (ou relancez en administrateur) pour appliquer.',
+    waylandPositionNote: 'Session Wayland native : le compositeur limite le placement libre hors XWayland / X11.',
     providerVersionLabel: 'Version',
     providerPermissionLabel: 'Accès et état',
     providerSessionActiveLabel: 'Session PID active',
@@ -7982,6 +8012,16 @@ const ES: LauncherTranslations = {
     providerCheckBtn: 'Comprobar proveedor',
     providerInstallBtn: 'Revisar e instalar',
     providerConfigureMangoHudBtn: 'Configurar registros de MangoHud',
+    providerRelaunchAdminBtn: 'Reiniciar como administrador',
+    providerGrantPerfLogBtn: 'Añadir a Usuarios del registro',
+    providerLastCheckedLabel: 'Última comprobación',
+    providerAdminRightsLabel: 'Admin',
+    providerPerfLogGroupLabel: 'Grupo registro rend.',
+    providerCheckLiveMsg: 'Comprobación completa: listo para telemetría en vivo.',
+    providerCheckPermRequiredMsg: 'Proveedor detectado, pero el acceso ETW de Windows está restringido. Reinicia como administrador o añade tu usuario al grupo.',
+    providerCheckNotInstalledMsg: 'El proveedor aún no está instalado. Haz clic en «Revisar e instalar».',
+    providerPerfLogGrantedRelogonMsg: 'Cuenta añadida a Usuarios del registro de rendimiento. Cierra sesión y vuelve a iniciar en Windows (o reinicia como administrador) para aplicar.',
+    waylandPositionNote: 'Sesión Wayland nativa: el compositor restringe la posición fija salvo bajo XWayland / X11.',
     providerVersionLabel: 'Versión',
     providerPermissionLabel: 'Acceso y estado',
     providerSessionActiveLabel: 'Sesión PID activa',
@@ -10002,6 +10042,16 @@ const AR: LauncherTranslations = {
     providerCheckBtn: 'فحص المزود',
     providerInstallBtn: 'مراجعة وتثبيت المزود',
     providerConfigureMangoHudBtn: 'تهيئة سجلات MangoHud',
+    providerRelaunchAdminBtn: 'إعادة التشغيل كمسؤول',
+    providerGrantPerfLogBtn: 'إضافة إلى مستخدمي سجل الأداء',
+    providerLastCheckedLabel: 'آخر فحص',
+    providerAdminRightsLabel: 'مسؤول',
+    providerPerfLogGroupLabel: 'مجموعة سجل الأداء',
+    providerCheckLiveMsg: 'اكتمل الفحص: المزود جاهز للقياس المباشر.',
+    providerCheckPermRequiredMsg: 'تم العثور على المزود لكن صلاحية ETW مقيدة. أعد التشغيل كمسؤول للقياس الفوري أو أضف حسابك إلى مجموعة سجل الأداء.',
+    providerCheckNotInstalledMsg: 'المزود غير مثبّت بعد. اضغط «مراجعة وتثبيت المزود» لإعداده.',
+    providerPerfLogGrantedRelogonMsg: 'تمت إضافة حسابك إلى مجموعة مستخدمي سجل الأداء. سجّل الخروج ثم أعد تسجيل الدخول إلى ويندوز (أو أعد التشغيل كمسؤول) لتفعيل الصلاحية.',
+    waylandPositionNote: 'جلسة Wayland الأصلية: النظام يقيّد تحديد موضع النافذة الحر ما لم تعمل عبر XWayland أو X11.',
     providerVersionLabel: 'الإصدار',
     providerPermissionLabel: 'الصلاحيات والحالة',
     providerSessionActiveLabel: 'جلسة PID النشطة',

@@ -30,12 +30,16 @@ function isAllowedHttpsProviderUrl(rawUrl) {
   return isAllowedHttpsUrl(rawUrl, ALLOWED_PROVIDER_HOSTS);
 }
 
-function runExecFileSafe(cmd, args, timeoutMs = 3000) {
+function runExecFileSafe(cmd, args, timeoutMs = 3000, extraEnv = null) {
   return new Promise((resolve) => {
+    const opts = { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 };
+    if (extraEnv && typeof extraEnv === 'object') {
+      opts.env = { ...process.env, ...extraEnv };
+    }
     execFile(
       cmd,
       args,
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
+      opts,
       (err, stdout, stderr) => {
         resolve({
           ok: !err,
@@ -162,14 +166,28 @@ function selectPresentMonReleaseAsset(releaseJson) {
 
 function parseWindowsWhoamiGroups(output) {
   if (typeof output !== 'string' || !output.trim()) {
-    return { isAdmin: null, isPerfLogUser: null };
+    return { isAdmin: null, isPerfLogUser: null, hasEtwRights: null };
   }
   const lines = output.split(/\r?\n/);
-  const adminLine = lines.find((l) => /S-1-5-32-544/i.test(l));
-  const perfLine = lines.find((l) => /S-1-5-32-559/i.test(l) || /Performance Log Users/i.test(l));
+  const adminLine = lines.find((l) => /S-1-5-32-544\b/i.test(l));
+  const perfLine = lines.find((l) => /S-1-5-32-559\b/i.test(l) || /Performance Log Users/i.test(l));
   const isDenied = (line) => /\bdeny\s+only\b/i.test(line);
 
-  const hasAdminSid = Boolean(adminLine && !isDenied(adminLine));
+  // Windows Mandatory Integrity Level SIDs are identical across all OS languages/locales:
+  // S-1-16-4096 (Low), S-1-16-8192 (Medium / standard UAC non-elevated),
+  // S-1-16-12288 (High / UAC elevated), S-1-16-16384 (System).
+  const hasHighIntegrity = lines.some((l) => /S-1-16-(?:12288|16384)\b/i.test(l));
+  const hasLowerIntegrity = lines.some((l) => /S-1-16-(?:4096|8192)\b/i.test(l));
+
+  let hasAdminSid = false;
+  if (hasHighIntegrity) {
+    hasAdminSid = !adminLine || !isDenied(adminLine);
+  } else if (hasLowerIntegrity) {
+    hasAdminSid = false;
+  } else {
+    hasAdminSid = Boolean(adminLine && !isDenied(adminLine));
+  }
+
   const hasPerfSid = Boolean(perfLine && !isDenied(perfLine));
   return {
     isAdmin: hasAdminSid,
@@ -204,6 +222,10 @@ function createTelemetryProviderManager({
   execFn = runExecFileSafe,
   spawnFn = spawn,
   fetchFn = null,
+  getRelaunchSpec = null,
+  onReleaseSingleInstanceLock = null,
+  onReclaimSingleInstanceLock = null,
+  onRequestRelaunchExit = null,
 } = {}) {
   let activeProviderState = {
     platform,
@@ -224,6 +246,8 @@ function createTelemetryProviderManager({
     executablePath: null,
     permissionState: platform === 'darwin' ? 'unsupported' : 'unavailable',
     permissionReason: null,
+    isAdmin: null,
+    isPerfLogUser: null,
     mangohudLogDir: null,
     installInProgress: false,
     lastInstallError: null,
@@ -352,6 +376,14 @@ function createTelemetryProviderManager({
       executablePath: foundPath,
       permissionState,
       permissionReason,
+      isAdmin:
+        typeof cachedWinPermissionResult?.isAdmin === 'boolean'
+          ? cachedWinPermissionResult.isAdmin
+          : null,
+      isPerfLogUser:
+        typeof cachedWinPermissionResult?.isPerfLogUser === 'boolean'
+          ? cachedWinPermissionResult.isPerfLogUser
+          : null,
     };
   }
 
@@ -458,6 +490,7 @@ function createTelemetryProviderManager({
     activeProviderState = {
       ...activeProviderState,
       ...details,
+      sessionError: activeProviderState.sessionActive ? activeProviderState.sessionError : null,
       lastCheckedAt: Date.now(),
     };
     return getState();
@@ -895,6 +928,182 @@ function createTelemetryProviderManager({
     }
   }
 
+  async function relaunchElevated({ userConfirmed = false } = {}) {
+    if (platform !== 'win32') {
+      return {
+        ok: false,
+        error: 'Administrator relaunch applies only on Windows.',
+        state: getState(),
+      };
+    }
+    if (!userConfirmed) {
+      return {
+        ok: false,
+        status: 'confirmation_required',
+        state: getState(),
+      };
+    }
+
+    const spec =
+      typeof getRelaunchSpec === 'function'
+        ? getRelaunchSpec()
+        : { execPath: process.execPath, args: [] };
+    const execPath = typeof spec?.execPath === 'string' && spec.execPath.trim() ? spec.execPath.trim() : process.execPath;
+    const baseArgs = Array.isArray(spec?.args)
+      ? spec.args.filter((a) => typeof a === 'string' && a.length > 0 && !a.startsWith('--wait-pid='))
+      : [];
+    const relaunchArgs = [...baseArgs, `--wait-pid=${process.pid}`];
+
+    let lockReleased = false;
+    try {
+      if (typeof onReleaseSingleInstanceLock === 'function') {
+        onReleaseSingleInstanceLock();
+        lockReleased = true;
+      }
+      const psScript = [
+        "$ErrorActionPreference = 'Stop'",
+        '$exe = $env:SECRETAREA_RELAUNCH_EXE',
+        '$argList = @()',
+        'if ($env:SECRETAREA_RELAUNCH_ARGS_JSON) { $parsed = ConvertFrom-Json $env:SECRETAREA_RELAUNCH_ARGS_JSON; if ($parsed -is [System.Array]) { $argList = @($parsed) } elseif ($parsed) { $argList = @([string]$parsed) } }',
+        'if ($argList.Count -gt 0) { Start-Process -FilePath $exe -ArgumentList $argList -Verb RunAs } else { Start-Process -FilePath $exe -Verb RunAs }',
+      ].join('; ');
+
+      const res = await execFn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
+        60000,
+        {
+          SECRETAREA_RELAUNCH_EXE: execPath,
+          SECRETAREA_RELAUNCH_ARGS_JSON: JSON.stringify(relaunchArgs),
+        }
+      );
+
+      if (!res.ok) {
+        if (lockReleased && typeof onReclaimSingleInstanceLock === 'function') {
+          onReclaimSingleInstanceLock();
+        }
+        return {
+          ok: false,
+          status: 'cancelled_or_failed',
+          error:
+            res.stderr ||
+            'Administrator launch was cancelled at the Windows UAC prompt or failed to start.',
+          state: getState(),
+        };
+      }
+
+      if (typeof onRequestRelaunchExit === 'function') {
+        onRequestRelaunchExit();
+      }
+      return {
+        ok: true,
+        status: 'relaunching',
+        state: getState(),
+      };
+    } catch (err) {
+      if (lockReleased && typeof onReclaimSingleInstanceLock === 'function') {
+        onReclaimSingleInstanceLock();
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to relaunch as Administrator.',
+        state: getState(),
+      };
+    }
+  }
+
+  async function grantPerfLogUsersAccess({ userConfirmed = false } = {}) {
+    if (platform !== 'win32') {
+      return {
+        ok: false,
+        error: 'Performance Log Users group configuration applies only on Windows.',
+        state: getState(),
+      };
+    }
+    if (!userConfirmed) {
+      return {
+        ok: false,
+        status: 'confirmation_required',
+        state: getState(),
+      };
+    }
+
+    try {
+      const whoamiRes = await execFn('whoami', [], 2000);
+      const rawAccount =
+        (whoamiRes.ok && whoamiRes.stdout ? whoamiRes.stdout.split(/\r?\n/)[0]?.trim() : '') ||
+        os.userInfo().username ||
+        env.USERNAME ||
+        '';
+      const cleanedAccount = rawAccount.replace(/[\r\n\0]/g, '').trim();
+      if (!cleanedAccount) {
+        return {
+          ok: false,
+          error: 'Unable to determine the current Windows user account.',
+          state: getState(),
+        };
+      }
+
+      const safePsLiteral = cleanedAccount.replace(/'/g, "''");
+      const elevatedPs = [
+        "$ErrorActionPreference = 'Stop'",
+        `$target = '${safePsLiteral}'`,
+        "$sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-559')",
+        "$groupName = $sid.Translate([System.Security.Principal.NTAccount]).Value.Split('\\')[-1]",
+        'if (Get-Command Add-LocalGroupMember -ErrorAction SilentlyContinue) {',
+        "  try { Add-LocalGroupMember -SID 'S-1-5-32-559' -Member $target -ErrorAction Stop } catch {",
+        "    if ($_.Exception.Message -notmatch 'already a member|1378') { throw }",
+        '  }',
+        '} else {',
+        '  & net.exe localgroup "$groupName" "$target" /add | Out-Null',
+        '  if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 2) { throw "net localgroup exited with code $LASTEXITCODE" }',
+        '}',
+      ].join('; ');
+      const encodedElevatedCmd = Buffer.from(elevatedPs, 'utf16le').toString('base64');
+
+      const launcherPs = [
+        "$ErrorActionPreference = 'Stop'",
+        "$p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand',$env:SECRETAREA_ENCODED_PS) -Verb RunAs -Wait -PassThru -WindowStyle Hidden",
+        'if ($null -eq $p) { throw "Failed to launch elevated PowerShell." }',
+        'exit $p.ExitCode',
+      ].join('; ');
+
+      const res = await execFn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', launcherPs],
+        60000,
+        { SECRETAREA_ENCODED_PS: encodedElevatedCmd }
+      );
+
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: 'cancelled_or_failed',
+          error:
+            res.stderr ||
+            'Adding your account to "Performance Log Users" was cancelled at the UAC prompt or failed.',
+          state: await refreshDiscovery(),
+        };
+      }
+
+      const freshState = await refreshDiscovery();
+      const relogonRequired = freshState.permissionState === 'permission_required';
+      return {
+        ok: true,
+        status: relogonRequired ? 'granted_relogon_required' : 'granted',
+        relogonRequired,
+        account: cleanedAccount,
+        state: freshState,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to update Performance Log Users membership.',
+        state: getState(),
+      };
+    }
+  }
+
   function getLatestPresentMonSample() {
     return presentMonLastSample;
   }
@@ -911,6 +1120,8 @@ function createTelemetryProviderManager({
     refreshDiscovery,
     installProvider,
     configureMangoHudLogging,
+    relaunchElevated,
+    grantPerfLogUsersAccess,
     startPresentMonSession,
     stopPresentMonSession,
     getLatestPresentMonSample,

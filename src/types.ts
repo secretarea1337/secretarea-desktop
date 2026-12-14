@@ -1227,6 +1227,8 @@ export interface TelemetryProviderState {
   executablePath: string | null;
   permissionState: OverlayMetricState;
   permissionReason: string | null;
+  isAdmin?: boolean | null;
+  isPerfLogUser?: boolean | null;
   mangohudLogDir: string | null;
   confPath?: string | null;
   installInProgress: boolean;
@@ -1246,6 +1248,8 @@ export interface TelemetryProviderActionResult {
   version?: string | null;
   confPath?: string;
   logDir?: string;
+  relogonRequired?: boolean;
+  account?: string;
   consentInfo?: TelemetryProviderConsentInfo;
   runtimeState?: OverlayRuntimeState;
 }

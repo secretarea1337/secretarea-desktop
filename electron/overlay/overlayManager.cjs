@@ -319,6 +319,10 @@ function createOverlayManager({
   providerManager = null,
   platform = process.platform,
   env = process.env,
+  getRelaunchSpec = null,
+  onReleaseSingleInstanceLock = null,
+  onReclaimSingleInstanceLock = null,
+  onRequestRelaunchExit = null,
 } = {}) {
   const effectiveProviderManager =
     providerManager ||
@@ -326,10 +330,16 @@ function createOverlayManager({
       getUserDataPath,
       platform,
       env,
+      getRelaunchSpec,
+      onReleaseSingleInstanceLock,
+      onReclaimSingleInstanceLock,
+      onRequestRelaunchExit,
     });
   let config = createDefaultOverlayConfig();
   let overlayWindow = null;
   let overlayReady = false;
+  let readyFallbackTimer = null;
+  let postShowBoundsTimers = [];
   let isMainWindowOpen = true;
   let isQuitting = false;
   let activeGame = null;
@@ -648,9 +658,8 @@ function createOverlayManager({
     }
   }
 
-  function pushTelemetryToOverlayWindow() {
-    if (!overlayWindow || overlayWindow.isDestroyed() || !overlayReady) return;
-    const packet = buildOverlayTelemetryPacket({
+  function buildCurrentTelemetryPacket() {
+    return buildOverlayTelemetryPacket({
       hwSnapshot: lastHardwareSnapshot || hardwareMonitor?.getLastSnapshot?.() || null,
       fpsSample: lastFpsSample,
       providerState: effectiveProviderManager.getState(),
@@ -660,6 +669,11 @@ function createOverlayManager({
       platform,
       fpsSourceMode: config.behavior.fpsSourceMode,
     });
+  }
+
+  function pushTelemetryToOverlayWindow() {
+    if (!overlayWindow || overlayWindow.isDestroyed() || !overlayReady) return;
+    const packet = buildCurrentTelemetryPacket();
     try {
       const rawJson = JSON.stringify(packet);
       lastPayloadBytes = Buffer.byteLength(rawJson, 'utf8');
@@ -670,21 +684,62 @@ function createOverlayManager({
     }
   }
 
+  function clearOverlayWindowSyncTimers() {
+    if (readyFallbackTimer) {
+      clearTimeout(readyFallbackTimer);
+      readyFallbackTimer = null;
+    }
+    while (postShowBoundsTimers.length > 0) {
+      const t = postShowBoundsTimers.pop();
+      if (t) clearTimeout(t);
+    }
+  }
+
+  function applyWindowBounds(bounds) {
+    if (!overlayWindow || overlayWindow.isDestroyed() || !bounds) return;
+    const wasResizable =
+      typeof overlayWindow.isResizable === 'function' ? Boolean(overlayWindow.isResizable()) : false;
+    if (typeof overlayWindow.setResizable === 'function') {
+      try {
+        overlayWindow.setResizable(true);
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      if (typeof overlayWindow.setBounds === 'function') {
+        overlayWindow.setBounds({
+          x: bounds.x,
+          y: bounds.y,
+          width: bounds.width,
+          height: bounds.height,
+        });
+      }
+      if (typeof overlayWindow.setSize === 'function') {
+        overlayWindow.setSize(bounds.width, bounds.height);
+      }
+      if (typeof overlayWindow.setPosition === 'function') {
+        overlayWindow.setPosition(bounds.x, bounds.y);
+      }
+    } catch {
+      // Wayland / headless fallback
+    } finally {
+      if (typeof overlayWindow.setResizable === 'function' && !wasResizable) {
+        try {
+          overlayWindow.setResizable(false);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
   function applyWindowAttributes() {
     if (!overlayWindow || overlayWindow.isDestroyed()) return;
     const profile = getEffectiveProfile();
     const bounds = getResolvedBoundsForProfile(profile);
 
-    try {
-      overlayWindow.setBounds({
-        x: bounds.x,
-        y: bounds.y,
-        width: bounds.width,
-        height: bounds.height,
-      });
-    } catch {
-      // Wayland / headless fallback
-    }
+    applyWindowBounds(bounds);
 
     const alwaysOnTop = Boolean(profile.position.alwaysOnTop);
     try {
@@ -716,7 +771,41 @@ function createOverlayManager({
     }
   }
 
+  function scheduleLinuxPostShowSync() {
+    if (platform !== 'linux') return;
+    while (postShowBoundsTimers.length > 0) {
+      const t = postShowBoundsTimers.pop();
+      if (t) clearTimeout(t);
+    }
+    for (const delayMs of [60, 200]) {
+      const timer = setTimeout(() => {
+        if (isQuitting || !overlayWindow || overlayWindow.isDestroyed()) return;
+        if (!computeShouldDisplayOverlay()) return;
+        applyWindowBounds(getResolvedBoundsForProfile(getEffectiveProfile()));
+      }, delayMs);
+      if (typeof timer.unref === 'function') timer.unref();
+      postShowBoundsTimers.push(timer);
+    }
+  }
+
+  function showOverlayWindowNow() {
+    if (!overlayWindow || overlayWindow.isDestroyed()) return;
+    const alreadyVisible =
+      typeof overlayWindow.isVisible === 'function' && overlayWindow.isVisible();
+    if (!alreadyVisible) {
+      if (typeof overlayWindow.showInactive === 'function') {
+        overlayWindow.showInactive();
+      } else if (typeof overlayWindow.show === 'function') {
+        overlayWindow.show();
+      }
+    }
+    // Re-apply bounds AFTER mapping so X11/GTK window managers do not keep initial center placement
+    applyWindowAttributes();
+    scheduleLinuxPostShowSync();
+  }
+
   function destroyOverlayWindow() {
+    clearOverlayWindowSyncTimers();
     overlayReady = false;
     lastConfigSignature = '';
     if (overlayWindow && !overlayWindow.isDestroyed()) {
@@ -735,6 +824,7 @@ function createOverlayManager({
 
     if (!overlayWindow || overlayWindow.isDestroyed()) {
       if (!BrowserWindowCtor) return;
+      clearOverlayWindowSyncTimers();
       overlayReady = false;
       lastConfigSignature = '';
       overlayWindow = new BrowserWindowCtor({
@@ -767,6 +857,23 @@ function createOverlayManager({
         },
       });
 
+      const winRef = overlayWindow;
+      const markReadyAndSync = (forcePush = true) => {
+        if (!overlayWindow || overlayWindow !== winRef || overlayWindow.isDestroyed()) return;
+        if (readyFallbackTimer) {
+          clearTimeout(readyFallbackTimer);
+          readyFallbackTimer = null;
+        }
+        const becameReady = !overlayReady;
+        overlayReady = true;
+        applyWindowAttributes();
+        pushConfigToOverlayWindow(forcePush || becameReady);
+        pushTelemetryToOverlayWindow();
+        if (computeShouldDisplayOverlay()) {
+          showOverlayWindowNow();
+        }
+      };
+
       const allowedOverlayUrl = pathToFileURL(path.resolve(overlayHtmlPath)).href;
       if (overlayWindow.webContents) {
         overlayWindow.webContents.setWindowOpenHandler?.(() => ({ action: 'deny' }));
@@ -778,40 +885,43 @@ function createOverlayManager({
             event.preventDefault();
           }
         });
+        overlayWindow.webContents.on?.('did-finish-load', () => {
+          markReadyAndSync(true);
+        });
       }
 
       overlayWindow.on('closed', () => {
-        overlayWindow = null;
+        clearOverlayWindowSyncTimers();
+        if (overlayWindow === winRef) {
+          overlayWindow = null;
+        }
         overlayReady = false;
         lastConfigSignature = '';
       });
 
       overlayWindow.on('ready-to-show', () => {
-        if (!overlayWindow || overlayWindow.isDestroyed()) return;
-        overlayReady = true;
-        applyWindowAttributes();
-        pushConfigToOverlayWindow(true);
-        pushTelemetryToOverlayWindow();
-        if (typeof overlayWindow.showInactive === 'function') {
-          overlayWindow.showInactive();
-        } else if (typeof overlayWindow.show === 'function') {
-          overlayWindow.show();
-        }
+        markReadyAndSync(true);
       });
 
       if (typeof overlayWindow.loadFile === 'function') {
         void overlayWindow.loadFile(overlayHtmlPath);
       }
+
+      // On some Linux compositors transparent windows with show:false never emit ready-to-show
+      readyFallbackTimer = setTimeout(() => {
+        readyFallbackTimer = null;
+        markReadyAndSync(true);
+      }, 350);
+      if (typeof readyFallbackTimer.unref === 'function') readyFallbackTimer.unref();
       return;
     }
 
+    if (!overlayReady && overlayWindow.webContents?.isLoading?.() === false) {
+      overlayReady = true;
+    }
     applyWindowAttributes();
     pushConfigToOverlayWindow(false);
-    if (typeof overlayWindow.showInactive === 'function') {
-      overlayWindow.showInactive();
-    } else if (typeof overlayWindow.show === 'function') {
-      overlayWindow.show();
-    }
+    showOverlayWindowNow();
     pushTelemetryToOverlayWindow();
   }
 
@@ -1538,7 +1648,47 @@ function createOverlayManager({
       };
     });
 
+    ipcMain.handle('overlay:relaunch-elevated', async (event, payload) => {
+      if (!isTrustedSender(event)) return null;
+      const res = await effectiveProviderManager.relaunchElevated({
+        userConfirmed: Boolean(payload?.userConfirmed),
+      });
+      return {
+        ...res,
+        runtimeState: getRuntimeState(),
+      };
+    });
+
+    ipcMain.handle('overlay:grant-perf-log-users', async (event, payload) => {
+      if (!isTrustedSender(event)) return null;
+      const res = await effectiveProviderManager.grantPerfLogUsersAccess({
+        userConfirmed: Boolean(payload?.userConfirmed),
+      });
+      reconcileRuntimeState();
+      return {
+        ...res,
+        runtimeState: getRuntimeState(),
+      };
+    });
+
     // Scoped IPC strictly for the lightweight detached overlay window itself
+    ipcMain.handle('overlay-win:get-initial-state', (event) => {
+      if (!isOverlaySender(event)) return null;
+      overlayReady = true;
+      const profile = getEffectiveProfile();
+      lastConfigSignature = JSON.stringify({
+        profile,
+        monitoringPaused: config.monitoringPaused,
+        mode: config.behavior.mode,
+      });
+      return {
+        profile,
+        monitoringPaused: config.monitoringPaused,
+        mode: config.behavior.mode,
+        packet: buildCurrentTelemetryPacket(),
+      };
+    });
+
     ipcMain.handle('overlay-win:save-drag-bounds', (event, pos) => {
       if (!isOverlaySender(event)) return null;
       return saveDraggedPosition(pos);

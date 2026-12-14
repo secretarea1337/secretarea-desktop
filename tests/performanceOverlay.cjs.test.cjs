@@ -1168,3 +1168,337 @@ test('Windows uncataloged game candidate detection triggers PresentMon v2.6 Fram
     fs.rmSync(tmpWin, { recursive: true, force: true });
   }
 });
+
+test('parseWindowsWhoamiGroups detects Windows integrity SIDs cleanly across non-English locales', () => {
+  // Localized Windows (e.g. French) at Medium Integrity where Administrators is non-English & deny-only or unlabelled
+  const mediumFrench = [
+    'BUILTIN\\Administrateurs                         Alias            S-1-5-32-544   Groupe utilisé uniquement pour refuser',
+    'Étiquette obligatoire\\Niveau obligatoire moyen    Étiquette        S-1-16-8192',
+  ].join('\n');
+  const medParsed = parseWindowsWhoamiGroups(mediumFrench);
+  assert.equal(medParsed.isAdmin, false);
+  assert.equal(medParsed.isPerfLogUser, false);
+  assert.equal(medParsed.hasEtwRights, false);
+
+  // Medium Integrity + localized Performance Log Users (S-1-5-32-559) -> ETW rights granted without UAC
+  const mediumWithPerfLog = [
+    'BUILTIN\\Utilisateurs du journal de performances   Alias            S-1-5-32-559   Groupe obligatoire',
+    'Étiquette obligatoire\\Niveau obligatoire moyen     Étiquette        S-1-16-8192',
+  ].join('\n');
+  const perfParsed = parseWindowsWhoamiGroups(mediumWithPerfLog);
+  assert.equal(perfParsed.isAdmin, false);
+  assert.equal(perfParsed.isPerfLogUser, true);
+  assert.equal(perfParsed.hasEtwRights, true);
+
+  // High Integrity (S-1-16-12288) on any locale -> Admin + ETW rights
+  const highArabic = [
+    'BUILTIN\\Administrators S-1-5-32-544',
+    'Mandatory Label\\High Mandatory Level S-1-16-12288',
+  ].join('\n');
+  const highParsed = parseWindowsWhoamiGroups(highArabic);
+  assert.equal(highParsed.isAdmin, true);
+  assert.equal(highParsed.hasEtwRights, true);
+});
+
+test('Windows telemetryProviderManager supports consent-gated UAC relaunch, Perf Log Users grant, and clears stale errors', async () => {
+  const tmpWin = fs.mkdtempSync(path.join(os.tmpdir(), 'sa-win-elev-'));
+  try {
+    const toolsDir = path.join(tmpWin, 'tools', 'presentmon');
+    fs.mkdirSync(toolsDir, { recursive: true });
+    fs.writeFileSync(path.join(toolsDir, 'PresentMon.exe'), 'MZ-stub', 'utf8');
+
+    let whoamiOut = 'BUILTIN\\Users S-1-5-32-545\nMandatory Label\\Medium Mandatory Level S-1-16-8192';
+    let psShouldSucceed = false;
+    const execCalls = [];
+    let lockReleased = 0;
+    let lockReclaimed = 0;
+    let exitRequested = 0;
+
+    const prov = createTelemetryProviderManager({
+      getUserDataPath: () => tmpWin,
+      platform: 'win32',
+      env: {},
+      getRelaunchSpec: () => ({ execPath: 'C:\\Apps\\SecretArea.exe', args: ['--from-test'] }),
+      onReleaseSingleInstanceLock: () => {
+        lockReleased += 1;
+      },
+      onReclaimSingleInstanceLock: () => {
+        lockReclaimed += 1;
+      },
+      onRequestRelaunchExit: () => {
+        exitRequested += 1;
+      },
+      execFn: async (cmd, args, _timeout, extraEnv) => {
+        execCalls.push({ cmd, args, extraEnv });
+        if (cmd === 'whoami') {
+          return { ok: true, code: 0, stdout: whoamiOut, stderr: '' };
+        }
+        if (cmd === 'powershell.exe') {
+          return psShouldSucceed
+            ? { ok: true, code: 0, stdout: '', stderr: '' }
+            : { ok: false, code: 1, stdout: '', stderr: 'The operation was canceled by the user.' };
+        }
+        return { ok: true, code: 0, stdout: 'PresentMon 2.6.1', stderr: '' };
+      },
+    });
+
+    const initialState = await prov.refreshDiscovery();
+    assert.equal(initialState.installed, true);
+    assert.equal(initialState.permissionState, 'permission_required');
+    assert.equal(initialState.isAdmin, false);
+    assert.equal(initialState.isPerfLogUser, false);
+    assert.equal(initialState.sessionError, null);
+    assert.ok(typeof initialState.lastCheckedAt === 'number');
+
+    // Without consent, no side effects occur
+    const unconfirmedRelaunch = await prov.relaunchElevated({ userConfirmed: false });
+    assert.equal(unconfirmedRelaunch.status, 'confirmation_required');
+    assert.equal(lockReleased, 0);
+
+    // Cancelled UAC reclaims single-instance lock & passes launch args safely via env
+    const cancelledRelaunch = await prov.relaunchElevated({ userConfirmed: true });
+    assert.equal(cancelledRelaunch.ok, false);
+    assert.equal(cancelledRelaunch.status, 'cancelled_or_failed');
+    assert.equal(lockReleased, 1);
+    assert.equal(lockReclaimed, 1);
+    assert.equal(exitRequested, 0);
+    const psCall1 = execCalls.find((c) => c.cmd === 'powershell.exe');
+    assert.equal(psCall1.extraEnv.SECRETAREA_RELAUNCH_EXE, 'C:\\Apps\\SecretArea.exe');
+    assert.ok(psCall1.extraEnv.SECRETAREA_RELAUNCH_ARGS_JSON.includes(`--wait-pid=${process.pid}`));
+
+    // Approved UAC triggers graceful exit
+    psShouldSucceed = true;
+    const approvedRelaunch = await prov.relaunchElevated({ userConfirmed: true });
+    assert.equal(approvedRelaunch.ok, true);
+    assert.equal(approvedRelaunch.status, 'relaunching');
+    assert.equal(exitRequested, 1);
+
+    // Performance Log Users grant requires consent & detects relogon requirement cleanly
+    const unconfirmedGrant = await prov.grantPerfLogUsersAccess({ userConfirmed: false });
+    assert.equal(unconfirmedGrant.status, 'confirmation_required');
+
+    whoamiOut = 'DESKTOP\\Player';
+    const grantedRelogon = await prov.grantPerfLogUsersAccess({ userConfirmed: true });
+    assert.equal(grantedRelogon.ok, true);
+    assert.equal(grantedRelogon.status, 'granted_relogon_required');
+    assert.equal(grantedRelogon.relogonRequired, true);
+    const grantCall = execCalls.filter((c) => c.cmd === 'powershell.exe').pop();
+    assert.ok(grantCall && grantCall.extraEnv && typeof grantCall.extraEnv.SECRETAREA_ENCODED_PS === 'string');
+    const decodedScript = Buffer.from(grantCall.extraEnv.SECRETAREA_ENCODED_PS, 'base64').toString('utf16le');
+    assert.ok(decodedScript.includes('S-1-5-32-559'));
+    assert.ok(decodedScript.includes('DESKTOP\\Player'));
+  } finally {
+    fs.rmSync(tmpWin, { recursive: true, force: true });
+  }
+});
+
+test('Linux overlayManager syncs placement and theme without ready-to-show and enforces resizable bounds after showInactive', async () => {
+  const tmpLin = fs.mkdtempSync(path.join(os.tmpdir(), 'sa-lin-ov-'));
+  try {
+    const createdWindows = [];
+    const ipcHandlers = new Map();
+    const callOrder = [];
+
+    class LinuxNoReadyBrowserWindow {
+      constructor(opts) {
+        this.opts = opts;
+        this.listeners = new Map();
+        this.wcListeners = new Map();
+        this.destroyed = false;
+        this.visible = false;
+        this.resizable = Boolean(opts.resizable);
+        this.bounds = { x: opts.x, y: opts.y, width: opts.width, height: opts.height };
+        this.sent = [];
+        this.webContents = {
+          send: (channel, payload) => {
+            this.sent.push({ channel, payload });
+          },
+          on: (ev, cb) => {
+            const arr = this.wcListeners.get(ev) || [];
+            arr.push(cb);
+            this.wcListeners.set(ev, arr);
+          },
+          getOSProcessId: () => 5151,
+        };
+        createdWindows.push(this);
+      }
+      on(ev, cb) {
+        const arr = this.listeners.get(ev) || [];
+        arr.push(cb);
+        this.listeners.set(ev, arr);
+      }
+      emit(ev) {
+        for (const cb of this.listeners.get(ev) || []) cb();
+      }
+      emitWc(ev) {
+        for (const cb of this.wcListeners.get(ev) || []) cb();
+      }
+      loadFile() {
+        // Deliberately DO NOT emit 'ready-to-show' (simulates Linux transparent window behavior)
+        // Fire 'did-finish-load' asynchronously
+        queueMicrotask(() => this.emitWc('did-finish-load'));
+        return Promise.resolve();
+      }
+      isDestroyed() {
+        return this.destroyed;
+      }
+      isVisible() {
+        return this.visible;
+      }
+      isResizable() {
+        return this.resizable;
+      }
+      setResizable(flag) {
+        this.resizable = Boolean(flag);
+        callOrder.push(`setResizable:${this.resizable}`);
+      }
+      showInactive() {
+        this.visible = true;
+        callOrder.push('showInactive');
+      }
+      hide() {
+        this.visible = false;
+      }
+      destroy() {
+        this.destroyed = true;
+        this.visible = false;
+        this.emit('closed');
+      }
+      setBounds(b) {
+        this.bounds = { ...b };
+        callOrder.push(`setBounds:${b.x},${b.y},${b.width}x${b.height}`);
+      }
+      setSize(w, h) {
+        this.bounds.width = w;
+        this.bounds.height = h;
+      }
+      getBounds() {
+        return { ...this.bounds };
+      }
+      setPosition(x, y) {
+        this.bounds.x = x;
+        this.bounds.y = y;
+        callOrder.push(`setPosition:${x},${y}`);
+      }
+      setAlwaysOnTop() {}
+      setVisibleOnAllWorkspaces() {}
+      setIgnoreMouseEvents() {}
+      setFocusable() {}
+    }
+
+    const mainWindowMock = {
+      isDestroyed: () => false,
+      webContents: { id: 1, send: () => {} },
+    };
+
+    const manager = createOverlayManager({
+      electronApp: { getAppMetrics: () => [] },
+      BrowserWindowCtor: LinuxNoReadyBrowserWindow,
+      screenApi: {
+        getPrimaryDisplay: () => ({
+          id: '1',
+          label: 'Linux Display',
+          scaleFactor: 1,
+          bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+          workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+        }),
+        getAllDisplays: () => [
+          {
+            id: '1',
+            label: 'Linux Display',
+            scaleFactor: 1,
+            bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+            workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+          },
+        ],
+      },
+      globalShortcutApi: { register: () => true, unregister: () => {} },
+      getMainWindow: () => mainWindowMock,
+      getUserDataPath: () => tmpLin,
+      hardwareMonitor: {
+        isActive: () => false,
+        start: async () => {},
+        stop: () => {},
+        setIntervalMs: () => {},
+        getLastSnapshot: () => null,
+      },
+      processSampler: async () => [],
+      fpsProbe: {
+        sample: async () => ({
+          available: false,
+          fps: null,
+          frametimeMs: null,
+          fpsAvg: null,
+          fps1Low: null,
+          source: null,
+          reason: null,
+        }),
+      },
+      platform: 'linux',
+      env: { XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' },
+    });
+
+    manager.registerIpc(
+      { handle: (ch, fn) => ipcHandlers.set(ch, fn) },
+      (ev) => ev?.sender === mainWindowMock.webContents
+    );
+
+    manager.init();
+    manager.setEnabled(true);
+    await new Promise((r) => setTimeout(r, 25));
+
+    assert.equal(createdWindows.length, 1);
+    const ovWin = createdWindows[0];
+    assert.equal(ovWin.visible, true);
+
+    // Verify resizable unlock/relock around setBounds and post-show position re-application
+    const showIdx = callOrder.indexOf('showInactive');
+    assert.ok(showIdx >= 0);
+    assert.ok(
+      callOrder.slice(showIdx + 1).some((entry) => entry.startsWith('setBounds:')),
+      'Expected post-show setBounds on Linux'
+    );
+    assert.ok(callOrder.includes('setResizable:true') && callOrder.includes('setResizable:false'));
+
+    // Verify pull-based initial state IPC rejects untrusted senders and succeeds for overlay window
+    const rejectedPull = await ipcHandlers.get('overlay-win:get-initial-state')({
+      sender: mainWindowMock.webContents,
+    });
+    assert.equal(rejectedPull, null);
+
+    const initialPull = await ipcHandlers.get('overlay-win:get-initial-state')({
+      sender: ovWin.webContents,
+    });
+    assert.equal(initialPull.profile.visual.theme, 'glass');
+
+    const initialBounds = ovWin.getBounds();
+    // Change anchor to bottom-right and appearance theme to light -> must move bounds and push config immediately
+    const activeProfile = manager.getEffectiveProfile();
+    manager.updateConfig({
+      profiles: manager.getConfig().profiles.map((p) =>
+        p.id === activeProfile.id
+          ? {
+              ...p,
+              position: { ...p.position, anchor: 'bottom-right' },
+              visual: { ...p.visual, theme: 'light' },
+            }
+          : p
+      ),
+    });
+
+    const updatedBounds = ovWin.getBounds();
+    assert.ok(
+      updatedBounds.x > 1400 && updatedBounds.y > initialBounds.y + 400 && updatedBounds.y + updatedBounds.height === 1040 - 16,
+      `Expected bottom-right coordinates, got ${JSON.stringify(updatedBounds)}`
+    );
+    const configMessages = ovWin.sent.filter((m) => m.channel === 'overlay:config');
+    assert.ok(configMessages.length >= 2);
+    assert.equal(configMessages[configMessages.length - 1].payload.profile.visual.theme, 'light');
+    assert.equal(configMessages[configMessages.length - 1].payload.profile.position.anchor, 'bottom-right');
+
+    manager.shutdown();
+  } finally {
+    fs.rmSync(tmpLin, { recursive: true, force: true });
+  }
+});
+

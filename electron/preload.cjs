@@ -268,6 +268,10 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
       ipcRenderer.invoke('overlay:install-provider', { userConfirmed: Boolean(userConfirmed) }),
     configureMangoHud: (userConfirmed) =>
       ipcRenderer.invoke('overlay:configure-mangohud', { userConfirmed: Boolean(userConfirmed) }),
+    relaunchElevated: (userConfirmed) =>
+      ipcRenderer.invoke('overlay:relaunch-elevated', { userConfirmed: Boolean(userConfirmed) }),
+    grantPerfLogUsers: (userConfirmed) =>
+      ipcRenderer.invoke('overlay:grant-perf-log-users', { userConfirmed: Boolean(userConfirmed) }),
     onStateChange: (callback) => {
       if (typeof callback !== 'function') {
         return () => {};
