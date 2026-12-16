@@ -18,6 +18,9 @@ test('TopUtilityBar removes navbar reload button while preserving Settings reloa
 
   assert.match(settingsSrc, /onReloadApp/, 'Settings view must retain dedicated Reload App row');
   assert.match(topbarSrc, /sa-titlebar-drag/, 'TopUtilityBar must integrate draggable frameless desktop header');
+  assert.match(topbarSrc, /sa-titlebar-nodrag/, 'TopUtilityBar must mark interactive clusters no-drag');
+  assert.match(topbarSrc, /hidden 2xl:inline/, 'TopUtilityBar utility nav labels must expand cleanly only at 2xl+');
+  assert.match(topbarSrc, /hidden md:inline-flex/, 'TopUtilityBar utility nav must defer to Navbar drawer below md');
   assert.match(topbarSrc, /onMinimizeWindow/, 'TopUtilityBar must render desktop Minimize control');
   assert.match(topbarSrc, /onToggleMaximizeWindow/, 'TopUtilityBar must render desktop Maximize/Restore control');
   assert.match(topbarSrc, /onCloseWindow/, 'TopUtilityBar must render desktop Close control');

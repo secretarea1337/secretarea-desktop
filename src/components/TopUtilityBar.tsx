@@ -257,12 +257,12 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
         onClick={() => onSelectSection('hardware')}
         title={label}
         aria-label={label}
-        className="inline-flex items-center gap-2 sm:gap-2.5 lg:gap-3 w-fit max-w-full shrink-0 font-mono-tabular text-start cursor-pointer hover:opacity-90 transition-opacity"
+        className="sa-titlebar-nodrag inline-flex items-center gap-1.5 sm:gap-2 xl:gap-2.5 w-fit max-w-full shrink-0 font-mono-tabular text-start cursor-pointer hover:opacity-90 transition-opacity"
       >
         {/* 1. GPU Usage */}
         <span
           title={gpuTooltip}
-          className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+          className="hidden sm:inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
           <GraphicsCard
             style={customNormalAccentStyle(gpuUtil)}
@@ -316,14 +316,14 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
           />
           <span className={`${valueTextClass} inline-flex items-center gap-1`}>
             <span>↓{formatCompactNetSpeed(netDownBytes)}</span>
-            <span className="hidden lg:inline opacity-80">↑{formatCompactNetSpeed(netUpBytes)}</span>
+            <span className="hidden xl:inline opacity-80">↑{formatCompactNetSpeed(netUpBytes)}</span>
           </span>
         </span>
 
         {/* 5. Temperature */}
         <span
           title={tempTooltip}
-          className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+          className="hidden min-[480px]:inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
           <Thermometer className={`w-3.5 h-3.5 shrink-0 ${getTempColorClass(pcTemp)}`} />
           <span
@@ -438,11 +438,11 @@ export const TopUtilityBar = memo(function TopUtilityBar({
     >
       <div
         className={`w-full h-full ${
-          hasMacTrafficInset ? 'ps-[76px] pe-3' : 'px-3 sm:px-4'
-        } flex items-center justify-between gap-2.5 text-[11.5px] overflow-hidden`}
+          hasMacTrafficInset ? 'ps-[76px] pe-3' : 'px-2.5 sm:px-3.5 lg:px-4'
+        } flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 text-[11.5px] overflow-hidden`}
       >
         {/* Left Zone: Integrated Desktop Brand Mark + Live Hardware Telemetry */}
-        <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
           {isDesktopApp && (
             <button
               type="button"
@@ -461,7 +461,7 @@ export const TopUtilityBar = memo(function TopUtilityBar({
               ) : (
                 <Shield className="w-3.5 h-3.5 text-[var(--sa-accent)] shrink-0" />
               )}
-              <span className="hidden md:inline font-display font-bold text-[12px] tracking-tight text-slate-900 dark:text-white">
+              <span className="hidden xl:inline font-display font-bold text-[12px] tracking-tight text-slate-900 dark:text-white">
                 SecretArea
               </span>
               <span
@@ -485,13 +485,14 @@ export const TopUtilityBar = memo(function TopUtilityBar({
         </div>
 
       {/* Center Zone: Clickable SecretArea Web Version Link */}
-      <div className="flex items-center justify-center min-w-0 shrink">
+      <div className="hidden sm:flex items-center justify-center min-w-0 shrink px-1.5 lg:px-2.5">
         <a
           href="https://www.secretarea.site"
           target="_blank"
           rel="noopener noreferrer"
           title="Open https://www.secretarea.site"
-          className={`sa-link inline-flex items-center gap-1.5 max-w-full min-w-0 font-semibold tracking-[0.02em] whitespace-nowrap transition-colors ${
+          aria-label={t.topbar.webVersion}
+          className={`sa-titlebar-nodrag sa-link inline-flex items-center gap-1.5 max-w-full min-w-0 font-semibold tracking-[0.02em] whitespace-nowrap transition-colors ${
             isPs5Theme
               ? 'text-white/90 hover:text-white drop-shadow-[0_1px_6px_rgba(0,118,255,0.45)]'
               : isXboxTheme
@@ -503,13 +504,13 @@ export const TopUtilityBar = memo(function TopUtilityBar({
               : 'text-slate-800 hover:text-[#0284c7] dark:text-[#d4e2f4] dark:hover:text-[#38bdf8]'
           }`}
         >
-          <span className="truncate">{t.topbar.webVersion}</span>
+          <span className="hidden min-[960px]:inline truncate">{t.topbar.webVersion}</span>
           <ArrowSquareOut className="w-3.5 h-3.5 opacity-80 shrink-0" />
         </a>
       </div>
 
-      {/* Right Zone: Desktop Version / Updates + Sound + Utility Nav (Downloads, Hardware Monitor, Settings) + Fullscreen */}
-      <div className="flex items-center justify-end gap-1.5 shrink-0">
+      {/* Right Zone: Desktop Version / Updates + Sound + Utility Nav (Downloads, Hardware Monitor, Settings) + Fullscreen + Window Controls */}
+      <div className="sa-titlebar-nodrag flex items-center justify-end gap-1 sm:gap-1.5 shrink-0">
         {desktopVersion && onOpenUpdates ? (
           <button
             type="button"
@@ -661,7 +662,7 @@ export const TopUtilityBar = memo(function TopUtilityBar({
         {/* Quick Utility Navigation (Downloads, Hardware Monitor, Settings) next to Fullscreen */}
         <nav
           aria-label="Utility navigation"
-          className="hidden sm:inline-flex items-center gap-1 shrink-0"
+          className="hidden md:inline-flex items-center gap-1 shrink-0"
         >
           <span
             aria-hidden="true"
@@ -704,7 +705,7 @@ export const TopUtilityBar = memo(function TopUtilityBar({
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">{item.label}</span>
+                <span className="hidden 2xl:inline">{item.label}</span>
                 {typeof item.count === 'number' && (
                   <span
                     className={`font-mono-tabular text-[10.5px] font-bold ${
