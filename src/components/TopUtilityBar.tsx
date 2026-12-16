@@ -1,8 +1,9 @@
-import { memo, type ComponentType } from 'react';
+import { memo, useState, type ComponentType, type MouseEvent } from 'react';
 import {
   ArrowSquareOut,
   ArrowsIn,
   Bell,
+  CopySimple,
   CornersOut,
   Cpu,
   DownloadSimple,
@@ -10,11 +11,15 @@ import {
   Gear,
   GraphicsCard,
   Memory,
+  Minus,
+  Shield,
   SpeakerHigh,
   SpeakerSlash,
   SpinnerGap,
+  Square,
   Thermometer,
   WifiHigh,
+  X,
 } from '@phosphor-icons/react';
 import type { HardwareMonitorSnapshot, PrimarySection } from '../types';
 import type { AppLanguage, AppThemeMode, ResolvedOsTheme } from '../services/launcherSettings';
@@ -46,6 +51,13 @@ interface TopUtilityBarProps {
   onOpenNotifications?: () => void;
   hardwareSnapshot?: HardwareMonitorSnapshot | null;
   language?: AppLanguage;
+  showOverlayNav?: boolean;
+  isDesktopApp?: boolean;
+  runtimePlatform?: string;
+  isMaximized?: boolean;
+  onMinimizeWindow?: () => void;
+  onToggleMaximizeWindow?: () => void;
+  onCloseWindow?: () => void;
 }
 
 function formatCompactPercent(value: number | null | undefined): string {
@@ -78,6 +90,7 @@ function formatCompactTemp(celsius: number | null | undefined): string {
 const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
   activeTheme,
   activeOsTheme = 'windows',
+  customThemeEnabled = false,
   onSelectSection,
   hasConsoleAudio,
   externalSnapshot,
@@ -85,6 +98,7 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
 }: {
   activeTheme: AppThemeMode;
   activeOsTheme?: ResolvedOsTheme;
+  customThemeEnabled?: boolean;
   onSelectSection: (section: PrimarySection) => void;
   hasConsoleAudio: boolean;
   externalSnapshot?: HardwareMonitorSnapshot | null;
@@ -225,8 +239,16 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
       : 'Temperature: N/A (No OS thermal sensor exposed without elevated drivers)';
 
   const valueTextClass = `font-semibold transition-colors duration-200 ${
-    hasConsoleAudio ? 'text-white/95' : 'text-slate-800 dark:text-[#e2e8f0]'
+    hasConsoleAudio
+      ? 'text-white/95'
+      : customThemeEnabled
+      ? 'text-[var(--sa-text-primary)]'
+      : 'text-slate-800 dark:text-[#e2e8f0]'
   }`;
+  const customNormalAccentStyle = (pct: number | null | undefined) =>
+    customThemeEnabled && !hasConsoleAudio && isValidMetric(pct) && pct < 70
+      ? { color: 'var(--sa-accent)' }
+      : undefined;
 
   return (
     <div dir="ltr" className="flex items-center min-w-0 flex-1 overflow-x-auto no-scrollbar">
@@ -242,7 +264,10 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
           title={gpuTooltip}
           className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
-          <GraphicsCard className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(gpuUtil)}`} />
+          <GraphicsCard
+            style={customNormalAccentStyle(gpuUtil)}
+            className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(gpuUtil)}`}
+          />
           <span className={valueTextClass}>{formatCompactPercent(gpuUtil)}</span>
         </span>
 
@@ -251,7 +276,10 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
           title={cpuTooltip}
           className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
-          <Cpu className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(cpuUtil)}`} />
+          <Cpu
+            style={customNormalAccentStyle(cpuUtil)}
+            className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(cpuUtil)}`}
+          />
           <span className={valueTextClass}>{formatCompactPercent(cpuUtil)}</span>
         </span>
 
@@ -260,7 +288,10 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
           title={ramTooltip}
           className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
-          <Memory className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(ramUtil)}`} />
+          <Memory
+            style={customNormalAccentStyle(ramUtil)}
+            className={`w-3.5 h-3.5 shrink-0 ${getLoadColorClass(ramUtil)}`}
+          />
           <span className={valueTextClass}>{formatCompactPercent(ramUtil)}</span>
         </span>
 
@@ -270,6 +301,7 @@ const TopHardwareTelemetryStrip = memo(function TopHardwareTelemetryStrip({
           className="inline-flex items-center gap-1 whitespace-nowrap shrink-0"
         >
           <WifiHigh
+            style={customThemeEnabled && !hasConsoleAudio ? { color: 'var(--sa-accent)' } : undefined}
             className={`w-3.5 h-3.5 shrink-0 ${
               isPs5Theme
                 ? 'text-[#7cc4ff]'
@@ -331,8 +363,16 @@ export const TopUtilityBar = memo(function TopUtilityBar({
   onOpenNotifications,
   hardwareSnapshot = null,
   language = 'en',
+  showOverlayNav = true,
+  isDesktopApp = false,
+  runtimePlatform = 'win32',
+  isMaximized = false,
+  onMinimizeWindow,
+  onToggleMaximizeWindow,
+  onCloseWindow,
 }: TopUtilityBarProps) {
   const t = getTranslations(language);
+  const [brandLogoFailed, setBrandLogoFailed] = useState(false);
 
   const isPs5Theme = activeTheme === 'ps5';
   const isXboxTheme = activeTheme === 'xbox';
@@ -363,36 +403,86 @@ export const TopUtilityBar = memo(function TopUtilityBar({
       count: activeDownloadsCount > 0 ? activeDownloadsCount : undefined,
     },
     { id: 'hardware', label: t.nav.hardwareMonitor, icon: Cpu },
-    { id: 'overlay', label: t.nav.overlay, icon: Gauge },
+    ...(showOverlayNav ? [{ id: 'overlay' as const, label: t.nav.overlay, icon: Gauge }] : []),
     { id: 'settings', label: t.nav.settings, icon: Gear },
   ];
 
+  const hasDesktopWinControls = isDesktopApp && runtimePlatform !== 'darwin';
+  const hasMacTrafficInset = isDesktopApp && runtimePlatform === 'darwin' && !isFullscreen;
+
+  const handleHeaderDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!isDesktopApp || !onToggleMaximizeWindow) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [role="button"]')) {
+      return;
+    }
+    onToggleMaximizeWindow();
+  };
+
   return (
     <div
-      className={`sa-topbar relative z-30 h-9 shrink-0 select-none border-b transition-colors duration-200 ${
+      onDoubleClick={handleHeaderDoubleClick}
+      className={`sa-topbar ${isDesktopApp ? 'sa-titlebar-drag' : ''} relative z-30 h-10 shrink-0 select-none border-b transition-colors duration-200 ${
         isPs5Theme
-          ? 'bg-[#020f2b]/92 border-white/[0.14] text-white/95 backdrop-blur-md shadow-[0_4px_20px_rgba(0,6,20,0.45)]'
+          ? 'bg-[#020f2b]/95 border-white/[0.14] text-white/95 backdrop-blur-md shadow-[0_4px_20px_rgba(0,6,20,0.45)]'
           : isXboxTheme
-          ? 'bg-[#071509]/92 border-[#52e042]/24 text-[#e8f8ea] backdrop-blur-md shadow-[0_4px_20px_rgba(2,14,4,0.5)]'
+          ? 'bg-[#071509]/95 border-[#52e042]/24 text-[#e8f8ea] backdrop-blur-md shadow-[0_4px_20px_rgba(2,14,4,0.5)]'
           : isLinuxDefault
           ? 'bg-[#dfe5ef] border-slate-300/80 text-slate-700 dark:bg-[#191d24] dark:border-[#d8dee9]/12 dark:text-[#d8dee9]'
           : isMacDefault
-          ? 'bg-[#f8faff]/90 border-slate-900/[0.09] text-slate-700 dark:bg-[#0d102c]/88 dark:border-white/[0.14] dark:text-[#cbd5e1] backdrop-blur-2xl'
+          ? 'bg-[#f8faff]/92 border-slate-900/[0.09] text-slate-700 dark:bg-[#0d102c]/90 dark:border-white/[0.14] dark:text-[#cbd5e1] backdrop-blur-2xl'
           : isWindowsDefault
-          ? 'bg-[#f1f5fb]/92 border-slate-200/85 text-slate-700 dark:bg-[#0b1017]/90 dark:border-white/[0.08] dark:text-[#b8c6d8] backdrop-blur-xl'
+          ? 'bg-[#f1f5fb]/94 border-slate-200/85 text-slate-700 dark:bg-[#0b1017]/92 dark:border-white/[0.08] dark:text-[#b8c6d8] backdrop-blur-xl'
           : 'bg-slate-50/95 border-slate-200/80 text-slate-600 dark:bg-[#0b0f16]/95 dark:border-white/[0.06] dark:text-[#9fb0c7]'
       }`}
     >
-      <div className="w-full max-w-[1600px] mx-auto h-full px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-3 text-[11.5px] overflow-hidden">
-      {/* Left Zone: Live Desktop Hardware Telemetry (GPU, CPU, RAM, Wi-Fi RX/TX Speed, PC Temp) */}
-      <TopHardwareTelemetryStrip
-        activeTheme={activeTheme}
-        activeOsTheme={activeOsTheme}
-        onSelectSection={onSelectSection}
-        hasConsoleAudio={hasConsoleAudio}
-        externalSnapshot={hardwareSnapshot}
-        label={t.nav.hardwareMonitor}
-      />
+      <div
+        className={`w-full h-full ${
+          hasMacTrafficInset ? 'ps-[76px] pe-3' : 'px-3 sm:px-4'
+        } flex items-center justify-between gap-2.5 text-[11.5px] overflow-hidden`}
+      >
+        {/* Left Zone: Integrated Desktop Brand Mark + Live Hardware Telemetry */}
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
+          {isDesktopApp && (
+            <button
+              type="button"
+              onClick={() => onSelectSection('store')}
+              title="SecretArea"
+              className="sa-titlebar-nodrag inline-flex items-center gap-1.5 shrink-0 rounded-md px-1 py-0.5 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+            >
+              {!brandLogoFailed ? (
+                <img
+                  src="./img/logo01.png"
+                  alt="SecretArea"
+                  decoding="async"
+                  onError={() => setBrandLogoFailed(true)}
+                  className="w-4 h-4 object-contain shrink-0"
+                />
+              ) : (
+                <Shield className="w-3.5 h-3.5 text-[var(--sa-accent)] shrink-0" />
+              )}
+              <span className="hidden md:inline font-display font-bold text-[12px] tracking-tight text-slate-900 dark:text-white">
+                SecretArea
+              </span>
+              <span
+                aria-hidden="true"
+                className={`h-3.5 w-px ms-1 ${
+                  hasConsoleAudio ? 'bg-white/15' : 'bg-slate-300/80 dark:bg-white/[0.1]'
+                }`}
+              />
+            </button>
+          )}
+
+          <TopHardwareTelemetryStrip
+            activeTheme={activeTheme}
+            activeOsTheme={activeOsTheme}
+            customThemeEnabled={customThemeEnabled}
+            onSelectSection={onSelectSection}
+            hasConsoleAudio={hasConsoleAudio}
+            externalSnapshot={hardwareSnapshot}
+            label={t.nav.hardwareMonitor}
+          />
+        </div>
 
       {/* Center Zone: Clickable SecretArea Web Version Link */}
       <div className="flex items-center justify-center min-w-0 shrink">
@@ -426,6 +516,7 @@ export const TopUtilityBar = memo(function TopUtilityBar({
             onClick={onOpenUpdates}
             title={t.topbar.updatesTitle}
             aria-label={t.topbar.updatesTitle}
+            style={customThemeEnabled ? { borderRadius: 'var(--sa-btn-radius, 8px)' } : undefined}
             className={`relative inline-flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-semibold font-mono-tabular transition-colors cursor-pointer shrink-0 ${
               isPs5Theme
                 ? 'rounded-full bg-white/[0.1] hover:bg-white/[0.2] text-white/90 border border-white/[0.16]'
@@ -470,6 +561,7 @@ export const TopUtilityBar = memo(function TopUtilityBar({
             onClick={onOpenUpdateHistory}
             title={t.updateHistory.title}
             aria-label={t.updateHistory.title}
+            style={customThemeEnabled ? { borderRadius: 'var(--sa-btn-radius, 8px)' } : undefined}
             className={`inline-flex items-center px-2 py-1 rounded text-[11px] font-semibold font-mono-tabular transition-colors cursor-pointer shrink-0 ${
               isPs5Theme
                 ? 'rounded-full bg-white/[0.1] hover:bg-white/[0.2] text-white/90 border border-white/[0.16]'
@@ -498,6 +590,7 @@ export const TopUtilityBar = memo(function TopUtilityBar({
         <button
           type="button"
           onClick={onToggleSound}
+          style={customThemeEnabled ? { borderRadius: 'var(--sa-btn-radius, 8px)' } : undefined}
           title={
             isXboxTheme
               ? soundEnabled
@@ -701,6 +794,64 @@ export const TopUtilityBar = memo(function TopUtilityBar({
             <CornersOut className="w-3.5 h-3.5" />
           )}
         </button>
+
+        {hasDesktopWinControls && (
+          <div
+            className={`sa-titlebar-nodrag flex items-center gap-0.5 ps-1.5 ms-0.5 border-s shrink-0 ${
+              hasConsoleAudio ? 'border-white/15' : 'border-slate-300/80 dark:border-white/[0.1]'
+            }`}
+          >
+            {onMinimizeWindow && (
+              <button
+                type="button"
+                onClick={onMinimizeWindow}
+                title={t.topbar.minimizeWindow}
+                aria-label={t.topbar.minimizeWindow}
+                className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                  hasConsoleAudio
+                    ? 'text-white/80 hover:text-white hover:bg-white/[0.12]'
+                    : 'text-slate-600 hover:text-slate-950 hover:bg-slate-200/80 dark:text-[#9fb0c7] dark:hover:text-white dark:hover:bg-white/[0.1]'
+                }`}
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {onToggleMaximizeWindow && (
+              <button
+                type="button"
+                onClick={onToggleMaximizeWindow}
+                title={isMaximized ? t.topbar.restoreWindow : t.topbar.maximizeWindow}
+                aria-label={isMaximized ? t.topbar.restoreWindow : t.topbar.maximizeWindow}
+                className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                  hasConsoleAudio
+                    ? 'text-white/80 hover:text-white hover:bg-white/[0.12]'
+                    : 'text-slate-600 hover:text-slate-950 hover:bg-slate-200/80 dark:text-[#9fb0c7] dark:hover:text-white dark:hover:bg-white/[0.1]'
+                }`}
+              >
+                {isMaximized ? (
+                  <CopySimple className="w-3.5 h-3.5" />
+                ) : (
+                  <Square className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+            {onCloseWindow && (
+              <button
+                type="button"
+                onClick={onCloseWindow}
+                title={t.topbar.closeWindow}
+                aria-label={t.topbar.closeWindow}
+                className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                  hasConsoleAudio
+                    ? 'text-white/80 hover:text-white hover:bg-rose-500/90'
+                    : 'text-slate-600 hover:text-white hover:bg-rose-500 dark:text-[#9fb0c7] dark:hover:text-white dark:hover:bg-rose-500/90'
+                }`}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
       </div>
     </div>

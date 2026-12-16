@@ -626,6 +626,144 @@ function configureAutoUpdater() {
   });
 }
 
+async function checkGithubReleasesFallback() {
+  patchUpdateState({
+    status: 'checking',
+    error: null,
+    progress: null,
+  });
+  try {
+    const res = await fetchGithubReleaseResult(
+      `/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`
+    );
+    if (!res.ok) {
+      if (res.status === 404) {
+        patchUpdateState({
+          status: 'not-available',
+          availableVersion: updateState.currentVersion,
+          releaseName: null,
+          releaseNotes: null,
+          releaseDate: null,
+          manualDownloadUrl: null,
+          progress: null,
+          error: null,
+          postponed: false,
+          lastCheckedAt: new Date().toISOString(),
+        });
+        return;
+      }
+      throw new Error(
+        res.status > 0
+          ? `GitHub Releases returned HTTP ${res.status}. Please retry in a moment.`
+          : res.error || 'Unable to reach GitHub Releases. Please check your internet connection.'
+      );
+    }
+
+    const latestRel = res.data;
+    if (!latestRel || latestRel.draft || latestRel.prerelease) {
+      patchUpdateState({
+        status: 'not-available',
+        availableVersion: updateState.currentVersion,
+        releaseName: null,
+        releaseNotes: null,
+        releaseDate: null,
+        manualDownloadUrl: null,
+        progress: null,
+        error: null,
+        postponed: false,
+        lastCheckedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    const latestVer = String(latestRel.tag_name || latestRel.name || '')
+      .replace(/^v/i, '')
+      .trim();
+    if (!latestVer) {
+      throw new Error('Latest release tag is missing a valid version number.');
+    }
+
+    const releaseUrl =
+      typeof latestRel.html_url === 'string' && /^https:\/\/github\.com\//i.test(latestRel.html_url)
+        ? latestRel.html_url
+        : `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+    const directPlatformUrl = getManualDownloadUrlForCurrentPlatform(releaseUrl);
+    reconcileUpdaterAndHistoryAtStartup();
+    const ghSig = extractGithubReleaseSignature(
+      latestRel,
+      process.platform,
+      process.arch,
+      detectLinuxPackageType()
+    );
+    const buildMeta = readBundledBuildMeta();
+    const persisted = readDesktopLauncherSettings();
+    const evalResult = evaluateUpdateAvailability({
+      currentVersion: updateState.currentVersion,
+      currentBuiltAt: buildMeta.builtAt,
+      currentCommitSha: buildMeta.commitSha,
+      currentWorkflowRunId: buildMeta.workflowRunId,
+      currentWorkflowRunAttempt: buildMeta.workflowRunAttempt,
+      installedSignature: persisted.installedReleaseSignature || null,
+      remoteVersion: latestVer,
+      remoteSha512: ghSig.sha512,
+      remoteReleaseDate: ghSig.releaseDate,
+      remoteCommitSha: ghSig.commitSha,
+      remoteWorkflowRunId: ghSig.workflowRunId,
+      remoteWorkflowRunAttempt: ghSig.workflowRunAttempt,
+      allowDowngrade: true,
+      allowSameVersion: true,
+    });
+    if (evalResult.adoptSignature) {
+      writeDesktopLauncherSettings({ installedReleaseSignature: evalResult.adoptSignature });
+    }
+    if (evalResult.updateAvailable) {
+      lastEvaluatedCandidate = ghSig;
+      releaseNotesCache.clear();
+      releaseHistoryCache = { items: null, fetchedAt: 0 };
+      patchUpdateState({
+        status: 'available',
+        availableVersion: latestVer,
+        releaseName:
+          typeof latestRel.name === 'string' && latestRel.name.trim()
+            ? latestRel.name.trim()
+            : `SecretArea v${latestVer}`,
+        releaseNotes:
+          typeof latestRel.body === 'string' && latestRel.body.trim()
+            ? stripHtmlNotes(latestRel.body) || latestRel.body.trim()
+            : null,
+        releaseDate:
+          ghSig.releaseDate ||
+          (typeof latestRel.published_at === 'string' ? latestRel.published_at : null),
+        manualDownloadUrl: directPlatformUrl,
+        progress: null,
+        error: null,
+        postponed: false,
+        lastCheckedAt: new Date().toISOString(),
+      });
+    } else {
+      patchUpdateState({
+        status: 'not-available',
+        availableVersion: updateState.currentVersion,
+        releaseName: null,
+        releaseNotes: null,
+        releaseDate: null,
+        manualDownloadUrl: null,
+        progress: null,
+        error: null,
+        postponed: false,
+        lastCheckedAt: new Date().toISOString(),
+      });
+    }
+  } catch (err) {
+    patchUpdateState({
+      status: 'error',
+      progress: null,
+      error: err instanceof Error ? err.message : 'Unable to check GitHub Releases.',
+      lastCheckedAt: new Date().toISOString(),
+    });
+  }
+}
+
 async function runUpdateCheck({ manual }) {
   if (updateState.status === 'downloading' || updateState.status === 'downloaded') {
     return { ...updateState };
@@ -640,21 +778,33 @@ async function runUpdateCheck({ manual }) {
   }
 
   const devConfigExists = fs.existsSync(path.join(__dirname, '../dev-app-update.yml'));
-  if (!app.isPackaged && !devConfigExists) {
-    if (manual) {
-      patchUpdateState({
-        status: 'error',
-        isManualCheck: true,
-        error: 'Update checking is enabled in packaged desktop builds.',
-        lastCheckedAt: new Date().toISOString(),
-      });
-    }
+  if (!app.isPackaged && !devConfigExists && !manual) {
     return { ...updateState };
   }
 
   updateState.isManualCheck = Boolean(manual);
   if (manual) {
     updateState.postponed = false;
+  }
+
+  patchUpdateState({
+    status: 'checking',
+    isManualCheck: Boolean(manual),
+    error: null,
+    progress: null,
+    ...(manual ? { postponed: false } : {}),
+  });
+
+  if (!app.isPackaged && !devConfigExists) {
+    activeCheckPromise = (async () => {
+      try {
+        await checkGithubReleasesFallback();
+      } finally {
+        activeCheckPromise = null;
+      }
+    })();
+    await activeCheckPromise;
+    return { ...updateState };
   }
 
   if (process.platform === 'darwin' && app.isPackaged && !macSigningChecked) {
@@ -669,100 +819,8 @@ async function runUpdateCheck({ manual }) {
   // and direct users to download the verified package/DMG asset safely.
   if (!isAutoUpdateSupported() && app.isPackaged) {
     activeCheckPromise = (async () => {
-      patchUpdateState({
-        status: 'checking',
-        error: null,
-        progress: null,
-      });
       try {
-        const latestRel = await fetchGithubReleaseJson(
-          `/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`
-        );
-        if (!latestRel || latestRel.draft || latestRel.prerelease) {
-          throw new Error('Unable to fetch latest release information from GitHub Releases.');
-        }
-        const latestVer = String(latestRel.tag_name || latestRel.name || '')
-          .replace(/^v/i, '')
-          .trim();
-        if (!latestVer) {
-          throw new Error('Latest release tag is missing a valid version number.');
-        }
-        const releaseUrl =
-          typeof latestRel.html_url === 'string' && /^https:\/\/github\.com\//i.test(latestRel.html_url)
-            ? latestRel.html_url
-            : `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
-        const directPlatformUrl = getManualDownloadUrlForCurrentPlatform(releaseUrl);
-        reconcileUpdaterAndHistoryAtStartup();
-        const ghSig = extractGithubReleaseSignature(
-          latestRel,
-          process.platform,
-          process.arch,
-          detectLinuxPackageType()
-        );
-        const buildMeta = readBundledBuildMeta();
-        const persisted = readDesktopLauncherSettings();
-        const evalResult = evaluateUpdateAvailability({
-          currentVersion: updateState.currentVersion,
-          currentBuiltAt: buildMeta.builtAt,
-          currentCommitSha: buildMeta.commitSha,
-          currentWorkflowRunId: buildMeta.workflowRunId,
-          currentWorkflowRunAttempt: buildMeta.workflowRunAttempt,
-          installedSignature: persisted.installedReleaseSignature || null,
-          remoteVersion: latestVer,
-          remoteSha512: ghSig.sha512,
-          remoteReleaseDate: ghSig.releaseDate,
-          remoteCommitSha: ghSig.commitSha,
-          remoteWorkflowRunId: ghSig.workflowRunId,
-          remoteWorkflowRunAttempt: ghSig.workflowRunAttempt,
-          allowDowngrade: true,
-          allowSameVersion: true,
-        });
-        if (evalResult.adoptSignature) {
-          writeDesktopLauncherSettings({ installedReleaseSignature: evalResult.adoptSignature });
-        }
-        if (evalResult.updateAvailable) {
-          lastEvaluatedCandidate = ghSig;
-          releaseNotesCache.clear();
-          releaseHistoryCache = { items: null, fetchedAt: 0 };
-          patchUpdateState({
-            status: 'available',
-            availableVersion: latestVer,
-            releaseName:
-              typeof latestRel.name === 'string' && latestRel.name.trim()
-                ? latestRel.name.trim()
-                : `SecretArea v${latestVer}`,
-            releaseNotes:
-              typeof latestRel.body === 'string' && latestRel.body.trim()
-                ? stripHtmlNotes(latestRel.body) || latestRel.body.trim()
-                : null,
-            releaseDate: ghSig.releaseDate || (typeof latestRel.published_at === 'string' ? latestRel.published_at : null),
-            manualDownloadUrl: directPlatformUrl,
-            progress: null,
-            error: null,
-            postponed: false,
-            lastCheckedAt: new Date().toISOString(),
-          });
-        } else {
-          patchUpdateState({
-            status: 'not-available',
-            availableVersion: updateState.currentVersion,
-            releaseName: null,
-            releaseNotes: null,
-            releaseDate: null,
-            manualDownloadUrl: null,
-            progress: null,
-            error: null,
-            postponed: false,
-            lastCheckedAt: new Date().toISOString(),
-          });
-        }
-      } catch (err) {
-        patchUpdateState({
-          status: 'error',
-          progress: null,
-          error: err instanceof Error ? err.message : 'Unable to check GitHub Releases.',
-          lastCheckedAt: new Date().toISOString(),
-        });
+        await checkGithubReleasesFallback();
       } finally {
         activeCheckPromise = null;
       }
@@ -772,12 +830,28 @@ async function runUpdateCheck({ manual }) {
     return { ...updateState };
   }
 
+  configureAutoUpdater();
+
   activeCheckPromise = (async () => {
+    let checkTimeout = null;
     try {
-      await autoUpdater.checkForUpdates();
+      const timeoutPromise = new Promise((_, reject) => {
+        checkTimeout = setTimeout(() => {
+          reject(new Error('Update check timed out. Checking GitHub Releases instead.'));
+        }, 20000);
+      });
+      const checkResult = await Promise.race([autoUpdater.checkForUpdates(), timeoutPromise]);
+      // electron-updater returns null cleanly without emitting events in portable or inactive setups;
+      // fall back to GitHub Releases so manual/auto checks always settle to a concrete state.
+      if (checkResult === null || updateState.status === 'checking' || updateState.status === 'idle') {
+        await checkGithubReleasesFallback();
+      }
     } catch {
-      // Error state is handled cleanly by autoUpdater 'error' listener
+      if (updateState.status === 'checking' || updateState.status === 'idle') {
+        await checkGithubReleasesFallback();
+      }
     } finally {
+      if (checkTimeout) clearTimeout(checkTimeout);
       activeCheckPromise = null;
     }
   })();
@@ -893,6 +967,43 @@ function registerUpdaterIpc() {
     if (!isTrustedSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
     mainWindow.setFullScreen(Boolean(flag));
     return mainWindow.isFullScreen();
+  });
+
+  ipcMain.handle('window:is-maximized', (event) => {
+    if (!isTrustedSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    return mainWindow.isMaximized();
+  });
+
+  ipcMain.handle('window:minimize', (event) => {
+    if (!isTrustedSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    mainWindow.minimize();
+    return true;
+  });
+
+  ipcMain.handle('window:toggle-maximize', (event) => {
+    if (!isTrustedSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    if (mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(false);
+      return false;
+    }
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+      return false;
+    }
+    mainWindow.maximize();
+    return true;
+  });
+
+  ipcMain.handle('window:close', (event) => {
+    if (!isTrustedSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    mainWindow.close();
+    return true;
+  });
+
+  ipcMain.handle('window:reload-main', (event) => {
+    if (!isTrustedSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    mainWindow.webContents.reload();
+    return true;
   });
 
   ipcMain.handle('system:get-specs', async (event, forceRefresh) => {
@@ -1028,22 +1139,28 @@ function getSystemAppearancePayload() {
 
 const releaseNotesCache = new Map();
 
-function fetchGithubReleaseJson(apiPath) {
+function fetchGithubReleaseResult(apiPath) {
   return new Promise((resolve) => {
     const req = https.get(
       {
         hostname: 'api.github.com',
         path: apiPath,
-        timeout: 5500,
+        timeout: 6500,
         headers: {
           'User-Agent': `SecretArea/${readPackageVersion()}`,
           Accept: 'application/vnd.github+json',
         },
       },
       (res) => {
-        if (!res || res.statusCode !== 200) {
+        const statusCode = res?.statusCode || 0;
+        if (!res || statusCode !== 200) {
           res?.resume();
-          resolve(null);
+          resolve({
+            ok: false,
+            status: statusCode,
+            data: null,
+            error: statusCode ? `HTTP ${statusCode}` : 'Unexpected empty response',
+          });
           return;
         }
         let body = '';
@@ -1055,21 +1172,31 @@ function fetchGithubReleaseJson(apiPath) {
         });
         res.on('end', () => {
           try {
-            resolve(JSON.parse(body));
+            resolve({ ok: true, status: 200, data: JSON.parse(body), error: null });
           } catch {
-            resolve(null);
+            resolve({ ok: false, status: 200, data: null, error: 'Malformed GitHub JSON response' });
           }
         });
       }
     );
     req.on('timeout', () => {
       req.destroy();
-      resolve(null);
+      resolve({ ok: false, status: 0, data: null, error: 'GitHub Releases request timed out.' });
     });
-    req.on('error', () => {
-      resolve(null);
+    req.on('error', (err) => {
+      resolve({
+        ok: false,
+        status: 0,
+        data: null,
+        error: err instanceof Error ? err.message : 'Unable to reach GitHub Releases.',
+      });
     });
   });
+}
+
+async function fetchGithubReleaseJson(apiPath) {
+  const res = await fetchGithubReleaseResult(apiPath);
+  return res.ok ? res.data : null;
 }
 
 async function fetchReleaseNotesForVersion(rawVersion) {
@@ -1357,80 +1484,85 @@ function getLinuxAutostartDesktopPath() {
   return path.join(xdgConfigHome, 'autostart', 'secretarea.desktop');
 }
 
-function buildTrayMenuTemplate() {
-  const ovState = overlayManager?.getRuntimeState?.() || null;
-  const ovEnabled = Boolean(ovState?.config?.enabled);
-  const ovVisible = Boolean(ovState?.config?.visible);
-  const ovPaused = Boolean(ovState?.monitoringPaused);
-  const ovMode = ovState?.config?.behavior?.mode || 'desktop';
-  const profiles = Array.isArray(ovState?.config?.profiles) ? ovState.config.profiles : [];
-  const activeProfileId = ovState?.config?.activeProfileId || '';
+const IS_OVERLAY_SUPPORTED = process.platform === 'win32';
 
+function buildTrayMenuTemplate() {
   const template = [
     {
       label: 'Open SecretArea',
       click: () => showAndFocusMainWindow(),
     },
-    { type: 'separator' },
-    {
-      label: ovEnabled ? 'Disable Performance Overlay' : 'Enable Performance Overlay',
-      click: () => {
-        if (overlayManager) {
-          overlayManager.setEnabled(!ovEnabled);
-        }
-      },
-    },
   ];
 
-  if (ovEnabled) {
+  if (IS_OVERLAY_SUPPORTED && overlayManager) {
+    const ovState = overlayManager.getRuntimeState?.() || null;
+    const ovEnabled = Boolean(ovState?.config?.enabled);
+    const ovVisible = Boolean(ovState?.config?.visible);
+    const ovPaused = Boolean(ovState?.monitoringPaused);
+    const ovMode = ovState?.config?.behavior?.mode || 'desktop';
+    const profiles = Array.isArray(ovState?.config?.profiles) ? ovState.config.profiles : [];
+    const activeProfileId = ovState?.config?.activeProfileId || '';
+
     template.push(
+      { type: 'separator' },
       {
-        label: ovVisible ? 'Hide Overlay' : 'Show Overlay',
-        click: () => overlayManager?.toggleVisibility?.(),
-      },
-      {
-        label: ovPaused ? 'Resume Hardware Monitoring' : 'Pause Hardware Monitoring',
-        click: () => overlayManager?.togglePauseMonitoring?.(),
-      },
-      {
-        label: 'Overlay Mode',
-        submenu: [
-          {
-            label: 'In-Game Overlay (Auto Detect)',
-            type: 'radio',
-            checked: ovMode === 'in-game',
-            click: () => overlayManager?.setMode?.('in-game'),
-          },
-          {
-            label: 'Desktop Overlay',
-            type: 'radio',
-            checked: ovMode === 'desktop',
-            click: () => overlayManager?.setMode?.('desktop'),
-          },
-          {
-            label: 'Both (In-Game & Desktop)',
-            type: 'radio',
-            checked: ovMode === 'both',
-            click: () => overlayManager?.setMode?.('both'),
-          },
-        ],
+        label: ovEnabled ? 'Disable Performance Overlay' : 'Enable Performance Overlay',
+        click: () => {
+          overlayManager?.setEnabled?.(!ovEnabled);
+        },
       }
     );
-    if (profiles.length > 0) {
+
+    if (ovEnabled) {
+      template.push(
+        {
+          label: ovVisible ? 'Hide Overlay' : 'Show Overlay',
+          click: () => overlayManager?.toggleVisibility?.(),
+        },
+        {
+          label: ovPaused ? 'Resume Hardware Monitoring' : 'Pause Hardware Monitoring',
+          click: () => overlayManager?.togglePauseMonitoring?.(),
+        },
+        {
+          label: 'Overlay Mode',
+          submenu: [
+            {
+              label: 'In-Game Overlay (Auto Detect)',
+              type: 'radio',
+              checked: ovMode === 'in-game',
+              click: () => overlayManager?.setMode?.('in-game'),
+            },
+            {
+              label: 'Desktop Overlay',
+              type: 'radio',
+              checked: ovMode === 'desktop',
+              click: () => overlayManager?.setMode?.('desktop'),
+            },
+            {
+              label: 'Both (In-Game & Desktop)',
+              type: 'radio',
+              checked: ovMode === 'both',
+              click: () => overlayManager?.setMode?.('both'),
+            },
+          ],
+        }
+      );
+      if (profiles.length > 0) {
+        template.push({
+          label: 'Overlay Profile',
+          submenu: profiles.map((p) => ({
+            label: p.name,
+            type: 'radio',
+            checked: p.id === activeProfileId,
+            click: () => overlayManager?.switchProfile?.(p.id),
+          })),
+        });
+      }
       template.push({
-        label: 'Overlay Profile',
-        submenu: profiles.map((p) => ({
-          label: p.name,
-          type: 'radio',
-          checked: p.id === activeProfileId,
-          click: () => overlayManager?.switchProfile?.(p.id),
-        })),
+        label: 'Stop Overlay Background Service',
+        click: () => overlayManager?.exitBackgroundService?.(),
       });
     }
-    template.push({
-      label: 'Stop Overlay Background Service',
-      click: () => overlayManager?.exitBackgroundService?.(),
-    });
   }
 
   template.push(
@@ -1458,7 +1590,7 @@ function syncTrayLifecycleForSettings() {
     persisted.startWithComputer ||
     persisted.closeBehavior === 'minimize-to-tray' ||
     isTrayLaunchRequested() ||
-    Boolean(overlayManager?.shouldKeepBackgroundAlive?.());
+    (IS_OVERLAY_SUPPORTED && Boolean(overlayManager?.shouldKeepBackgroundAlive?.()));
 
   if (shouldKeepTray) {
     ensureSystemTray();
@@ -2470,6 +2602,14 @@ function createWindow(options = {}) {
     icon: resolveAppIcon(),
     transparent: false,
     backgroundColor: '#0e141b',
+    ...(process.platform === 'darwin'
+      ? {
+          titleBarStyle: 'hiddenInset',
+          trafficLightPosition: { x: 14, y: 12 },
+        }
+      : {
+          frame: false,
+        }),
     autoHideMenuBar: true,
     fullScreenable: true,
     show: false,
@@ -2493,6 +2633,18 @@ function createWindow(options = {}) {
   mainWindow.on('leave-full-screen', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('window:fullscreen-changed', false);
+    }
+  });
+
+  mainWindow.on('maximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:maximize-changed', true);
+    }
+  });
+
+  mainWindow.on('unmaximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:maximize-changed', false);
     }
   });
 
@@ -2569,7 +2721,7 @@ function createWindow(options = {}) {
       }
       return;
     }
-    if (!isQuitting && overlayManager?.shouldKeepBackgroundAlive?.()) {
+    if (!isQuitting && IS_OVERLAY_SUPPORTED && overlayManager?.shouldKeepBackgroundAlive?.()) {
       // Allow mainWindow to close to free React/Vite renderer RAM while keeping lightweight overlay + tray alive
       ensureSystemTray();
     }
@@ -2849,6 +3001,7 @@ app.whenReady().then(async () => {
     writeSettings: writeDesktopLauncherSettings,
     getDownloadSnapshot: () => downloadManager.getSnapshot(),
     testTorrentConnection: () => downloadManager.testTorrentConnection(),
+    quitQbitClient: () => downloadManager.quitQbitClient(),
     getLifecyclePrefs: () => downloadManager.getQbitLifecyclePrefs(),
     onClientLaunched: () =>
       downloadManager.ensureQbitConnected({
@@ -3014,7 +3167,7 @@ app.on('before-quit', (event) => {
 app.on('window-all-closed', () => {
   const persisted = readDesktopLauncherSettings();
   const stayInTray = !isQuitting && persisted.closeBehavior === 'minimize-to-tray' && appTray && !appTray.isDestroyed();
-  const keepOverlayBg = !isQuitting && Boolean(overlayManager?.shouldKeepBackgroundAlive?.());
+  const keepOverlayBg = IS_OVERLAY_SUPPORTED && !isQuitting && Boolean(overlayManager?.shouldKeepBackgroundAlive?.());
   if (process.platform !== 'darwin' && !stayInTray && !keepOverlayBg) {
     app.quit();
   }

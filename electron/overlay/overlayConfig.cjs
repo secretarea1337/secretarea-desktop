@@ -82,6 +82,32 @@ const OVERLAY_THEMES = Object.freeze({
     defaultOpacity: 90,
     defaultBlur: 12,
   },
+  telemetry_card: {
+    id: 'telemetry_card',
+    backgroundColor: '#141517',
+    textColor: '#ffffff',
+    mutedColor: '#9ca3af',
+    accentColor: '#7c5dfa',
+    graphColor: '#9ef075',
+    warningColor: '#eab308',
+    criticalColor: '#ef3340',
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    defaultOpacity: 96,
+    defaultBlur: 0,
+  },
+  classic_osd: {
+    id: 'classic_osd',
+    backgroundColor: 'rgba(15, 20, 28, 0.72)',
+    textColor: '#facc15',
+    mutedColor: '#38bdf8',
+    accentColor: '#22c55e',
+    graphColor: '#f87171',
+    warningColor: '#facc15',
+    criticalColor: '#f87171',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    defaultOpacity: 82,
+    defaultBlur: 6,
+  },
 });
 
 const DEFAULT_METRIC_SETTINGS = Object.freeze({
@@ -187,6 +213,7 @@ function createDefaultVisualSettings(themeId = 'glass') {
     showMetricLabels: true,
     showGraphs: true,
     showHeader: true,
+    showDateTime: true,
     hideUnavailableMetrics: false,
   };
 }
@@ -362,6 +389,7 @@ function normalizeVisualSettings(raw) {
     showMetricLabels: typeof src.showMetricLabels === 'boolean' ? src.showMetricLabels : true,
     showGraphs: typeof src.showGraphs === 'boolean' ? src.showGraphs : true,
     showHeader: typeof src.showHeader === 'boolean' ? src.showHeader : true,
+    showDateTime: typeof src.showDateTime === 'boolean' ? src.showDateTime : true,
     hideUnavailableMetrics: Boolean(src.hideUnavailableMetrics),
   };
 }
@@ -676,26 +704,18 @@ function getOverlayPlatformCompatibility(
     return {
       platform: 'linux',
       displayServer,
-      supportsDesktopOverlay: true,
-      supportsInGameBorderless: true,
+      supportsDesktopOverlay: false,
+      supportsInGameBorderless: false,
       supportsInGameExclusiveFullscreen: false,
-      supportsClickThrough: !isWayland,
-      supportsTransparency: true,
-      supportsBlur: !isWayland,
-      supportsGlobalHotkeys: !isWayland,
-      supportsPositioning: !isWayland,
-      fpsMethod: 'external_only',
-      notes: isWayland
-        ? [
-            'Wayland compositor detected: Wayland restricts cross-window absolute positioning, global shortcuts without portal permissions, and some click-through behaviors.',
-            'Running via XWayland / X11 or configuring compositor window rules improves overlay placement.',
-            'FPS/Frametime reads MangoHud CSV logs only for games launched with MangoHud (MANGOHUD=1 for Vulkan/DXVK/Proton; mangohud wrapper for OpenGL). Already-running games without MangoHud cannot be hooked; logs flush on Shift_L+F2 or exit.',
-          ]
-        : [
-            'X11 session detected: full overlay positioning, click-through, transparency, and global hotkeys supported.',
-            'Supports Windowed and Borderless Fullscreen games (Proton, Wine, Vulkan, OpenGL). True Exclusive Fullscreen overrides X11 compositing.',
-            'FPS/Frametime reads MangoHud CSV logs only for games launched with MangoHud (MANGOHUD=1 for Vulkan/DXVK/Proton; mangohud wrapper for OpenGL). Already-running games without MangoHud cannot be hooked; logs flush on Shift_L+F2 or exit.',
-          ],
+      supportsClickThrough: false,
+      supportsTransparency: false,
+      supportsBlur: false,
+      supportsGlobalHotkeys: false,
+      supportsPositioning: false,
+      fpsMethod: 'unavailable',
+      notes: [
+        'Performance Overlay is disabled on Linux and reserved exclusively for Windows builds.',
+      ],
     };
   }
 
@@ -703,19 +723,17 @@ function getOverlayPlatformCompatibility(
     return {
       platform: 'darwin',
       displayServer: 'quartz',
-      supportsDesktopOverlay: true,
-      supportsInGameBorderless: true,
+      supportsDesktopOverlay: false,
+      supportsInGameBorderless: false,
       supportsInGameExclusiveFullscreen: false,
-      supportsClickThrough: true,
-      supportsTransparency: true,
-      supportsBlur: true,
-      supportsGlobalHotkeys: true,
-      supportsPositioning: true,
-      fpsMethod: 'external_only',
+      supportsClickThrough: false,
+      supportsTransparency: false,
+      supportsBlur: false,
+      supportsGlobalHotkeys: false,
+      supportsPositioning: false,
+      fpsMethod: 'unavailable',
       notes: [
-        'Desktop and Borderless Windowed games on macOS Spaces support floating overlay panels.',
-        'macOS separate fullscreen Metal Spaces restrict external windows from floating above exclusive fullscreen apps.',
-        'FPS/Frametime is unavailable unless a read-only external telemetry feed is provided.',
+        'Performance Overlay is disabled on macOS and reserved exclusively for Windows builds.',
       ],
     };
   }
@@ -732,7 +750,7 @@ function getOverlayPlatformCompatibility(
     supportsGlobalHotkeys: false,
     supportsPositioning: false,
     fpsMethod: 'unavailable',
-    notes: ['Unsupported operating system for desktop performance overlay.'],
+    notes: ['Performance Overlay is supported exclusively on Windows.'],
   };
 }
 

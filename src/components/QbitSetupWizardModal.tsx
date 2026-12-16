@@ -9,6 +9,7 @@ import {
   Key,
   Magnet,
   Play,
+  Power,
   ShieldCheck,
   SpinnerGap,
   WarningCircle,
@@ -35,7 +36,11 @@ interface QbitSetupWizardModalProps {
   onClose: () => void;
   onDismissFirstLaunch: () => void;
   onRecheck: () => Promise<void> | void;
-  onStartInstall: (userConfirmed: boolean) => Promise<void> | void;
+  onStartInstall: (
+    userConfirmed: boolean,
+    opts?: { closeIfRunning?: boolean }
+  ) => Promise<void> | void;
+  onStopClient?: () => Promise<void> | void;
   onLaunchClient: () => Promise<void> | void;
   onOpenOfficialDownload: () => void;
   onGeneratePassword: () => Promise<string>;
@@ -88,6 +93,7 @@ export function QbitSetupWizardModal({
   onDismissFirstLaunch,
   onRecheck,
   onStartInstall,
+  onStopClient,
   onLaunchClient,
   onOpenOfficialDownload,
   onGeneratePassword,
@@ -105,6 +111,7 @@ export function QbitSetupWizardModal({
   const [showPassword, setShowPassword] = useState(false);
   const [isVerifyingWebUi, setIsVerifyingWebUi] = useState(false);
   const [isLaunchingClient, setIsLaunchingClient] = useState(false);
+  const [isStoppingClient, setIsStoppingClient] = useState(false);
   const [webUiTestResult, setWebUiTestResult] = useState<TorrentConnectionTestResult | null>(null);
   const verifyAttemptSeqRef = useRef(0);
 
@@ -137,6 +144,7 @@ export function QbitSetupWizardModal({
   if (!isOpen) return null;
 
   const isBusy =
+    isStoppingClient ||
     setupState.stage === 'checking_dependencies' ||
     setupState.stage === 'detecting_qbit' ||
     setupState.stage === 'fetching_release' ||
@@ -146,9 +154,11 @@ export function QbitSetupWizardModal({
     setupState.stage === 'configuring';
 
   const currentRank = getStepRank(setupState.stage);
+  const isCloseRequiredUpdate = setupState.actionNeeded === 'close_required_for_update';
   const needsInstallOrUpdate =
     setupState.actionNeeded === 'install_required' ||
-    setupState.actionNeeded === 'update_available';
+    setupState.actionNeeded === 'update_available' ||
+    isCloseRequiredUpdate;
   const showWebUiPanel = setupState.installed || setupState.stage === 'completed';
   const isVerifiedConnected = torrentConnected || Boolean(webUiTestResult?.ok);
 
@@ -221,6 +231,16 @@ export function QbitSetupWizardModal({
       await onLaunchClient();
     } finally {
       setIsLaunchingClient(false);
+    }
+  };
+
+  const handleStopClient = async () => {
+    if (!onStopClient || isStoppingClient || isBusy) return;
+    setIsStoppingClient(true);
+    try {
+      await onStopClient();
+    } finally {
+      setIsStoppingClient(false);
     }
   };
 
@@ -468,14 +488,36 @@ export function QbitSetupWizardModal({
                 <button
                   type="button"
                   disabled={isBusy}
-                  onClick={() => onStartInstall(true)}
+                  onClick={() =>
+                    onStartInstall(true, { closeIfRunning: isCloseRequiredUpdate })
+                  }
                   className="sa-btn-primary inline-flex items-center gap-2 min-h-[42px] px-4 py-2 disabled:opacity-55 text-[13px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <DownloadSimple weight="bold" className="w-4 h-4 shrink-0" />
                   <span>
-                    {setupState.actionNeeded === 'update_available' ? t.updateBtn : t.installBtn}
+                    {isCloseRequiredUpdate
+                      ? t.closeAndUpdateBtn
+                      : setupState.actionNeeded === 'update_available'
+                      ? t.updateBtn
+                      : t.installBtn}
                   </span>
                 </button>
+
+                {isCloseRequiredUpdate && onStopClient && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleStopClient()}
+                    className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 disabled:opacity-55 text-[12.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {isStoppingClient ? (
+                      <SpinnerGap className="w-3.5 h-3.5 animate-spin text-rose-500" />
+                    ) : (
+                      <Power className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400" />
+                    )}
+                    <span>{t.closeQbitOnlyBtn}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -658,14 +700,14 @@ export function QbitSetupWizardModal({
           <div className="flex flex-wrap items-center gap-2">
             {isDesktopApp &&
               (setupState.stage === 'error' ||
-                setupState.actionNeeded === 'close_required_for_update' ||
+                isCloseRequiredUpdate ||
                 !needsInstallOrUpdate) && (
                 <button
                   type="button"
                   disabled={isBusy}
                   onClick={() =>
                     setupState.stage === 'error' && needsInstallOrUpdate
-                      ? onStartInstall(true)
+                      ? onStartInstall(true, { closeIfRunning: true })
                       : onRecheck()
                   }
                   className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 disabled:opacity-50 text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"

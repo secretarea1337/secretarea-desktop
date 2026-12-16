@@ -3,6 +3,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { pathToFileURL } = require('node:url');
+
+const overlayFileUrl = pathToFileURL(
+  path.resolve(__dirname, '../electron/overlay/overlay.html')
+).href;
 
 const {
   OVERLAY_METRIC_IDS,
@@ -181,28 +186,34 @@ test('resolveOverlayDisplayBounds handles multi-monitor anchors, custom clamping
   assert.equal(clampedCustom.y, 1392 - 200);
 });
 
-test('getOverlayPlatformCompatibility accurately distinguishes Windows, Linux X11, Linux Wayland, and macOS', () => {
+test('getOverlayPlatformCompatibility enforces Windows-only overlay support and reports unsupported on Linux/macOS', () => {
   const win = getOverlayPlatformCompatibility('win32', {});
   assert.equal(win.displayServer, 'dwm');
+  assert.equal(win.supportsDesktopOverlay, true);
+  assert.equal(win.supportsInGameBorderless, true);
   assert.equal(win.supportsClickThrough, true);
+  assert.equal(win.supportsGlobalHotkeys, true);
+  assert.equal(win.supportsPositioning, true);
   assert.equal(win.supportsInGameExclusiveFullscreen, false);
 
   const linuxX11 = getOverlayPlatformCompatibility('linux', { XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' });
   assert.equal(linuxX11.displayServer, 'x11');
-  assert.equal(linuxX11.supportsClickThrough, true);
-  assert.equal(linuxX11.supportsGlobalHotkeys, true);
-  assert.equal(linuxX11.supportsPositioning, true);
+  assert.equal(linuxX11.supportsDesktopOverlay, false);
+  assert.equal(linuxX11.supportsClickThrough, false);
+  assert.equal(linuxX11.supportsGlobalHotkeys, false);
+  assert.equal(linuxX11.supportsPositioning, false);
+  assert.equal(linuxX11.fpsMethod, 'unavailable');
 
   const linuxWayland = getOverlayPlatformCompatibility('linux', { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' });
   assert.equal(linuxWayland.displayServer, 'wayland');
-  assert.equal(linuxWayland.supportsClickThrough, false);
-  assert.equal(linuxWayland.supportsGlobalHotkeys, false);
-  assert.equal(linuxWayland.supportsPositioning, false);
+  assert.equal(linuxWayland.supportsDesktopOverlay, false);
+  assert.equal(linuxWayland.fpsMethod, 'unavailable');
 
   const mac = getOverlayPlatformCompatibility('darwin', {});
   assert.equal(mac.displayServer, 'quartz');
-  assert.equal(mac.supportsDesktopOverlay, true);
+  assert.equal(mac.supportsDesktopOverlay, false);
   assert.equal(mac.supportsInGameExclusiveFullscreen, false);
+  assert.equal(mac.fpsMethod, 'unavailable');
 });
 
 test('processDetector parses Windows/macOS lists, reads Linux /proc without spawning, and prioritizes rules cleanly', async () => {
@@ -263,7 +274,11 @@ test('fpsProbe computes real FPS / 1% low stats, parses PresentMon/MangoHud/NDJS
   ]);
   assert.equal(frameStats.fps, 20);
   assert.equal(frameStats.fpsAvg, 96);
+  assert.equal(frameStats.fpsMax, 100);
+  assert.equal(frameStats.fpsMin, 20);
   assert.equal(frameStats.fps1Low, 20);
+  assert.equal(frameStats.fps01Low, 20);
+  assert.ok(Array.isArray(frameStats.frametimes) && frameStats.frametimes.length > 0);
 
   const ndjson = parseExternalTelemetryTail('{"fps":144,"frametimeMs":6.9,"fpsAvg":138,"fps1Low":102}\n');
   assert.deepEqual(ndjson, {
@@ -616,16 +631,26 @@ test('overlayManager lifecycle supports independent background operation, in-gam
 
     const activeWin = h.createdWindows[h.createdWindows.length - 1];
     activeWin.setPosition(2120, 180);
-    const dragCommitted = await h.ipcHandlers.get('overlay-win:commit-drag')({ sender: activeWin.webContents });
+    const dragCommitted = await h.ipcHandlers.get('overlay-win:commit-drag')({
+      sender: activeWin.webContents,
+      senderFrame: { url: overlayFileUrl },
+    });
     const draggedPos = dragCommitted.config.profiles.find((p) => p.id === dragCommitted.effectiveProfileId).position;
     assert.equal(draggedPos.anchor, 'custom');
     assert.equal(draggedPos.displayId, '2');
     assert.equal(draggedPos.x, 200);
     assert.equal(draggedPos.y, 180);
 
-    // Reject spoofed senders on both main & overlay IPC channels
+    // Reject spoofed senders & untrusted senderFrame URLs on both main & overlay IPC channels
     assert.equal(await h.ipcHandlers.get('overlay:get-state')({ sender: activeWin.webContents }), null);
     assert.equal(await h.ipcHandlers.get('overlay-win:commit-drag')({ sender: h.mainWindowMock.webContents }), null);
+    assert.equal(
+      await h.ipcHandlers.get('overlay-win:commit-drag')({
+        sender: activeWin.webContents,
+        senderFrame: { url: 'https://evil.example/overlay.html' },
+      }),
+      null
+    );
     assert.ok(await h.ipcHandlers.get('overlay:get-state')({ sender: h.mainWindowMock.webContents }));
 
     // Profile CRUD: create, duplicate, switch, delete
@@ -1286,20 +1311,44 @@ test('Windows telemetryProviderManager supports consent-gated UAC relaunch, Perf
     assert.ok(grantCall && grantCall.extraEnv && typeof grantCall.extraEnv.SECRETAREA_ENCODED_PS === 'string');
     const decodedScript = Buffer.from(grantCall.extraEnv.SECRETAREA_ENCODED_PS, 'base64').toString('utf16le');
     assert.ok(decodedScript.includes('S-1-5-32-559'));
-    assert.ok(decodedScript.includes('DESKTOP\\Player'));
+    assert.ok(decodedScript.includes('FromBase64String'));
+    assert.ok(decodedScript.includes(Buffer.from('DESKTOP\\Player', 'utf8').toString('base64')));
+
+    const callCountBeforeRejectedGrant = execCalls.filter((c) => c.cmd === 'powershell.exe').length;
+    whoamiOut = "DESKTOP\\Player'; calc.exe #";
+    const rejectedGrant = await prov.grantPerfLogUsersAccess({ userConfirmed: true });
+    assert.equal(rejectedGrant.ok, false);
+    assert.equal(execCalls.filter((c) => c.cmd === 'powershell.exe').length, callCountBeforeRejectedGrant);
   } finally {
     fs.rmSync(tmpWin, { recursive: true, force: true });
   }
 });
 
-test('Linux overlayManager syncs placement and theme without ready-to-show and enforces resizable bounds after showInactive', async () => {
-  const tmpLin = fs.mkdtempSync(path.join(os.tmpdir(), 'sa-lin-ov-'));
+test('overlayManager refuses Linux/macOS activation and syncs Windows placement, telemetry_card, and classic_osd themes cleanly', async () => {
+  // 1. Verify Linux & macOS refuse to activate or spawn an overlay window
+  for (const unsupportedPlat of ['linux', 'darwin']) {
+    const hUnsupported = createMockOverlayHarness({ platform: unsupportedPlat });
+    try {
+      const initState = hUnsupported.manager.init();
+      assert.equal(initState.compatibility.supportsDesktopOverlay, false);
+      const afterEnable = hUnsupported.manager.setEnabled(true);
+      assert.equal(afterEnable.config.enabled, false);
+      assert.equal(afterEnable.windowCreated, false);
+      assert.equal(afterEnable.shouldDisplay, false);
+      assert.equal(hUnsupported.createdWindows.length, 0);
+    } finally {
+      hUnsupported.cleanup();
+    }
+  }
+
+  // 2. Verify Windows overlay window placement & new theme syncing
+  const tmpWin = fs.mkdtempSync(path.join(os.tmpdir(), 'sa-win-ov-'));
   try {
     const createdWindows = [];
     const ipcHandlers = new Map();
     const callOrder = [];
 
-    class LinuxNoReadyBrowserWindow {
+    class WinBoundsBrowserWindow {
       constructor(opts) {
         this.opts = opts;
         this.listeners = new Map();
@@ -1334,8 +1383,6 @@ test('Linux overlayManager syncs placement and theme without ready-to-show and e
         for (const cb of this.wcListeners.get(ev) || []) cb();
       }
       loadFile() {
-        // Deliberately DO NOT emit 'ready-to-show' (simulates Linux transparent window behavior)
-        // Fire 'did-finish-load' asynchronously
         queueMicrotask(() => this.emitWc('did-finish-load'));
         return Promise.resolve();
       }
@@ -1393,11 +1440,11 @@ test('Linux overlayManager syncs placement and theme without ready-to-show and e
 
     const manager = createOverlayManager({
       electronApp: { getAppMetrics: () => [] },
-      BrowserWindowCtor: LinuxNoReadyBrowserWindow,
+      BrowserWindowCtor: WinBoundsBrowserWindow,
       screenApi: {
         getPrimaryDisplay: () => ({
           id: '1',
-          label: 'Linux Display',
+          label: 'Windows Display',
           scaleFactor: 1,
           bounds: { x: 0, y: 0, width: 1920, height: 1080 },
           workArea: { x: 0, y: 0, width: 1920, height: 1040 },
@@ -1405,7 +1452,7 @@ test('Linux overlayManager syncs placement and theme without ready-to-show and e
         getAllDisplays: () => [
           {
             id: '1',
-            label: 'Linux Display',
+            label: 'Windows Display',
             scaleFactor: 1,
             bounds: { x: 0, y: 0, width: 1920, height: 1080 },
             workArea: { x: 0, y: 0, width: 1920, height: 1040 },
@@ -1414,7 +1461,7 @@ test('Linux overlayManager syncs placement and theme without ready-to-show and e
       },
       globalShortcutApi: { register: () => true, unregister: () => {} },
       getMainWindow: () => mainWindowMock,
-      getUserDataPath: () => tmpLin,
+      getUserDataPath: () => tmpWin,
       hardwareMonitor: {
         isActive: () => false,
         start: async () => {},
@@ -1434,8 +1481,8 @@ test('Linux overlayManager syncs placement and theme without ready-to-show and e
           reason: null,
         }),
       },
-      platform: 'linux',
-      env: { XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' },
+      platform: 'win32',
+      env: {},
     });
 
     manager.registerIpc(
@@ -1451,28 +1498,26 @@ test('Linux overlayManager syncs placement and theme without ready-to-show and e
     const ovWin = createdWindows[0];
     assert.equal(ovWin.visible, true);
 
-    // Verify resizable unlock/relock around setBounds and post-show position re-application
-    const showIdx = callOrder.indexOf('showInactive');
-    assert.ok(showIdx >= 0);
-    assert.ok(
-      callOrder.slice(showIdx + 1).some((entry) => entry.startsWith('setBounds:')),
-      'Expected post-show setBounds on Linux'
-    );
     assert.ok(callOrder.includes('setResizable:true') && callOrder.includes('setResizable:false'));
 
-    // Verify pull-based initial state IPC rejects untrusted senders and succeeds for overlay window
     const rejectedPull = await ipcHandlers.get('overlay-win:get-initial-state')({
       sender: mainWindowMock.webContents,
     });
     assert.equal(rejectedPull, null);
 
+    const untrustedFramePull = await ipcHandlers.get('overlay-win:get-initial-state')({
+      sender: ovWin.webContents,
+      senderFrame: { url: 'https://untrusted.example/index.html' },
+    });
+    assert.equal(untrustedFramePull, null);
+
     const initialPull = await ipcHandlers.get('overlay-win:get-initial-state')({
       sender: ovWin.webContents,
+      senderFrame: { url: overlayFileUrl },
     });
     assert.equal(initialPull.profile.visual.theme, 'glass');
 
     const initialBounds = ovWin.getBounds();
-    // Change anchor to bottom-right and appearance theme to light -> must move bounds and push config immediately
     const activeProfile = manager.getEffectiveProfile();
     manager.updateConfig({
       profiles: manager.getConfig().profiles.map((p) =>
@@ -1480,7 +1525,7 @@ test('Linux overlayManager syncs placement and theme without ready-to-show and e
           ? {
               ...p,
               position: { ...p.position, anchor: 'bottom-right' },
-              visual: { ...p.visual, theme: 'light' },
+              visual: { ...p.visual, theme: 'telemetry_card', showDateTime: true },
             }
           : p
       ),
@@ -1488,17 +1533,45 @@ test('Linux overlayManager syncs placement and theme without ready-to-show and e
 
     const updatedBounds = ovWin.getBounds();
     assert.ok(
-      updatedBounds.x > 1400 && updatedBounds.y > initialBounds.y + 400 && updatedBounds.y + updatedBounds.height === 1040 - 16,
+      updatedBounds.x > 1400 && updatedBounds.y > initialBounds.y + 300 && updatedBounds.y + updatedBounds.height === 1040 - 16,
       `Expected bottom-right coordinates, got ${JSON.stringify(updatedBounds)}`
     );
     const configMessages = ovWin.sent.filter((m) => m.channel === 'overlay:config');
     assert.ok(configMessages.length >= 2);
-    assert.equal(configMessages[configMessages.length - 1].payload.profile.visual.theme, 'light');
+    assert.equal(configMessages[configMessages.length - 1].payload.profile.visual.theme, 'telemetry_card');
     assert.equal(configMessages[configMessages.length - 1].payload.profile.position.anchor, 'bottom-right');
+
+    // Switch to classic_osd theme & verify packet stays compact (<900B)
+    manager.updateConfig({
+      profiles: manager.getConfig().profiles.map((p) =>
+        p.id === activeProfile.id
+          ? {
+              ...p,
+              visual: { ...p.visual, theme: 'classic_osd' },
+            }
+          : p
+      ),
+    });
+    const packet = buildOverlayTelemetryPacket({
+      hwSnapshot: {
+        cpu: { manufacturer: 'AMD', brand: 'Ryzen 7 7800X3D', usagePercent: 24, temperatureCelsius: 62, clockSpeedGhz: 4.85, powerWatts: 64 },
+        ram: { totalBytes: 32 * 1024 ** 3, usedBytes: 14 * 1024 ** 3, usagePercent: 43.8 },
+        gpus: [{ manufacturer: 'NVIDIA', model: 'NVIDIA GeForce RTX 4080', utilizationPercent: 95, temperatureCelsius: 55, clockSpeedMhz: 2850, memoryClockMhz: 11202, powerWatts: 263, fanSpeedPercent: 64, fanSpeedRpm: 1470, vramUsedMB: 11496, vramTotalMB: 16384 }],
+      },
+      fpsSample: { available: true, fps: 165, frametimeMs: 6.1, fpsAvg: 158, fpsMax: 240, fpsMin: 82, fps1Low: 118, fps01Low: 94, frametimes: [6.0, 6.2, 5.9, 6.4, 6.1] },
+      monitoringPaused: false,
+      mode: 'desktop',
+      platform: 'win32',
+    });
+    const payloadSize = Buffer.byteLength(JSON.stringify(packet), 'utf8');
+    assert.ok(payloadSize < 900, `Expected compact packet <900B, got ${payloadSize}`);
+    assert.equal(packet.gpuMemClockMhz, 11202);
+    assert.equal(packet.fpsMax, 240);
 
     manager.shutdown();
   } finally {
-    fs.rmSync(tmpLin, { recursive: true, force: true });
+    fs.rmSync(tmpWin, { recursive: true, force: true });
   }
 });
+
 

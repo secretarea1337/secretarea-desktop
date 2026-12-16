@@ -73,6 +73,11 @@ export interface LauncherTranslations {
     enableXboxSounds: string;
     offlineMode: string;
     onlineMode: string;
+    reloadApp: string;
+    minimizeWindow: string;
+    maximizeWindow: string;
+    restoreWindow: string;
+    closeWindow: string;
   };
   settings: {
     pageTitle: string;
@@ -716,6 +721,8 @@ export interface LauncherTranslations {
     consentNote: string;
     installBtn: string;
     updateBtn: string;
+    closeAndUpdateBtn: string;
+    closeQbitOnlyBtn: string;
     recheckBtn: string;
     retryBtn: string;
     skipBtn: string;
@@ -983,6 +990,8 @@ export interface LauncherTranslations {
     errorFallback: string;
     preparingDownload: string;
     macManualUpdateNote: string;
+    readyToCheckMsg: string;
+    webPreviewNote: string;
   };
   hardware: {
     pageTitle: string;
@@ -1896,7 +1905,16 @@ export interface LauncherTranslations {
     showLabelsToggle: string;
     showGraphsToggle: string;
     showHeaderToggle: string;
+    showDateTimeToggle: string;
     hideUnavailableToggle: string;
+    liveClockLabel: string;
+    windowsOnlyBadge: string;
+    smartHwSummaryTitle: string;
+    detectedGpuLabel: string;
+    driverLabel: string;
+    capabilitiesCountLabel: string;
+    providerCheckingLabel: string;
+    openHardwareMonitorBtn: string;
     updateIntervalLabel: string;
     thresholdLabel: string;
     thresholdPlaceholder: string;
@@ -1948,6 +1966,8 @@ export interface LauncherTranslations {
     mangoHudConsentDesc: string;
     mangoHudConsentConfirmBtn: string;
     themePresetsTitle: string;
+    themeTelemetryCard: string;
+    themeClassicOsd: string;
     themeGlass: string;
     themeDark: string;
     themePureBlack: string;
@@ -2048,6 +2068,14 @@ export interface LauncherTranslations {
       net_up: string;
     };
   };
+  reloadPage: {
+    settingsRowTitle: string;
+    settingsRowDesc: string;
+    settingsRowBtn: string;
+    connectingLabel: string;
+    syncingLabel: string;
+    readyLabel: string;
+  };
 }
 
 const EN: LauncherTranslations = {
@@ -2084,6 +2112,11 @@ const EN: LauncherTranslations = {
     enableXboxSounds: 'Enable Xbox Music & UI Sounds',
     offlineMode: 'Offline Mode',
     onlineMode: 'Online Mode',
+    reloadApp: 'Reload App (Internet For EveryOne)',
+    minimizeWindow: 'Minimize window',
+    maximizeWindow: 'Maximize window',
+    restoreWindow: 'Restore window',
+    closeWindow: 'Close window',
   },
   settings: {
     pageTitle: 'Settings',
@@ -2728,6 +2761,8 @@ const EN: LauncherTranslations = {
     consentNote: 'By clicking Install/Update, SecretArea downloads the official 64-bit qBittorrent installer directly from GitHub/qbittorrent.org and verifies SHA-256 integrity before launching setup (Windows may ask for UAC confirmation).',
     installBtn: 'Download & Install qBittorrent',
     updateBtn: 'Update qBittorrent Now',
+    closeAndUpdateBtn: 'Close qBittorrent & Update Now',
+    closeQbitOnlyBtn: 'Close qBittorrent',
     recheckBtn: 'Check Again',
     retryBtn: 'Retry',
     skipBtn: 'Not Now',
@@ -2995,6 +3030,8 @@ const EN: LauncherTranslations = {
     errorFallback: 'Unable to check for updates right now.',
     preparingDownload: 'Preparing download...',
     macManualUpdateNote: 'In-place macOS auto-updates require a Developer ID signed build. Download the latest .dmg from GitHub Releases and replace SecretArea.app in Applications.',
+    readyToCheckMsg: 'Click Check for Updates to check GitHub Releases for the latest SecretArea build.',
+    webPreviewNote: 'You are viewing the Web Preview. Automatic in-place updates run inside the SecretArea Desktop app, or you can check GitHub Releases directly below.',
   },
   hardware: {
     pageTitle: 'Hardware Monitor',
@@ -3926,7 +3963,16 @@ const EN: LauncherTranslations = {
     showLabelsToggle: 'Show Labels',
     showGraphsToggle: 'Show Sparklines',
     showHeaderToggle: 'Show Header Bar',
+    showDateTimeToggle: 'Show Real-Time Date & Clock',
     hideUnavailableToggle: 'Hide Unavailable Sensors',
+    liveClockLabel: 'Live System Time',
+    windowsOnlyBadge: 'Windows Exclusive',
+    smartHwSummaryTitle: 'Active GPU & System Telemetry',
+    detectedGpuLabel: 'Primary GPU',
+    driverLabel: 'Driver',
+    capabilitiesCountLabel: 'Active Technologies',
+    providerCheckingLabel: 'Checking...',
+    openHardwareMonitorBtn: 'Open Hardware Monitor',
     updateIntervalLabel: 'Polling Interval',
     thresholdLabel: 'Warn at',
     thresholdPlaceholder: 'Off',
@@ -3978,6 +4024,8 @@ const EN: LauncherTranslations = {
     mangoHudConsentDesc: 'This writes output_folder=~/.local/share/MangoHud, log_interval=500, and autostart_log=1 to ~/.config/MangoHud/MangoHud.conf (backing up any existing file to .secretarea.bak). Launch Vulkan games with MANGOHUD=1 %command% or OpenGL games with mangohud %command% — already-running games cannot be hooked, and MangoHud flushes CSV logs on Shift_L+F2 or game exit.',
     mangoHudConsentConfirmBtn: 'Approve & Write Config',
     themePresetsTitle: 'Theme Presets',
+    themeTelemetryCard: 'Pro Telemetry Card',
+    themeClassicOsd: 'Classic OSD Rows',
     themeGlass: 'Glass Blur',
     themeDark: 'Dark Matte',
     themePureBlack: 'Pure OLED Black',
@@ -4078,6 +4126,14 @@ const EN: LauncherTranslations = {
       net_up: 'Net Up',
     },
   },
+  reloadPage: {
+    settingsRowTitle: 'Reload Desktop Workspace',
+    settingsRowDesc: 'Replay the Internet For EveryOne reload sequence and refresh the desktop app.',
+    settingsRowBtn: 'Reload App',
+    connectingLabel: 'Connecting',
+    syncingLabel: 'Syncing',
+    readyLabel: 'Ready',
+  },
 };
 
 const FR: LauncherTranslations = {
@@ -4114,6 +4170,11 @@ const FR: LauncherTranslations = {
     enableXboxSounds: 'Activer la musique et les sons Xbox',
     offlineMode: 'Mode hors ligne',
     onlineMode: 'Mode en ligne',
+    reloadApp: 'Recharger l’application (Internet For EveryOne)',
+    minimizeWindow: 'Réduire la fenêtre',
+    maximizeWindow: 'Agrandir la fenêtre',
+    restoreWindow: 'Restaurer la fenêtre',
+    closeWindow: 'Fermer la fenêtre',
   },
   settings: {
     pageTitle: 'Paramètres',
@@ -4758,6 +4819,8 @@ const FR: LauncherTranslations = {
     consentNote: 'En cliquant sur Installer/Mettre à jour, SecretArea télécharge l’installateur officiel 64 bits depuis GitHub/qbittorrent.org et vérifie le SHA-256 avant exécution.',
     installBtn: 'Télécharger et installer qBittorrent',
     updateBtn: 'Mettre à jour qBittorrent',
+    closeAndUpdateBtn: 'Fermer qBittorrent et mettre à jour',
+    closeQbitOnlyBtn: 'Fermer qBittorrent',
     recheckBtn: 'Revérifier',
     retryBtn: 'Réessayer',
     skipBtn: 'Plus tard',
@@ -5025,6 +5088,8 @@ const FR: LauncherTranslations = {
     errorFallback: 'Impossible de vérifier les mises à jour pour le moment.',
     preparingDownload: 'Préparation du téléchargement...',
     macManualUpdateNote: 'Les mises à jour automatiques sur macOS nécessitent une signature Apple Developer ID. Téléchargez le dernier fichier .dmg sur GitHub Releases et remplacez SecretArea.app dans Applications.',
+    readyToCheckMsg: 'Cliquez sur Rechercher des mises à jour pour vérifier la dernière version sur GitHub Releases.',
+    webPreviewNote: 'Vous utilisez l’aperçu Web. Les mises à jour automatiques s’exécutent dans l’application SecretArea Desktop.',
   },
   hardware: {
     pageTitle: 'Moniteur matériel',
@@ -5956,7 +6021,16 @@ const FR: LauncherTranslations = {
     showLabelsToggle: 'Afficher les libellés',
     showGraphsToggle: 'Afficher les graphiques',
     showHeaderToggle: 'Afficher l’en-tête',
+    showDateTimeToggle: 'Afficher la date et l’heure en direct',
     hideUnavailableToggle: 'Masquer capteurs indisponibles',
+    liveClockLabel: 'Heure système',
+    windowsOnlyBadge: 'Exclusif Windows',
+    smartHwSummaryTitle: 'GPU actif et télémétrie système',
+    detectedGpuLabel: 'GPU principal',
+    driverLabel: 'Pilote',
+    capabilitiesCountLabel: 'Technologies actives',
+    providerCheckingLabel: 'Vérification...',
+    openHardwareMonitorBtn: 'Ouvrir le moniteur matériel',
     updateIntervalLabel: 'Intervalle de mise à jour',
     thresholdLabel: 'Alerte à',
     thresholdPlaceholder: 'Désact.',
@@ -6008,6 +6082,8 @@ const FR: LauncherTranslations = {
     mangoHudConsentDesc: 'Cette action ajoute output_folder=~/.local/share/MangoHud, log_interval=500 et autostart_log=1 dans ~/.config/MangoHud/MangoHud.conf (sauvegarde .secretarea.bak). Lancez les jeux Vulkan avec MANGOHUD=1 %command% ou OpenGL avec mangohud %command% — les jeux déjà lancés ne sont pas interceptés et les CSV sont écrits à l’arrêt (Shift_L+F2) ou à la sortie.',
     mangoHudConsentConfirmBtn: 'Approuver et enregistrer',
     themePresetsTitle: 'Thèmes prédéfinis',
+    themeTelemetryCard: 'Carte Télémétrie Pro',
+    themeClassicOsd: 'OSD Classique',
     themeGlass: 'Verre flouté',
     themeDark: 'Sombre mat',
     themePureBlack: 'Noir pur OLED',
@@ -6108,6 +6184,14 @@ const FR: LauncherTranslations = {
       net_up: 'Réseau ↑',
     },
   },
+  reloadPage: {
+    settingsRowTitle: 'Recharger l’espace de travail',
+    settingsRowDesc: 'Lancer la séquence Internet For EveryOne et actualiser le lanceur.',
+    settingsRowBtn: 'Recharger',
+    connectingLabel: 'Connexion',
+    syncingLabel: 'Synchronisation',
+    readyLabel: 'Prêt',
+  },
 };
 
 const ES: LauncherTranslations = {
@@ -6144,6 +6228,11 @@ const ES: LauncherTranslations = {
     enableXboxSounds: 'Activar música y sonidos Xbox',
     offlineMode: 'Modo sin conexión',
     onlineMode: 'Modo en línea',
+    reloadApp: 'Recargar aplicación (Internet For EveryOne)',
+    minimizeWindow: 'Minimizar ventana',
+    maximizeWindow: 'Maximizar ventana',
+    restoreWindow: 'Restaurar ventana',
+    closeWindow: 'Cerrar ventana',
   },
   settings: {
     pageTitle: 'Ajustes',
@@ -6788,6 +6877,8 @@ const ES: LauncherTranslations = {
     consentNote: 'Al pulsar Instalar/Actualizar, SecretArea descarga el instalador oficial x64 desde GitHub/qbittorrent.org y verifica su integridad SHA-256 antes de ejecutarlo.',
     installBtn: 'Descargar e instalar qBittorrent',
     updateBtn: 'Actualizar qBittorrent ahora',
+    closeAndUpdateBtn: 'Cerrar qBittorrent y actualizar ahora',
+    closeQbitOnlyBtn: 'Cerrar qBittorrent',
     recheckBtn: 'Comprobar de nuevo',
     retryBtn: 'Reintentar',
     skipBtn: 'Ahora no',
@@ -7055,6 +7146,8 @@ const ES: LauncherTranslations = {
     errorFallback: 'No se pudo comprobar si hay actualizaciones ahora.',
     preparingDownload: 'Preparando descarga...',
     macManualUpdateNote: 'Las actualizaciones automáticas en macOS requieren firma Apple Developer ID. Descarga el último .dmg desde GitHub Releases y reemplaza SecretArea.app en Aplicaciones.',
+    readyToCheckMsg: 'Pulsa Buscar actualizaciones para comprobar GitHub Releases.',
+    webPreviewNote: 'Estás viendo la vista Web. Las actualizaciones automáticas se ejecutan en la aplicación SecretArea Desktop.',
   },
   hardware: {
     pageTitle: 'Monitor de hardware',
@@ -7986,7 +8079,16 @@ const ES: LauncherTranslations = {
     showLabelsToggle: 'Mostrar etiquetas',
     showGraphsToggle: 'Mostrar mini gráficos',
     showHeaderToggle: 'Mostrar cabecera',
+    showDateTimeToggle: 'Mostrar fecha y hora en tiempo real',
     hideUnavailableToggle: 'Ocultar sensores no disponibles',
+    liveClockLabel: 'Hora del sistema',
+    windowsOnlyBadge: 'Exclusivo de Windows',
+    smartHwSummaryTitle: 'GPU activa y telemetría del sistema',
+    detectedGpuLabel: 'GPU principal',
+    driverLabel: 'Controlador',
+    capabilitiesCountLabel: 'Tecnologías activas',
+    providerCheckingLabel: 'Comprobando...',
+    openHardwareMonitorBtn: 'Abrir Monitor de Hardware',
     updateIntervalLabel: 'Intervalo de actualización',
     thresholdLabel: 'Alerta en',
     thresholdPlaceholder: 'No',
@@ -8038,6 +8140,8 @@ const ES: LauncherTranslations = {
     mangoHudConsentDesc: 'Esto escribe output_folder=~/.local/share/MangoHud, log_interval=500 y autostart_log=1 en ~/.config/MangoHud/MangoHud.conf (con copia .secretarea.bak). Inicia juegos Vulkan con MANGOHUD=1 %command% u OpenGL con mangohud %command%: los juegos ya iniciados no se enganchan y MangoHud guarda el CSV al detener (Shift_L+F2) o cerrar el juego.',
     mangoHudConsentConfirmBtn: 'Aprobar y guardar',
     themePresetsTitle: 'Temas predefinidos',
+    themeTelemetryCard: 'Tarjeta Telemetría Pro',
+    themeClassicOsd: 'OSD Clásico',
     themeGlass: 'Cristal difuminado',
     themeDark: 'Oscuro mate',
     themePureBlack: 'Negro puro OLED',
@@ -8138,6 +8242,14 @@ const ES: LauncherTranslations = {
       net_up: 'Red ↑',
     },
   },
+  reloadPage: {
+    settingsRowTitle: 'Recargar espacio de trabajo',
+    settingsRowDesc: 'Ejecutar la animación Internet For EveryOne y recargar la aplicación.',
+    settingsRowBtn: 'Recargar',
+    connectingLabel: 'Conectando',
+    syncingLabel: 'Sincronizando',
+    readyLabel: 'Listo',
+  },
 };
 
 const AR: LauncherTranslations = {
@@ -8174,6 +8286,11 @@ const AR: LauncherTranslations = {
     enableXboxSounds: 'تفعيل موسيقى وأصوات Xbox',
     offlineMode: 'وضع عدم الاتصال',
     onlineMode: 'متصل بالإنترنت',
+    reloadApp: 'إعادة تحميل التطبيق (Internet For EveryOne)',
+    minimizeWindow: 'تصغير النافذة',
+    maximizeWindow: 'تكبير النافذة',
+    restoreWindow: 'استعادة حجم النافذة',
+    closeWindow: 'إغلاق النافذة',
   },
   settings: {
     pageTitle: 'الإعدادات',
@@ -8818,6 +8935,8 @@ const AR: LauncherTranslations = {
     consentNote: 'بالضغط على تثبيت/تحديث، يقوم SecretArea بتنزيل مثبت 64-بت الرسمي مباشرة من GitHub/qbittorrent.org والتحقق من SHA-256 قبل تشغيله.',
     installBtn: 'تنزيل وتثبيت qBittorrent',
     updateBtn: 'تحديث qBittorrent الآن',
+    closeAndUpdateBtn: 'إغلاق qBittorrent والتحديث الآن',
+    closeQbitOnlyBtn: 'إغلاق qBittorrent',
     recheckBtn: 'فحص مرة أخرى',
     retryBtn: 'إعادة المحاولة',
     skipBtn: 'ليس الآن',
@@ -9085,6 +9204,8 @@ const AR: LauncherTranslations = {
     errorFallback: 'تعذر التحقق من التحديثات حالياً.',
     preparingDownload: 'جارٍ تجهيز التنزيل...',
     macManualUpdateNote: 'التحديث التلقائي المباشر على macOS يتطلب توقيع Apple Developer ID. اضغط تنزيل لفتح صفحة GitHub Releases وتحميل أحدث ملف .dmg يدوياً.',
+    readyToCheckMsg: 'اضغط التحقق من التحديثات لفحص أحدث إصدار على GitHub Releases.',
+    webPreviewNote: 'أنت تستخدم معاينة الويب. التحديث التلقائي المباشر يعمل داخل تطبيق سطح المكتب SecretArea، ويمكنك فحص GitHub Releases أدناه.',
   },
   hardware: {
     pageTitle: 'مراقب العتاد',
@@ -10016,7 +10137,16 @@ const AR: LauncherTranslations = {
     showLabelsToggle: 'إظهار التسميات',
     showGraphsToggle: 'إظهار الرسوم البيانية',
     showHeaderToggle: 'إظهار الشريط العلوي',
+    showDateTimeToggle: 'إظهار التاريخ والوقت المباشر',
     hideUnavailableToggle: 'إخفاء الحساسات غير المتاحة',
+    liveClockLabel: 'توقيت النظام المباشر',
+    windowsOnlyBadge: 'حصري لنظام ويندوز',
+    smartHwSummaryTitle: 'بطاقة الرسوميات والقياس الفوري',
+    detectedGpuLabel: 'المعالج الرسومي الأساسي',
+    driverLabel: 'التعريف',
+    capabilitiesCountLabel: 'التقنيات المدعومة',
+    providerCheckingLabel: 'جاري الفحص...',
+    openHardwareMonitorBtn: 'فتح مراقب العتاد',
     updateIntervalLabel: 'معدل التحديث',
     thresholdLabel: 'تنبيه عند',
     thresholdPlaceholder: 'إيقاف',
@@ -10068,6 +10198,8 @@ const AR: LauncherTranslations = {
     mangoHudConsentDesc: 'سيتم كتابة output_folder=~/.local/share/MangoHud و log_interval=500 و autostart_log=1 في ~/.config/MangoHud/MangoHud.conf مع حفظ نسخة احتياطية .secretarea.bak. شغّل ألعاب Vulkan عبر MANGOHUD=1 %command% أو OpenGL عبر mangohud %command% — لا يمكن ربط الألعاب قيد التشغيل مسبقاً، وتُحفظ ملفات CSV عند الإيقاف (Shift_L+F2) أو إغلاق اللعبة.',
     mangoHudConsentConfirmBtn: 'موافقة وحفظ الإعداد',
     themePresetsTitle: 'قوالب المظهر الجاهزة',
+    themeTelemetryCard: 'بطاقة القياس الاحترافية',
+    themeClassicOsd: 'عرض OSD الكلاسيكي',
     themeGlass: 'زجاجي ضبابي',
     themeDark: 'داكن مطفي',
     themePureBlack: 'أسود نقي OLED',
@@ -10167,6 +10299,14 @@ const AR: LauncherTranslations = {
       net_down: 'التنزيل ↓',
       net_up: 'الرفع ↑',
     },
+  },
+  reloadPage: {
+    settingsRowTitle: 'إعادة تحميل مساحة العمل',
+    settingsRowDesc: 'تشغيل شاشة توقيع Internet For EveryOne وإعادة تحميل المشغّل بالكامل.',
+    settingsRowBtn: 'إعادة التحميل',
+    connectingLabel: 'جارٍ الاتصال',
+    syncingLabel: 'جارٍ المزامنة',
+    readyLabel: 'جاهز',
   },
 };
 

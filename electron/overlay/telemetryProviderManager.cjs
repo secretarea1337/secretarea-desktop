@@ -705,7 +705,11 @@ function createTelemetryProviderManager({
         fps: stats.fps,
         frametimeMs: stats.frametimeMs,
         fpsAvg: stats.fpsAvg,
+        fpsMax: stats.fpsMax,
+        fpsMin: stats.fpsMin,
         fps1Low: stats.fps1Low,
+        fps01Low: stats.fps01Low,
+        frametimes: stats.frametimes,
         source: 'presentmon_etw',
         reason: null,
       };
@@ -1036,20 +1040,20 @@ function createTelemetryProviderManager({
         env.USERNAME ||
         '';
       const cleanedAccount = rawAccount.replace(/[\r\n\0]/g, '').trim();
-      if (!cleanedAccount) {
+      if (!cleanedAccount || !/^[A-Za-z0-9._\\@ -]{1,128}$/.test(cleanedAccount)) {
         return {
           ok: false,
-          error: 'Unable to determine the current Windows user account.',
+          error: 'Unable to determine a valid Windows user account.',
           state: getState(),
         };
       }
 
-      const safePsLiteral = cleanedAccount.replace(/'/g, "''");
+      const accountB64 = Buffer.from(cleanedAccount, 'utf8').toString('base64');
       const elevatedPs = [
         "$ErrorActionPreference = 'Stop'",
-        `$target = '${safePsLiteral}'`,
+        `$target = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${accountB64}'))`,
         "$sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-559')",
-        "$groupName = $sid.Translate([System.Security.Principal.NTAccount]).Value.Split('\\')[-1]",
+        "$groupName = $sid.Translate([System.Text.Principal.NTAccount]).Value.Split('\\')[-1]",
         'if (Get-Command Add-LocalGroupMember -ErrorAction SilentlyContinue) {',
         "  try { Add-LocalGroupMember -SID 'S-1-5-32-559' -Member $target -ErrorAction Stop } catch {",
         "    if ($_.Exception.Message -notmatch 'already a member|1378') { throw }",

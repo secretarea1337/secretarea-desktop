@@ -158,7 +158,10 @@ function buildOverlayMetricStates({
 function compactMetricStatesMap(metricStates) {
   const out = {};
   for (const [k, v] of Object.entries(metricStates || {})) {
-    out[k] = v?.state || 'unavailable';
+    const st = v?.state;
+    if (st === 'unsupported' || st === 'permission_required' || st === 'error') {
+      out[k] = st;
+    }
   }
   return out;
 }
@@ -195,6 +198,13 @@ function pickPrimaryGpuFromSnapshot(gpus) {
   return best;
 }
 
+function compactShortName(value, maxLen = 22) {
+  const s = String(value || '').trim().replace(/\s+/g, ' ');
+  if (!s) return null;
+  if (s.length <= maxLen) return s;
+  return s.slice(0, maxLen).trim();
+}
+
 function buildOverlayTelemetryPacket({
   hwSnapshot = null,
   fpsSample = null,
@@ -213,6 +223,19 @@ function buildOverlayTelemetryPacket({
     platform,
     fpsSourceMode,
   });
+  const ftSeries =
+    fpsSample?.available && Array.isArray(fpsSample.frametimes) && fpsSample.frametimes.length > 0
+      ? fpsSample.frametimes
+          .slice(-12)
+          .map((v) => (typeof v === 'number' && Number.isFinite(v) ? Number(v.toFixed(1)) : null))
+          .filter((v) => v !== null)
+      : null;
+
+  const cpuVendor = compactShortName(hwSnapshot?.cpu?.manufacturer, 14);
+  const cpuName = compactShortName(hwSnapshot?.cpu?.brand || hwSnapshot?.cpu?.model, 22);
+  const gpuVendor = compactShortName(gpu?.manufacturer, 14);
+  const gpuName = compactShortName(gpu?.model, 22);
+
   return {
     timestamp: Date.now(),
     monitoringPaused: Boolean(monitoringPaused),
@@ -223,11 +246,17 @@ function buildOverlayTelemetryPacket({
     frametimeMs: fpsSample?.available ? fpsSample.frametimeMs : null,
     fpsAvg: fpsSample?.available ? fpsSample.fpsAvg : null,
     fps1Low: fpsSample?.available ? fpsSample.fps1Low : null,
+    ...(fpsSample?.available && typeof fpsSample.fpsMax === 'number' ? { fpsMax: fpsSample.fpsMax } : {}),
+    ...(fpsSample?.available && typeof fpsSample.fpsMin === 'number' ? { fpsMin: fpsSample.fpsMin } : {}),
+    ...(fpsSample?.available && typeof fpsSample.fps01Low === 'number' ? { fps01Low: fpsSample.fps01Low } : {}),
+    ...(ftSeries && ftSeries.length > 0 ? { ftSeries } : {}),
     fpsAvailable: Boolean(fpsSample?.available),
     fpsState: metricStates.fps.state,
     fpsReason: fpsSample?.reason || metricStates.fps.reason || null,
     fpsProviderInstalled: Boolean(providerState?.installed),
     metricStates: compactMetricStatesMap(metricStates),
+    ...(cpuVendor ? { cpuVendor } : {}),
+    ...(cpuName ? { cpuName } : {}),
     cpuUsage: typeof hwSnapshot?.cpu?.usagePercent === 'number' ? hwSnapshot.cpu.usagePercent : null,
     cpuTemp:
       typeof hwSnapshot?.cpu?.temperatureCelsius === 'number' && hwSnapshot.cpu.temperatureCelsius > 0
@@ -237,6 +266,11 @@ function buildOverlayTelemetryPacket({
       typeof hwSnapshot?.cpu?.clockSpeedGhz === 'number' && hwSnapshot.cpu.clockSpeedGhz > 0
         ? hwSnapshot.cpu.clockSpeedGhz
         : null,
+    ...(typeof hwSnapshot?.cpu?.powerWatts === 'number' && hwSnapshot.cpu.powerWatts >= 0
+      ? { cpuPowerW: hwSnapshot.cpu.powerWatts }
+      : {}),
+    ...(gpuVendor ? { gpuVendor } : {}),
+    ...(gpuName ? { gpuName } : {}),
     gpuUsage: typeof gpu?.utilizationPercent === 'number' ? gpu.utilizationPercent : null,
     gpuTemp:
       typeof gpu?.temperatureCelsius === 'number' && gpu.temperatureCelsius > 0
@@ -244,8 +278,17 @@ function buildOverlayTelemetryPacket({
         : null,
     gpuFreqMhz:
       typeof gpu?.clockSpeedMhz === 'number' && gpu.clockSpeedMhz > 0 ? gpu.clockSpeedMhz : null,
+    ...(typeof gpu?.memoryClockMhz === 'number' && gpu.memoryClockMhz > 0
+      ? { gpuMemClockMhz: gpu.memoryClockMhz }
+      : {}),
     gpuPowerW:
       typeof gpu?.powerWatts === 'number' && gpu.powerWatts >= 0 ? gpu.powerWatts : null,
+    ...(typeof gpu?.fanSpeedPercent === 'number' && gpu.fanSpeedPercent >= 0
+      ? { gpuFanPct: gpu.fanSpeedPercent }
+      : {}),
+    ...(typeof gpu?.fanSpeedRpm === 'number' && gpu.fanSpeedRpm >= 0
+      ? { gpuFanRpm: gpu.fanSpeedRpm }
+      : {}),
     vramUsedMB: typeof gpu?.vramUsedMB === 'number' ? gpu.vramUsedMB : null,
     vramTotalMB: typeof gpu?.vramTotalMB === 'number' ? gpu.vramTotalMB : null,
     ramUsedBytes: typeof hwSnapshot?.ram?.usedBytes === 'number' ? hwSnapshot.ram.usedBytes : null,
@@ -265,12 +308,24 @@ function buildOverlayTelemetryPacket({
 
 function estimateOverlayWindowSize(profile) {
   const visual = profile?.visual || {};
+  const padding = Number(visual.padding) || 10;
+  if (visual.theme === 'telemetry_card') {
+    return {
+      width: Math.max(296, 282 + padding),
+      height: visual.showDateTime !== false ? 368 : 334,
+    };
+  }
+  if (visual.theme === 'classic_osd') {
+    return {
+      width: Math.max(292, 278 + padding),
+      height: visual.showDateTime !== false ? 396 : 368,
+    };
+  }
   const enabledCount = Array.isArray(profile?.metrics)
     ? profile.metrics.filter((m) => m && m.enabled).length
     : 6;
   const isCompact = visual.layoutMode === 'compact';
   const fontSize = Number(visual.fontSize) || 12;
-  const padding = Number(visual.padding) || 10;
   const rowGap = Number(visual.rowGap) || 6;
   const cols =
     visual.columns === 1 || visual.columns === 2 || visual.columns === 3
@@ -324,6 +379,7 @@ function createOverlayManager({
   onReclaimSingleInstanceLock = null,
   onRequestRelaunchExit = null,
 } = {}) {
+  const isSupportedPlatform = platform === 'win32';
   const effectiveProviderManager =
     providerManager ||
     createTelemetryProviderManager({
@@ -362,6 +418,7 @@ function createOverlayManager({
   let lastMeasuredMainCpuPercent = 0;
 
   const overlayHtmlPath = path.join(__dirname, 'overlay.html');
+  const allowedOverlayUrl = pathToFileURL(path.resolve(overlayHtmlPath)).href;
   const overlayPreloadPath = path.join(__dirname, 'overlayPreload.cjs');
 
   function getConfigPath() {
@@ -405,7 +462,7 @@ function createOverlayManager({
   }
 
   function computeShouldDisplayOverlay() {
-    if (isQuitting || !config.enabled || !config.visible) return false;
+    if (!isSupportedPlatform || isQuitting || !config.enabled || !config.visible) return false;
     if (autoHideApp) return false;
     if (activeGame && activeGame.action === 'hide') return false;
 
@@ -421,7 +478,7 @@ function createOverlayManager({
   }
 
   function isMonitoringNeeded() {
-    if (isQuitting || !config.enabled || config.monitoringPaused) return false;
+    if (!isSupportedPlatform || isQuitting || !config.enabled || config.monitoringPaused) return false;
     if (computeShouldDisplayOverlay()) return true;
     // In desktop/both mode when enabled & not paused, monitoring stays active
     return config.behavior.mode === 'desktop' && Boolean(config.visible);
@@ -771,23 +828,6 @@ function createOverlayManager({
     }
   }
 
-  function scheduleLinuxPostShowSync() {
-    if (platform !== 'linux') return;
-    while (postShowBoundsTimers.length > 0) {
-      const t = postShowBoundsTimers.pop();
-      if (t) clearTimeout(t);
-    }
-    for (const delayMs of [60, 200]) {
-      const timer = setTimeout(() => {
-        if (isQuitting || !overlayWindow || overlayWindow.isDestroyed()) return;
-        if (!computeShouldDisplayOverlay()) return;
-        applyWindowBounds(getResolvedBoundsForProfile(getEffectiveProfile()));
-      }, delayMs);
-      if (typeof timer.unref === 'function') timer.unref();
-      postShowBoundsTimers.push(timer);
-    }
-  }
-
   function showOverlayWindowNow() {
     if (!overlayWindow || overlayWindow.isDestroyed()) return;
     const alreadyVisible =
@@ -799,9 +839,8 @@ function createOverlayManager({
         overlayWindow.show();
       }
     }
-    // Re-apply bounds AFTER mapping so X11/GTK window managers do not keep initial center placement
+    // Re-apply bounds after mapping so window placement & opacity remain exact
     applyWindowAttributes();
-    scheduleLinuxPostShowSync();
   }
 
   function destroyOverlayWindow() {
@@ -874,7 +913,6 @@ function createOverlayManager({
         }
       };
 
-      const allowedOverlayUrl = pathToFileURL(path.resolve(overlayHtmlPath)).href;
       if (overlayWindow.webContents) {
         overlayWindow.webContents.setWindowOpenHandler?.(() => ({ action: 'deny' }));
         overlayWindow.webContents.on?.('will-attach-webview', (event) => {
@@ -1265,6 +1303,17 @@ function createOverlayManager({
   function init() {
     isQuitting = false;
     loadConfigFromDisk();
+    if (!isSupportedPlatform) {
+      config = normalizeOverlayConfig({
+        ...config,
+        enabled: false,
+        monitoringPaused: false,
+      });
+      stopAllBackgroundTimers();
+      destroyOverlayWindow();
+      emitStateToMainWindow();
+      return getRuntimeState();
+    }
     reconcileRuntimeState();
     // Passive non-spawning provider check once on startup (or deferred); updates UI cleanly when complete
     void effectiveProviderManager.refreshDiscovery().then(() => {
@@ -1291,9 +1340,13 @@ function createOverlayManager({
           }
         : config.behavior,
     };
+    if (!isSupportedPlatform) {
+      merged.enabled = false;
+    }
     config = normalizeOverlayConfig(merged);
     saveConfigToDisk();
     if (
+      isSupportedPlatform &&
       typeof syncStartWithOs === 'function' &&
       config.behavior.startWithOs !== prevStartOs
     ) {
@@ -1304,6 +1357,18 @@ function createOverlayManager({
   }
 
   function setEnabled(enabled) {
+    if (!isSupportedPlatform) {
+      lastError = 'Performance Overlay is available on Windows only.';
+      config = normalizeOverlayConfig({
+        ...config,
+        enabled: false,
+        monitoringPaused: false,
+      });
+      saveConfigToDisk();
+      reconcileRuntimeState();
+      return getRuntimeState();
+    }
+    lastError = null;
     const next = Boolean(enabled);
     config = normalizeOverlayConfig({
       ...config,
@@ -1486,7 +1551,7 @@ function createOverlayManager({
   }
 
   function shouldKeepBackgroundAlive() {
-    return Boolean(!isQuitting && config.enabled);
+    return Boolean(isSupportedPlatform && !isQuitting && config.enabled);
   }
 
   function stopAllBackgroundTimers() {
@@ -1539,11 +1604,16 @@ function createOverlayManager({
   }
 
   function isOverlaySender(event) {
-    return Boolean(
-      overlayWindow &&
-        !overlayWindow.isDestroyed() &&
-        event?.sender === overlayWindow.webContents
-    );
+    if (
+      !overlayWindow ||
+      overlayWindow.isDestroyed() ||
+      event?.sender !== overlayWindow.webContents
+    ) {
+      return false;
+    }
+    const frameUrl = event?.senderFrame?.url;
+    if (typeof frameUrl !== 'string') return false;
+    return frameUrl.split('#')[0] === allowedOverlayUrl;
   }
 
   function registerIpc(ipcMain, isTrustedSender) {

@@ -26,6 +26,11 @@ const REMOVED_LEGACY_FILES = [
   'electron/hardware/hardwareDbManager.cjs',
   'electron/hardware/deepInventoryCollector.cjs',
   'electron/hardware/hardwareIntelligenceIpc.cjs',
+  'src/components/DesktopAppModal.tsx',
+  'src/components/SyncModal.tsx',
+  'src/components/deals/ApiCredentialsModal.tsx',
+  'src/workers/cpuBench.worker.ts',
+  'scripts/perfAuditBenchmark.cjs',
 ];
 
 let removedCount = 0;

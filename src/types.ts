@@ -168,33 +168,6 @@ export interface GameItem {
 
 export type SheetCatalogData = Record<SheetTabKey, GameItem[]>;
 
-export interface ReplyItem {
-  id: string;
-  author: string;
-  text: string;
-  timestamp: string;
-  reactions: {
-    like: number;
-    dislike: number;
-    love: number;
-  };
-}
-
-export interface CommentItem {
-  id: string;
-  itemId: string;
-  author: string;
-  text: string;
-  tags: string[];
-  reactions: {
-    like: number;
-    dislike: number;
-    love: number;
-  };
-  timestamp: string;
-  replies: ReplyItem[];
-}
-
 export interface ItemRequestPayload {
   id?: string;
   title: string;
@@ -1054,7 +1027,14 @@ export interface OverlayMetricConfig {
   colorOverride: string | null;
 }
 
-export type OverlayThemeId = 'glass' | 'dark' | 'pure_black' | 'light' | 'custom';
+export type OverlayThemeId =
+  | 'telemetry_card'
+  | 'classic_osd'
+  | 'glass'
+  | 'dark'
+  | 'pure_black'
+  | 'light'
+  | 'custom';
 export type OverlayFontFamily = 'mono' | 'system' | 'display' | 'inter';
 export type OverlayFontWeight = 'normal' | 'medium' | 'semibold' | 'bold';
 export type OverlayShadowIntensity = 'none' | 'subtle' | 'medium' | 'strong';
@@ -1094,6 +1074,7 @@ export interface OverlayVisualConfig {
   showMetricLabels: boolean;
   showGraphs: boolean;
   showHeader: boolean;
+  showDateTime: boolean;
   hideUnavailableMetrics: boolean;
 }
 
@@ -1260,7 +1241,11 @@ export interface OverlayFpsStatus {
   fps: number | null;
   frametimeMs: number | null;
   fpsAvg: number | null;
+  fpsMax?: number | null;
+  fpsMin?: number | null;
   fps1Low: number | null;
+  fps01Low?: number | null;
+  frametimes?: number[];
   source: string | null;
   reason: string | null;
 }

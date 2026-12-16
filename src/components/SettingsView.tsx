@@ -34,6 +34,7 @@ import {
   SpeakerHigh,
   SpeakerLow,
   SpeakerSlash,
+  SpinnerGap,
   Sun,
   Swatches,
   Wrench,
@@ -198,6 +199,7 @@ interface SettingsViewProps {
   onNavigateSection?: (section: PrimarySection) => void;
   onNotify?: (message: string, type?: 'success' | 'info' | 'error') => void;
   focusToolRequest?: { toolId: string; nonce: number } | null;
+  onReloadApp?: () => void;
 }
 
 function XboxGlyph({ className = 'w-4.5 h-4.5' }: { className?: string }) {
@@ -353,6 +355,7 @@ export function SettingsView({
   onNavigateSection,
   onNotify,
   focusToolRequest = null,
+  onReloadApp,
 }: SettingsViewProps) {
   const tr = getTranslations(settings.language);
   const t = tr.settings;
@@ -448,7 +451,7 @@ export function SettingsView({
     ? 'ps5'
     : settings.customTheme.enabled
     ? 'custom'
-    : settings.lightMode
+    : resolveEffectiveLightMode(settings, systemPrefersDark)
     ? 'light'
     : 'dark';
 
@@ -465,6 +468,9 @@ export function SettingsView({
 
   const selectQuickTheme = (mode: 'dark' | 'light' | 'ps5' | 'xbox' | 'custom') => {
     if (mode === 'light') {
+      if (settings.customTheme.enabled) {
+        onUpdateCustomTheme({ enabled: false });
+      }
       onToggleLightMode(true);
     } else if (mode === 'ps5') {
       onToggleAlwaysPs5Theme(true);
@@ -536,7 +542,9 @@ export function SettingsView({
         t.exitAppTitle,
         t.canRunItTitle,
         th.traySmartTip,
-        'startup boot autolaunch tray minimize close exit shutdown windows desktop can run it',
+        tr.reloadPage.settingsRowTitle,
+        tr.reloadPage.settingsRowDesc,
+        'startup boot autolaunch tray minimize close exit shutdown windows desktop can run it reload refresh signature internet for everyone splash',
       ]
         .join(' ')
         .toLowerCase(),
@@ -616,7 +624,7 @@ export function SettingsView({
         .join(' ')
         .toLowerCase(),
     }),
-    [t, th, tPerf, tr.customTheme.sectionTitle, tr.updateHistory, tr.notificationCenter.title]
+    [t, th, tPerf, tr.customTheme.sectionTitle, tr.updateHistory, tr.notificationCenter.title, tr.reloadPage]
   );
 
   const shouldRenderSection = (cat: Exclude<SettingsCategoryId, 'all'>): boolean => {
@@ -1226,6 +1234,33 @@ export function SettingsView({
                     </button>
                   </div>
                 </div>
+
+                {onReloadApp && (
+                  <div className="sa-ps5-subpanel p-3.5 sm:p-4 rounded-lg bg-slate-50 dark:bg-[#12171f] border border-slate-200 dark:border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-sky-500/12 border border-sky-500/25 text-[#0284c7] dark:text-[#38bdf8] flex items-center justify-center shrink-0 mt-0.5">
+                        <ArrowsClockwise className="w-4 h-4" />
+                      </span>
+                      <div className="space-y-0.5 min-w-0">
+                        <span className="block text-[13.5px] font-semibold text-slate-900 dark:text-white">
+                          {tr.reloadPage.settingsRowTitle}
+                        </span>
+                        <p className="text-[12px] text-slate-600 dark:text-[#8b9bb4] leading-relaxed">
+                          {tr.reloadPage.settingsRowDesc}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={onReloadApp}
+                      className="px-3.5 py-2 rounded-lg bg-[#0284c7]/15 hover:bg-[#0284c7]/25 border border-[#0284c7]/40 text-[#0369a1] dark:text-[#7dd3fc] text-[12px] font-semibold transition-colors shrink-0 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ArrowsClockwise className="w-3.5 h-3.5" />
+                      <span>{tr.reloadPage.settingsRowBtn}</span>
+                    </button>
+                  </div>
+                )}
 
                 {/* Full Application Shutdown */}
                 <div className="sa-ps5-subpanel p-3.5 sm:p-4 rounded-lg bg-slate-50 dark:bg-[#12171f] border border-slate-200 dark:border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2827,8 +2862,16 @@ export function SettingsView({
                         }}
                         className="sa-btn-secondary min-h-[38px] px-3.5 py-1.5 text-[12px]"
                       >
-                        <DownloadSimple className="w-4 h-4 text-[var(--sa-accent)]" />
-                        <span>{th.openUpdaterBtn}</span>
+                        {desktopUpdateState?.status === 'checking' ? (
+                          <SpinnerGap className="w-4 h-4 text-[var(--sa-accent)] animate-spin" />
+                        ) : (
+                          <DownloadSimple className="w-4 h-4 text-[var(--sa-accent)]" />
+                        )}
+                        <span>
+                          {desktopUpdateState?.status === 'checking'
+                            ? tr.updater.checkingBtn
+                            : th.openUpdaterBtn}
+                        </span>
                       </button>
                     )}
 

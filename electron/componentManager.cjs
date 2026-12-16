@@ -416,7 +416,7 @@ function createComponentManager({
     return { ok: false, error: 'Unsupported verify target.', state: getSnapshot() };
   }
 
-  async function installOrUpdate(id, { userConfirmed = false, mode = 'auto' } = {}) {
+  async function installOrUpdate(id, { userConfirmed = false, mode = 'auto', closeIfRunning = true } = {}) {
     const normalizedMode = normalizeComponentMode(mode);
     if (!COMPONENT_IDS.includes(id)) {
       return { ok: false, error: `Unknown component: ${id}`, state: getSnapshot() };
@@ -433,7 +433,10 @@ function createComponentManager({
 
     if (id === 'qbittorrent' && qbitSetupManager) {
       const before = qbitSetupManager.getState();
-      const res = await qbitSetupManager.startInstall({ userConfirmed: true });
+      const res = await qbitSetupManager.startInstall({
+        userConfirmed: true,
+        closeIfRunning: Boolean(closeIfRunning),
+      });
       const after = qbitSetupManager.getState();
       if (after?.installed && after?.stage !== 'error') {
         if (before?.installed) recentActions.qbittorrent.updated = true;
@@ -576,6 +579,7 @@ function createComponentManager({
       return installOrUpdate(opts?.id, {
         userConfirmed: Boolean(opts?.userConfirmed),
         mode: normalizeComponentMode(opts?.mode),
+        closeIfRunning: opts?.closeIfRunning !== false,
       });
     });
 

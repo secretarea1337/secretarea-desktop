@@ -733,17 +733,36 @@ html.theme-ps5 body {
 
 /* Sapphire Panels inside Home Sections, Game Pages, Requests, Extras, Studios */
 .theme-ps5 .sa-ps5-panel,
-.theme-ps5 [class*="bg-[#171d25]"],
-.theme-ps5 [class*="bg-[#141b24]"],
-.theme-ps5 [class*="bg-[#18202b]"],
-.theme-ps5 [class*="bg-[#1b222d]"],
-.theme-ps5 [class*="bg-[#141921]"],
-.theme-ps5 [class*="bg-[#12171f]"],
+.theme-ps5 [class*="bg-[#11151b]"],
 .theme-ps5 [class*="bg-[#11161d]"],
+.theme-ps5 [class*="bg-[#11161e]"],
+.theme-ps5 [class*="bg-[#12171f]"],
+.theme-ps5 [class*="bg-[#121821]"],
+.theme-ps5 [class*="bg-[#121822]"],
 .theme-ps5 [class*="bg-[#121923]"],
+.theme-ps5 [class*="bg-[#141921]"],
+.theme-ps5 [class*="bg-[#141a22]"],
+.theme-ps5 [class*="bg-[#141b24]"],
 .theme-ps5 [class*="bg-[#141c27]"],
+.theme-ps5 [class*="bg-[#151b23]"],
 .theme-ps5 [class*="bg-[#151c26]"],
-.theme-ps5 [class*="bg-[#161d28]"] {
+.theme-ps5 [class*="bg-[#151e29]"],
+.theme-ps5 [class*="bg-[#161d28]"],
+.theme-ps5 [class*="bg-[#171b2b]"],
+.theme-ps5 [class*="bg-[#171d25]"],
+.theme-ps5 [class*="bg-[#18202b]"],
+.theme-ps5 [class*="bg-[#1a222f]"],
+.theme-ps5 [class*="bg-[#1a2433]"],
+.theme-ps5 [class*="bg-[#1a2534]"],
+.theme-ps5 [class*="bg-[#1b222d]"],
+.theme-ps5 [class*="bg-[#1b2230]"],
+.theme-ps5 [class*="bg-[#1d2532]"],
+.theme-ps5 [class*="bg-[#1d2736]"],
+.theme-ps5 [class*="bg-[#1e2d3d]"],
+.theme-ps5 [class*="bg-[#1f2733]"],
+.theme-ps5 [class*="bg-[#212b3a]"],
+.theme-ps5 [class*="bg-[#232f3e]"],
+.theme-ps5 [class*="bg-[#263140]"] {
   background-image: none;
   background: linear-gradient(155deg, rgba(8, 34, 84, 0.84) 0%, rgba(3, 18, 52, 0.92) 100%);
   border-color: rgba(255, 255, 255, 0.16);
@@ -752,7 +771,29 @@ html.theme-ps5 body {
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-.theme-ps5 .sa-ps5-subpanel {
+.theme-ps5 .sa-ps5-subpanel,
+.theme-ps5 [class*="bg-[#0a0d12]"],
+.theme-ps5 [class*="bg-[#0b0f14]"],
+.theme-ps5 [class*="bg-[#0b0f16]"],
+.theme-ps5 [class*="bg-[#0b1017]"],
+.theme-ps5 [class*="bg-[#0c1219]"],
+.theme-ps5 [class*="bg-[#0d1117]"],
+.theme-ps5 [class*="bg-[#0d1219]"],
+.theme-ps5 [class*="bg-[#0d141f]"],
+.theme-ps5 [class*="bg-[#0e1319]"],
+.theme-ps5 [class*="bg-[#0e131a]"],
+.theme-ps5 [class*="bg-[#0e131b]"],
+.theme-ps5 [class*="bg-[#0e141c]"],
+.theme-ps5 [class*="bg-[#0e141d]"],
+.theme-ps5 [class*="bg-[#0e1520]"],
+.theme-ps5 [class*="bg-[#111923]"],
+.theme-ps5 [class*="bg-[#111927]"],
+.theme-ps5 [class*="bg-[#121a26]"],
+.theme-ps5 [class*="bg-[#121e2e]"],
+.theme-ps5 [class*="bg-[#122030]"],
+.theme-ps5 [class*="bg-[#131a24]"],
+.theme-ps5 [class*="bg-[#172230]"],
+.theme-ps5 [class*="bg-[#172231]"] {
   background-image: none;
   background: rgba(2, 14, 42, 0.76);
   border-color: rgba(255, 255, 255, 0.13);
@@ -1245,17 +1286,36 @@ html.theme-xbox body {
 
 /* Emerald Glass Panels across Home, Library, Requests, Settings, Extras, Studios */
 .theme-xbox .sa-ps5-panel,
-.theme-xbox [class*="bg-[#171d25]"],
-.theme-xbox [class*="bg-[#141b24]"],
-.theme-xbox [class*="bg-[#18202b]"],
-.theme-xbox [class*="bg-[#1b222d]"],
-.theme-xbox [class*="bg-[#141921]"],
-.theme-xbox [class*="bg-[#12171f]"],
+.theme-xbox [class*="bg-[#11151b]"],
 .theme-xbox [class*="bg-[#11161d]"],
+.theme-xbox [class*="bg-[#11161e]"],
+.theme-xbox [class*="bg-[#12171f]"],
+.theme-xbox [class*="bg-[#121821]"],
+.theme-xbox [class*="bg-[#121822]"],
 .theme-xbox [class*="bg-[#121923]"],
+.theme-xbox [class*="bg-[#141921]"],
+.theme-xbox [class*="bg-[#141a22]"],
+.theme-xbox [class*="bg-[#141b24]"],
 .theme-xbox [class*="bg-[#141c27]"],
+.theme-xbox [class*="bg-[#151b23]"],
 .theme-xbox [class*="bg-[#151c26]"],
-.theme-xbox [class*="bg-[#161d28]"] {
+.theme-xbox [class*="bg-[#151e29]"],
+.theme-xbox [class*="bg-[#161d28]"],
+.theme-xbox [class*="bg-[#171b2b]"],
+.theme-xbox [class*="bg-[#171d25]"],
+.theme-xbox [class*="bg-[#18202b]"],
+.theme-xbox [class*="bg-[#1a222f]"],
+.theme-xbox [class*="bg-[#1a2433]"],
+.theme-xbox [class*="bg-[#1a2534]"],
+.theme-xbox [class*="bg-[#1b222d]"],
+.theme-xbox [class*="bg-[#1b2230]"],
+.theme-xbox [class*="bg-[#1d2532]"],
+.theme-xbox [class*="bg-[#1d2736]"],
+.theme-xbox [class*="bg-[#1e2d3d]"],
+.theme-xbox [class*="bg-[#1f2733]"],
+.theme-xbox [class*="bg-[#212b3a]"],
+.theme-xbox [class*="bg-[#232f3e]"],
+.theme-xbox [class*="bg-[#263140]"] {
   background-image: none;
   background: linear-gradient(155deg, rgba(11, 32, 15, 0.88) 0%, rgba(5, 16, 8, 0.94) 100%);
   border-color: rgba(110, 231, 85, 0.2);
@@ -1264,7 +1324,29 @@ html.theme-xbox body {
     inset 0 1px 0 rgba(155, 240, 11, 0.12);
 }
 
-.theme-xbox .sa-ps5-subpanel {
+.theme-xbox .sa-ps5-subpanel,
+.theme-xbox [class*="bg-[#0a0d12]"],
+.theme-xbox [class*="bg-[#0b0f14]"],
+.theme-xbox [class*="bg-[#0b0f16]"],
+.theme-xbox [class*="bg-[#0b1017]"],
+.theme-xbox [class*="bg-[#0c1219]"],
+.theme-xbox [class*="bg-[#0d1117]"],
+.theme-xbox [class*="bg-[#0d1219]"],
+.theme-xbox [class*="bg-[#0d141f]"],
+.theme-xbox [class*="bg-[#0e1319]"],
+.theme-xbox [class*="bg-[#0e131a]"],
+.theme-xbox [class*="bg-[#0e131b]"],
+.theme-xbox [class*="bg-[#0e141c]"],
+.theme-xbox [class*="bg-[#0e141d]"],
+.theme-xbox [class*="bg-[#0e1520]"],
+.theme-xbox [class*="bg-[#111923]"],
+.theme-xbox [class*="bg-[#111927]"],
+.theme-xbox [class*="bg-[#121a26]"],
+.theme-xbox [class*="bg-[#121e2e]"],
+.theme-xbox [class*="bg-[#122030]"],
+.theme-xbox [class*="bg-[#131a24]"],
+.theme-xbox [class*="bg-[#172230]"],
+.theme-xbox [class*="bg-[#172231]"] {
   background-image: none;
   background: rgba(6, 20, 9, 0.8);
   border-color: rgba(110, 231, 85, 0.18);
@@ -1609,24 +1691,43 @@ html.theme-os-windows.dark body {
 
 .theme-os-windows.dark .sa-ps5-panel,
 .theme-os-windows.dark .sa-contain-card,
+.theme-os-windows.dark [class*="bg-[#11151b]"],
+.theme-os-windows.dark [class*="bg-[#11161e]"],
+.theme-os-windows.dark [class*="bg-[#121821]"],
+.theme-os-windows.dark [class*="bg-[#121822]"],
 .theme-os-windows.dark [class*="bg-[#141921]"],
+.theme-os-windows.dark [class*="bg-[#141a22]"],
 .theme-os-windows.dark [class*="bg-[#141a23]"],
 .theme-os-windows.dark [class*="bg-[#141b24]"],
 .theme-os-windows.dark [class*="bg-[#141b25]"],
 .theme-os-windows.dark [class*="bg-[#141c27]"],
 .theme-os-windows.dark [class*="bg-[#141c28]"],
+.theme-os-windows.dark [class*="bg-[#151b23]"],
 .theme-os-windows.dark [class*="bg-[#151b24]"],
 .theme-os-windows.dark [class*="bg-[#151c25]"],
 .theme-os-windows.dark [class*="bg-[#151c26]"],
+.theme-os-windows.dark [class*="bg-[#151e29]"],
 .theme-os-windows.dark [class*="bg-[#161c26]"],
 .theme-os-windows.dark [class*="bg-[#161d28]"],
 .theme-os-windows.dark [class*="bg-[#161e29]"],
 .theme-os-windows.dark [class*="bg-[#171a21]"],
+.theme-os-windows.dark [class*="bg-[#171b2b]"],
 .theme-os-windows.dark [class*="bg-[#171d25]"],
 .theme-os-windows.dark [class*="bg-[#171d26]"],
 .theme-os-windows.dark [class*="bg-[#171f2a]"],
 .theme-os-windows.dark [class*="bg-[#18202b]"],
-.theme-os-windows.dark [class*="bg-[#1b222d]"] {
+.theme-os-windows.dark [class*="bg-[#1a222f]"],
+.theme-os-windows.dark [class*="bg-[#1a2433]"],
+.theme-os-windows.dark [class*="bg-[#1a2534]"],
+.theme-os-windows.dark [class*="bg-[#1b222d]"],
+.theme-os-windows.dark [class*="bg-[#1b2230]"],
+.theme-os-windows.dark [class*="bg-[#1d2532]"],
+.theme-os-windows.dark [class*="bg-[#1d2736]"],
+.theme-os-windows.dark [class*="bg-[#1e2d3d]"],
+.theme-os-windows.dark [class*="bg-[#1f2733]"],
+.theme-os-windows.dark [class*="bg-[#212b3a]"],
+.theme-os-windows.dark [class*="bg-[#232f3e]"],
+.theme-os-windows.dark [class*="bg-[#263140]"] {
   background-image: none;
   background-color: rgba(23, 30, 41, 0.92);
   border-color: rgba(255, 255, 255, 0.09);
@@ -1643,7 +1744,29 @@ html.theme-os-windows.dark body {
   border-radius: 8px;
 }
 
-.theme-os-windows.dark .sa-ps5-subpanel {
+.theme-os-windows.dark .sa-ps5-subpanel,
+.theme-os-windows.dark [class*="bg-[#0a0d12]"],
+.theme-os-windows.dark [class*="bg-[#0b0f14]"],
+.theme-os-windows.dark [class*="bg-[#0b0f16]"],
+.theme-os-windows.dark [class*="bg-[#0b1017]"],
+.theme-os-windows.dark [class*="bg-[#0c1219]"],
+.theme-os-windows.dark [class*="bg-[#0d1117]"],
+.theme-os-windows.dark [class*="bg-[#0d1219]"],
+.theme-os-windows.dark [class*="bg-[#0d141f]"],
+.theme-os-windows.dark [class*="bg-[#0e1319]"],
+.theme-os-windows.dark [class*="bg-[#0e131a]"],
+.theme-os-windows.dark [class*="bg-[#0e131b]"],
+.theme-os-windows.dark [class*="bg-[#0e141c]"],
+.theme-os-windows.dark [class*="bg-[#0e141d]"],
+.theme-os-windows.dark [class*="bg-[#0e1520]"],
+.theme-os-windows.dark [class*="bg-[#111923]"],
+.theme-os-windows.dark [class*="bg-[#111927]"],
+.theme-os-windows.dark [class*="bg-[#121a26]"],
+.theme-os-windows.dark [class*="bg-[#121e2e]"],
+.theme-os-windows.dark [class*="bg-[#122030]"],
+.theme-os-windows.dark [class*="bg-[#131a24]"],
+.theme-os-windows.dark [class*="bg-[#172230]"],
+.theme-os-windows.dark [class*="bg-[#172231]"] {
   background-image: none;
   background-color: rgba(16, 22, 31, 0.9);
   border-color: rgba(255, 255, 255, 0.09);
@@ -1931,20 +2054,28 @@ html.theme-os-linux.dark body {
 
 .theme-os-linux.dark .sa-ps5-panel,
 .theme-os-linux.dark .sa-contain-card,
+.theme-os-linux.dark [class*="bg-[#11151b]"],
+.theme-os-linux.dark [class*="bg-[#11161e]"],
+.theme-os-linux.dark [class*="bg-[#121821]"],
+.theme-os-linux.dark [class*="bg-[#121822]"],
 .theme-os-linux.dark [class*="bg-[#141921]"],
+.theme-os-linux.dark [class*="bg-[#141a22]"],
 .theme-os-linux.dark [class*="bg-[#141a23]"],
 .theme-os-linux.dark [class*="bg-[#141b24]"],
 .theme-os-linux.dark [class*="bg-[#141b25]"],
 .theme-os-linux.dark [class*="bg-[#141c27]"],
 .theme-os-linux.dark [class*="bg-[#141c28]"],
 .theme-os-linux.dark [class*="bg-[#141d29]"],
+.theme-os-linux.dark [class*="bg-[#151b23]"],
 .theme-os-linux.dark [class*="bg-[#151b24]"],
 .theme-os-linux.dark [class*="bg-[#151c25]"],
 .theme-os-linux.dark [class*="bg-[#151c26]"],
+.theme-os-linux.dark [class*="bg-[#151e29]"],
 .theme-os-linux.dark [class*="bg-[#161c26]"],
 .theme-os-linux.dark [class*="bg-[#161d28]"],
 .theme-os-linux.dark [class*="bg-[#161e29]"],
 .theme-os-linux.dark [class*="bg-[#171a21]"],
+.theme-os-linux.dark [class*="bg-[#171b2b]"],
 .theme-os-linux.dark [class*="bg-[#171d25]"],
 .theme-os-linux.dark [class*="bg-[#171d26]"],
 .theme-os-linux.dark [class*="bg-[#171d27]"],
@@ -1953,12 +2084,23 @@ html.theme-os-linux.dark body {
 .theme-os-linux.dark [class*="bg-[#18202b]"],
 .theme-os-linux.dark [class*="bg-[#182230]"],
 .theme-os-linux.dark [class*="bg-[#192331]"],
+.theme-os-linux.dark [class*="bg-[#1a222f]"],
+.theme-os-linux.dark [class*="bg-[#1a2433]"],
+.theme-os-linux.dark [class*="bg-[#1a2534]"],
 .theme-os-linux.dark [class*="bg-[#1b222c]"],
 .theme-os-linux.dark [class*="bg-[#1b222d]"],
+.theme-os-linux.dark [class*="bg-[#1b2230]"],
 .theme-os-linux.dark [class*="bg-[#1b232e]"],
 .theme-os-linux.dark [class*="bg-[#1b232f]"],
 .theme-os-linux.dark [class*="bg-[#1b2838]"],
-.theme-os-linux.dark [class*="bg-[#1f2937]"] {
+.theme-os-linux.dark [class*="bg-[#1d2532]"],
+.theme-os-linux.dark [class*="bg-[#1d2736]"],
+.theme-os-linux.dark [class*="bg-[#1e2d3d]"],
+.theme-os-linux.dark [class*="bg-[#1f2733]"],
+.theme-os-linux.dark [class*="bg-[#1f2937]"],
+.theme-os-linux.dark [class*="bg-[#212b3a]"],
+.theme-os-linux.dark [class*="bg-[#232f3e]"],
+.theme-os-linux.dark [class*="bg-[#263140]"] {
   background-image: none;
   background-color: rgba(46, 52, 64, 0.94);
   border-color: rgba(216, 222, 233, 0.14);
@@ -1976,9 +2118,23 @@ html.theme-os-linux.dark body {
 }
 
 .theme-os-linux.dark .sa-ps5-subpanel,
+.theme-os-linux.dark [class*="bg-[#0a0d12]"],
 .theme-os-linux.dark [class*="bg-[#0b0e14]"],
+.theme-os-linux.dark [class*="bg-[#0b0f14]"],
+.theme-os-linux.dark [class*="bg-[#0b0f16]"],
 .theme-os-linux.dark [class*="bg-[#0b1016]"],
+.theme-os-linux.dark [class*="bg-[#0b1017]"],
+.theme-os-linux.dark [class*="bg-[#0c1219]"],
+.theme-os-linux.dark [class*="bg-[#0d1117]"],
+.theme-os-linux.dark [class*="bg-[#0d1219]"],
+.theme-os-linux.dark [class*="bg-[#0d141f]"],
+.theme-os-linux.dark [class*="bg-[#0e1319]"],
+.theme-os-linux.dark [class*="bg-[#0e131a]"],
+.theme-os-linux.dark [class*="bg-[#0e131b]"],
 .theme-os-linux.dark [class*="bg-[#0e141b]"],
+.theme-os-linux.dark [class*="bg-[#0e141c]"],
+.theme-os-linux.dark [class*="bg-[#0e141d]"],
+.theme-os-linux.dark [class*="bg-[#0e1520]"],
 .theme-os-linux.dark [class*="bg-[#0f141b]"],
 .theme-os-linux.dark [class*="bg-[#0f141c]"],
 .theme-os-linux.dark [class*="bg-[#10151c]"],
@@ -1987,12 +2143,20 @@ html.theme-os-linux.dark body {
 .theme-os-linux.dark [class*="bg-[#11161f]"],
 .theme-os-linux.dark [class*="bg-[#111722]"],
 .theme-os-linux.dark [class*="bg-[#111824]"],
+.theme-os-linux.dark [class*="bg-[#111923]"],
+.theme-os-linux.dark [class*="bg-[#111927]"],
 .theme-os-linux.dark [class*="bg-[#12171f]"],
 .theme-os-linux.dark [class*="bg-[#121923]"],
+.theme-os-linux.dark [class*="bg-[#121a26]"],
+.theme-os-linux.dark [class*="bg-[#121e2e]"],
+.theme-os-linux.dark [class*="bg-[#122030]"],
 .theme-os-linux.dark [class*="bg-[#131820]"],
 .theme-os-linux.dark [class*="bg-[#131922]"],
 .theme-os-linux.dark [class*="bg-[#131a23]"],
-.theme-os-linux.dark [class*="bg-[#131b24]"] {
+.theme-os-linux.dark [class*="bg-[#131a24]"],
+.theme-os-linux.dark [class*="bg-[#131b24]"],
+.theme-os-linux.dark [class*="bg-[#172230]"],
+.theme-os-linux.dark [class*="bg-[#172231]"] {
   background-image: none;
   background-color: rgba(59, 66, 82, 0.93);
   border-color: rgba(216, 222, 233, 0.12);
@@ -2365,20 +2529,28 @@ html.theme-os-macos.dark body {
 
 .theme-os-macos.dark .sa-ps5-panel,
 .theme-os-macos.dark .sa-contain-card,
+.theme-os-macos.dark [class*="bg-[#11151b]"],
+.theme-os-macos.dark [class*="bg-[#11161e]"],
+.theme-os-macos.dark [class*="bg-[#121821]"],
+.theme-os-macos.dark [class*="bg-[#121822]"],
 .theme-os-macos.dark [class*="bg-[#141921]"],
+.theme-os-macos.dark [class*="bg-[#141a22]"],
 .theme-os-macos.dark [class*="bg-[#141a23]"],
 .theme-os-macos.dark [class*="bg-[#141b24]"],
 .theme-os-macos.dark [class*="bg-[#141b25]"],
 .theme-os-macos.dark [class*="bg-[#141c27]"],
 .theme-os-macos.dark [class*="bg-[#141c28]"],
 .theme-os-macos.dark [class*="bg-[#141d29]"],
+.theme-os-macos.dark [class*="bg-[#151b23]"],
 .theme-os-macos.dark [class*="bg-[#151b24]"],
 .theme-os-macos.dark [class*="bg-[#151c25]"],
 .theme-os-macos.dark [class*="bg-[#151c26]"],
+.theme-os-macos.dark [class*="bg-[#151e29]"],
 .theme-os-macos.dark [class*="bg-[#161c26]"],
 .theme-os-macos.dark [class*="bg-[#161d28]"],
 .theme-os-macos.dark [class*="bg-[#161e29]"],
 .theme-os-macos.dark [class*="bg-[#171a21]"],
+.theme-os-macos.dark [class*="bg-[#171b2b]"],
 .theme-os-macos.dark [class*="bg-[#171d25]"],
 .theme-os-macos.dark [class*="bg-[#171d26]"],
 .theme-os-macos.dark [class*="bg-[#171d27]"],
@@ -2387,12 +2559,23 @@ html.theme-os-macos.dark body {
 .theme-os-macos.dark [class*="bg-[#18202b]"],
 .theme-os-macos.dark [class*="bg-[#182230]"],
 .theme-os-macos.dark [class*="bg-[#192331]"],
+.theme-os-macos.dark [class*="bg-[#1a222f]"],
+.theme-os-macos.dark [class*="bg-[#1a2433]"],
+.theme-os-macos.dark [class*="bg-[#1a2534]"],
 .theme-os-macos.dark [class*="bg-[#1b222c]"],
 .theme-os-macos.dark [class*="bg-[#1b222d]"],
+.theme-os-macos.dark [class*="bg-[#1b2230]"],
 .theme-os-macos.dark [class*="bg-[#1b232e]"],
 .theme-os-macos.dark [class*="bg-[#1b232f]"],
 .theme-os-macos.dark [class*="bg-[#1b2838]"],
-.theme-os-macos.dark [class*="bg-[#1f2937]"] {
+.theme-os-macos.dark [class*="bg-[#1d2532]"],
+.theme-os-macos.dark [class*="bg-[#1d2736]"],
+.theme-os-macos.dark [class*="bg-[#1e2d3d]"],
+.theme-os-macos.dark [class*="bg-[#1f2733]"],
+.theme-os-macos.dark [class*="bg-[#1f2937]"],
+.theme-os-macos.dark [class*="bg-[#212b3a]"],
+.theme-os-macos.dark [class*="bg-[#232f3e]"],
+.theme-os-macos.dark [class*="bg-[#263140]"] {
   background-image: none;
   background-color: rgba(21, 26, 62, 0.88);
   border-color: rgba(255, 255, 255, 0.16);
@@ -2410,9 +2593,23 @@ html.theme-os-macos.dark body {
 }
 
 .theme-os-macos.dark .sa-ps5-subpanel,
+.theme-os-macos.dark [class*="bg-[#0a0d12]"],
 .theme-os-macos.dark [class*="bg-[#0b0e14]"],
+.theme-os-macos.dark [class*="bg-[#0b0f14]"],
+.theme-os-macos.dark [class*="bg-[#0b0f16]"],
 .theme-os-macos.dark [class*="bg-[#0b1016]"],
+.theme-os-macos.dark [class*="bg-[#0b1017]"],
+.theme-os-macos.dark [class*="bg-[#0c1219]"],
+.theme-os-macos.dark [class*="bg-[#0d1117]"],
+.theme-os-macos.dark [class*="bg-[#0d1219]"],
+.theme-os-macos.dark [class*="bg-[#0d141f]"],
+.theme-os-macos.dark [class*="bg-[#0e1319]"],
+.theme-os-macos.dark [class*="bg-[#0e131a]"],
+.theme-os-macos.dark [class*="bg-[#0e131b]"],
 .theme-os-macos.dark [class*="bg-[#0e141b]"],
+.theme-os-macos.dark [class*="bg-[#0e141c]"],
+.theme-os-macos.dark [class*="bg-[#0e141d]"],
+.theme-os-macos.dark [class*="bg-[#0e1520]"],
 .theme-os-macos.dark [class*="bg-[#0f141b]"],
 .theme-os-macos.dark [class*="bg-[#0f141c]"],
 .theme-os-macos.dark [class*="bg-[#10151c]"],
@@ -2421,12 +2618,20 @@ html.theme-os-macos.dark body {
 .theme-os-macos.dark [class*="bg-[#11161f]"],
 .theme-os-macos.dark [class*="bg-[#111722]"],
 .theme-os-macos.dark [class*="bg-[#111824]"],
+.theme-os-macos.dark [class*="bg-[#111923]"],
+.theme-os-macos.dark [class*="bg-[#111927]"],
 .theme-os-macos.dark [class*="bg-[#12171f]"],
 .theme-os-macos.dark [class*="bg-[#121923]"],
+.theme-os-macos.dark [class*="bg-[#121a26]"],
+.theme-os-macos.dark [class*="bg-[#121e2e]"],
+.theme-os-macos.dark [class*="bg-[#122030]"],
 .theme-os-macos.dark [class*="bg-[#131820]"],
 .theme-os-macos.dark [class*="bg-[#131922]"],
 .theme-os-macos.dark [class*="bg-[#131a23]"],
-.theme-os-macos.dark [class*="bg-[#131b24]"] {
+.theme-os-macos.dark [class*="bg-[#131a24]"],
+.theme-os-macos.dark [class*="bg-[#131b24]"],
+.theme-os-macos.dark [class*="bg-[#172230]"],
+.theme-os-macos.dark [class*="bg-[#172231]"] {
   background-image: none;
   background-color: rgba(28, 34, 80, 0.85);
   border-color: rgba(255, 255, 255, 0.14);
@@ -2682,22 +2887,41 @@ html.theme-custom:not(.theme-ps5):not(.theme-xbox) .sa-ps5-modal-header {
 /* Custom surfaces in Dark Mode (covers all panel hex tokens across views) */
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) .sa-ps5-panel,
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) .sa-contain-card,
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#11151b]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#11161e]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#121821]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#121822]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#141921]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#141a22]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#141a23]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#141b24]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#141b25]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#141c27]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#151b23]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#151c25]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#151c26]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#151e29]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#161c26]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#161e29]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#171b2b]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#171d25]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#171d26]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#171f2a]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#18202b]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1a222f]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1a2433]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1a2534]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1b222d]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1b2230]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1b2838]"],
-html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1f2937]"] {
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1d2532]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1d2736]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1e2d3d]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1f2733]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1f2937]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#212b3a]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#232f3e]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#263140]"] {
   background-image: none;
   background-color: var(--sa-bg-surface);
   border-color: var(--sa-border-subtle);
@@ -2705,9 +2929,23 @@ html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#1f2937]"] {
 }
 
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) .sa-ps5-subpanel,
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0a0d12]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0a0f16]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0b0e14]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0b0f14]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0b0f16]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0b1017]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0c1219]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0d1117]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0d1219]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0d141f]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0e1319]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0e131a]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0e131b]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0e141b]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0e141c]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0e141d]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0e1520]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0f141b]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#0f141c]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#10151c]"],
@@ -2715,9 +2953,17 @@ html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#10161e]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#11161d]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#11161f]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#111824]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#111923]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#111927]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#12171f]"],
 html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#121923]"],
-html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#131922]"] {
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#121a26]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#121e2e]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#122030]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#131922]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#131a24]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#172230]"],
+html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#172231]"] {
   background-image: none;
   background-color: var(--sa-bg-subsurface);
   border-color: var(--sa-border-subtle);
@@ -2727,7 +2973,9 @@ html.theme-custom:not(.theme-ps5):not(.theme-xbox) [class*="bg-[#131922]"] {
 /* Daylight (Light) Mode Panels & Subpanels in Custom Theme */
 html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) .sa-ps5-panel,
 html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) .sa-contain-card,
-html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) main [class~="bg-white"] {
+html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) .sa-game-card,
+html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) main [class~="bg-white"],
+html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) [role="dialog"] [class~="bg-white"] {
   background-image: none;
   background-color: var(--sa-bg-surface);
   border-color: var(--sa-border-subtle);
@@ -2735,7 +2983,8 @@ html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) main [class~="bg-w
 }
 
 html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) .sa-ps5-subpanel,
-html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) main [class~="bg-slate-50"] {
+html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) main [class~="bg-slate-50"],
+html.theme-custom:not(.dark):not(.theme-ps5):not(.theme-xbox) [role="dialog"] [class~="bg-slate-50"] {
   background-image: none;
   background-color: var(--sa-bg-subsurface);
   border-color: var(--sa-border-subtle);
@@ -3710,3 +3959,35 @@ html.sa-perf-eco .sa-app-shell::before,
 html.sa-perf-eco .sa-app-shell::after {
   will-change: auto !important;
 }
+
+@keyframes bootLogoSheen {
+  0% { transform: translate3d(-140%, 0, 0) skewX(-18deg); }
+  65%, 100% { transform: translate3d(240%, 0, 0) skewX(-18deg); }
+}
+.animate-boot-sheen {
+  animation: bootLogoSheen 1.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-boot-sheen {
+    animation: none !important;
+  }
+}
+
+.sa-titlebar-drag {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.sa-titlebar-nodrag,
+.sa-titlebar-drag button,
+.sa-titlebar-drag a,
+.sa-titlebar-drag input,
+.sa-titlebar-drag select,
+.sa-titlebar-drag textarea,
+.sa-titlebar-drag [role="button"] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+

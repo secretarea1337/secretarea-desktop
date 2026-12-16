@@ -1,8 +1,6 @@
 import type {
-  CommentItem,
   ItemRequestPayload,
   RawSheetRow,
-  ReplyItem,
   SheetCatalogData,
   SheetTabKey,
 } from '../types';
@@ -19,7 +17,6 @@ export const DEFAULT_GAS_URL =
 
 const GAS_URL_STORAGE_KEY = 'secretarea_gas_url';
 const OFFLINE_MODE_SENTINEL = '__OFFLINE__';
-const COMMENTS_STORAGE_KEY = 'secretarea_local_comments';
 const FAVORITES_STORAGE_KEY = 'secretarea_favorites';
 const REQUESTS_STORAGE_KEY = 'secretarea_requests';
 
@@ -106,11 +103,12 @@ export function loadLocalRequests(): ItemRequestPayload[] {
   }
 }
 
-export function saveLocalRequest(req: ItemRequestPayload): ItemRequestPayload[] {
+function saveLocalRequest(req: ItemRequestPayload): ItemRequestPayload[] {
   const existing = loadLocalRequests();
   const next = [
     {
       ...req,
+      image: sanitizeUrlSafe(req.image),
       id: req.id || `req-${Date.now()}`,
       timestamp: req.timestamp || new Date().toISOString(),
     },
@@ -122,23 +120,6 @@ export function saveLocalRequest(req: ItemRequestPayload): ItemRequestPayload[] 
     // ignore
   }
   return next;
-}
-
-function getAllLocalCommentsMap(): Record<string, CommentItem[]> {
-  try {
-    const raw = localStorage.getItem(COMMENTS_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveAllLocalCommentsMap(map: Record<string, CommentItem[]>): void {
-  try {
-    localStorage.setItem(COMMENTS_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore
-  }
 }
 
 function hasAnyCellValue(row: RawSheetRow | null | undefined): boolean {
@@ -281,170 +262,6 @@ export async function loadCachedCatalog(): Promise<SheetCatalogData | null> {
   }
 }
 
-export async function fetchComments(itemId: string, gasUrl?: string): Promise<CommentItem[]> {
-  const localMap = getAllLocalCommentsMap();
-  const localForItem = localMap[itemId] || [];
-
-  if (!gasUrl || !isValidHttpsEndpoint(gasUrl)) {
-    return localForItem;
-  }
-
-  try {
-    const sep = gasUrl.includes('?') ? '&' : '?';
-    const res = await fetch(
-      `${gasUrl.trim()}${sep}action=getComments&itemId=${encodeURIComponent(itemId)}`,
-      { method: 'GET', redirect: 'follow' }
-    );
-    if (!res.ok) return localForItem;
-    const data = (await res.json()) as { comments?: CommentItem[] };
-    if (Array.isArray(data.comments)) {
-      return data.comments;
-    }
-    return localForItem;
-  } catch {
-    return localForItem;
-  }
-}
-
-async function postToGas(gasUrl: string, payload: Record<string, unknown>): Promise<boolean> {
-  if (!isValidHttpsEndpoint(gasUrl)) return false;
-  const res = await fetch(gasUrl.trim(), {
-    method: 'POST',
-    redirect: 'follow',
-    headers: {
-      'Content-Type': 'text/plain;charset=utf-8',
-    },
-    body: JSON.stringify(payload),
-  });
-  return res.ok;
-}
-
-export async function addComment(
-  itemId: string,
-  author: string,
-  text: string,
-  tags: string[],
-  gasUrl?: string
-): Promise<CommentItem> {
-  const comment: CommentItem = {
-    id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    itemId,
-    author: author.trim() || 'Anonymous',
-    text: text.trim(),
-    tags,
-    reactions: { like: 0, dislike: 0, love: 0 },
-    timestamp: new Date().toISOString(),
-    replies: [],
-  };
-
-  const map = getAllLocalCommentsMap();
-  map[itemId] = [comment, ...(map[itemId] || [])];
-  saveAllLocalCommentsMap(map);
-
-  if (gasUrl && gasUrl.trim()) {
-    try {
-      await postToGas(gasUrl, {
-        action: 'addComment',
-        comment,
-      });
-    } catch {
-      // already persisted locally
-    }
-  }
-
-  return comment;
-}
-
-export async function addReply(
-  itemId: string,
-  commentId: string,
-  author: string,
-  text: string,
-  gasUrl?: string
-): Promise<ReplyItem> {
-  const reply: ReplyItem = {
-    id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    author: author.trim() || 'Anonymous',
-    text: text.trim(),
-    timestamp: new Date().toISOString(),
-    reactions: { like: 0, dislike: 0, love: 0 },
-  };
-
-  const map = getAllLocalCommentsMap();
-  const list = map[itemId] || [];
-  map[itemId] = list.map((c) =>
-    c.id === commentId ? { ...c, replies: [...(c.replies || []), reply] } : c
-  );
-  saveAllLocalCommentsMap(map);
-
-  if (gasUrl && gasUrl.trim()) {
-    try {
-      await postToGas(gasUrl, {
-        action: 'addReply',
-        commentId,
-        reply,
-      });
-    } catch {
-      // local state kept
-    }
-  }
-
-  return reply;
-}
-
-export async function reactComment(
-  itemId: string,
-  commentId: string,
-  type: 'like' | 'dislike' | 'love',
-  replyId?: string,
-  gasUrl?: string
-): Promise<CommentItem[]> {
-  const map = getAllLocalCommentsMap();
-  const list = map[itemId] || [];
-  map[itemId] = list.map((c) => {
-    if (c.id !== commentId) return c;
-    if (!replyId) {
-      return {
-        ...c,
-        reactions: {
-          ...c.reactions,
-          [type]: (c.reactions?.[type] || 0) + 1,
-        },
-      };
-    }
-    return {
-      ...c,
-      replies: (c.replies || []).map((r) =>
-        r.id === replyId
-          ? {
-              ...r,
-              reactions: {
-                ...r.reactions,
-                [type]: (r.reactions?.[type] || 0) + 1,
-              },
-            }
-          : r
-      ),
-    };
-  });
-  saveAllLocalCommentsMap(map);
-
-  if (gasUrl && gasUrl.trim()) {
-    try {
-      await postToGas(gasUrl, {
-        action: 'reactComment',
-        commentId,
-        replyId,
-        type,
-      });
-    } catch {
-      // local updated
-    }
-  }
-
-  return map[itemId];
-}
-
 export async function fetchRequestsFromGas(gasUrl?: string): Promise<ItemRequestPayload[]> {
   const localRequests = loadLocalRequests();
   if (!gasUrl || !isValidHttpsEndpoint(gasUrl) || (typeof navigator !== 'undefined' && !navigator.onLine)) {
@@ -503,7 +320,13 @@ export async function fetchRequestsFromGas(gasUrl?: string): Promise<ItemRequest
 function sanitizeUrlSafe(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
-  return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
+  if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function submitItemRequest(
@@ -511,6 +334,7 @@ export async function submitItemRequest(
   gasUrl?: string
 ): Promise<{ syncedToSheet: boolean; requests: ItemRequestPayload[] }> {
   const timestamp = payload.timestamp || new Date().toISOString();
+  const safeImage = sanitizeUrlSafe(payload.image);
   let syncedToSheet = false;
 
   const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
@@ -528,7 +352,7 @@ export async function submitItemRequest(
           sheet: 'requests',
           title: payload.title,
           category: payload.category,
-          image: payload.image || '',
+          image: safeImage || '',
           message: payload.message,
           timestamp,
         }),
@@ -541,6 +365,7 @@ export async function submitItemRequest(
 
   const requests = saveLocalRequest({
     ...payload,
+    image: safeImage,
     timestamp,
     syncedToSheet,
   });

@@ -821,6 +821,15 @@ export function ToolsHubSection({
                 >
                   <DownloadSimple className="w-3.5 h-3.5" />
                   <span>{t.torrentManageSetupBtn}</span>
+                  {(qbitSetupState?.actionNeeded === 'update_available' ||
+                    qbitSetupState?.actionNeeded === 'close_required_for_update') && (
+                    <span
+                      dir="ltr"
+                      className="ms-1 font-mono-tabular text-[10.5px] opacity-90"
+                    >
+                      · {qbitSetupState.latestRelease?.version ? `v${qbitSetupState.latestRelease.version}` : tr.updater.categoryFeature}
+                    </span>
+                  )}
                 </button>
               )}
               <ToggleSwitch

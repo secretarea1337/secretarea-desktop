@@ -27,6 +27,7 @@ interface NavbarProps {
   compactNavbar?: boolean;
   language?: AppLanguage;
   activeDownloadsCount?: number;
+  showOverlayNav?: boolean;
 }
 
 function MiniSpinWheelIcon({ sizeClass = 'w-8 h-8' }: { sizeClass?: string }) {
@@ -81,6 +82,7 @@ export const Navbar = memo(function Navbar({
   compactNavbar = false,
   language = 'en',
   activeDownloadsCount = 0,
+  showOverlayNav = true,
 }: NavbarProps) {
   const [logoError, setLogoError] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -94,6 +96,7 @@ export const Navbar = memo(function Navbar({
   const isMacDefault = isDefaultTheme && activeOsTheme === 'macos';
   const customActiveNavStyle = customThemeEnabled
     ? {
+        backgroundImage: 'none',
         backgroundColor: 'var(--sa-accent)',
         borderColor: 'var(--sa-secondary)',
         color: 'var(--sa-accent-fg)',
@@ -128,7 +131,7 @@ export const Navbar = memo(function Navbar({
       count: activeDownloadsCount > 0 ? activeDownloadsCount : undefined,
     },
     { id: 'hardware', label: t.nav.hardwareMonitor, icon: Cpu },
-    { id: 'overlay', label: t.nav.overlay, icon: Gauge },
+    ...(showOverlayNav ? [{ id: 'overlay' as const, label: t.nav.overlay, icon: Gauge }] : []),
     { id: 'settings', label: t.nav.settings, icon: Gear },
   ];
 
@@ -347,7 +350,11 @@ export const Navbar = memo(function Navbar({
                     {typeof item.count === 'number' && !compactNavbar && (
                       <span
                         className={`font-mono-tabular text-[11px] font-bold ${
-                          isActive ? 'text-white/95' : 'text-[#0066cc] dark:text-[#38bdf8]'
+                          isActive
+                            ? customThemeEnabled
+                              ? 'text-current opacity-95'
+                              : 'text-white/95'
+                            : 'text-[#0066cc] dark:text-[#38bdf8]'
                         }`}
                       >
                         ({item.count})
@@ -405,6 +412,7 @@ export const Navbar = memo(function Navbar({
                     {!compactNavbar && <span>{item.label}</span>}
                     {typeof item.count === 'number' && !compactNavbar && (
                       <span
+                        style={isActive && customThemeEnabled ? { color: 'var(--sa-accent)' } : undefined}
                         className={`font-mono-tabular text-[11.5px] font-bold ${
                           isLinuxDefault
                             ? 'text-[#4c6f9c] dark:text-[#88c0d0]'

@@ -91,12 +91,24 @@ export function RequestsView({
     setIsSubmitting(true);
     setStatusNotice(null);
 
+    let validatedImage: string | undefined;
+    if (image.trim()) {
+      try {
+        const parsed = new URL(image.trim());
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          validatedImage = parsed.toString();
+        }
+      } catch {
+        validatedImage = undefined;
+      }
+    }
+
     try {
       const result = await submitItemRequest(
         {
           title: title.trim(),
           category,
-          image: image.trim() || undefined,
+          image: validatedImage,
           message: message.trim(),
         },
         gasUrl
@@ -445,6 +457,8 @@ export function RequestsView({
                   width="310"
                   height="350"
                   scrolling="no"
+                  referrerPolicy="no-referrer"
+                  sandbox="allow-scripts allow-forms allow-popups allow-same-origin"
                   className="border-0 w-[310px] max-w-full h-[350px] block rounded-lg"
                 />
               </div>

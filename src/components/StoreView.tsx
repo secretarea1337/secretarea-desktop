@@ -1085,13 +1085,24 @@ export const StoreView = memo(function StoreView({
   const fallbackFeatured = featuredGames[0] || games[0];
 
   if (!fallbackFeatured) {
+    if (isCatalogLoading) {
+      return (
+        <div className="flex-1 min-w-0 h-full overflow-hidden bg-gradient-to-b from-slate-50 via-[#f4f6f9] to-slate-100 dark:from-[#1a2330] dark:via-[#151b24] dark:to-[#10141b]">
+          <div className="h-[58vh] min-h-[340px] w-full bg-slate-200/70 dark:bg-white/[0.04] animate-pulse border-b border-slate-200/80 dark:border-white/[0.06]" />
+          <div className="max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 py-8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div
+                key={i}
+                className="aspect-[3/4] rounded-xl bg-slate-200/70 dark:bg-white/[0.04] animate-pulse border border-slate-200/70 dark:border-white/[0.06]"
+              />
+            ))}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="flex-1 flex items-center justify-center bg-[#f4f6f9] text-slate-600 dark:bg-[#1b222c] dark:text-[#8b9bb4]">
-        {isCatalogLoading ? (
-          <div className="w-7 h-7 border-2 border-[#1a9fff] border-t-transparent rounded-full animate-spin" />
-        ) : (
-          t.noCatalogLoaded
-        )}
+        {t.noCatalogLoaded}
       </div>
     );
   }

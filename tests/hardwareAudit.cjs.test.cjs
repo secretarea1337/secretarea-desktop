@@ -205,3 +205,55 @@ test('HardwareMonitor collectSnapshot handles non-empty GPU controller lists on 
   }
 });
 
+test('All-series NVIDIA & AMD GPU capability detection + 10-col memory clock CSV + LHM sensor bundle', () => {
+  const { buildNvidiaProfile } = require('../electron/hardware/nvidiaAdapter.cjs');
+  const { buildAmdProfile } = require('../electron/hardware/amdAdapter.cjs');
+
+  // Legacy & Modern NVIDIA GPUs
+  const gtx970 = buildNvidiaProfile({ gpu: { id: 'nv-0', model: 'NVIDIA GeForce GTX 970' }, extendedInfo: { driverVersion: '551.86' } });
+  assert.match(gtx970.architecture, /Maxwell/);
+  assert.equal(gtx970.driverVersion, '551.86');
+
+  const rtx4090 = buildNvidiaProfile({ gpu: { id: 'nv-1', model: 'NVIDIA GeForce RTX 4090' }, extendedInfo: { driverVersion: '572.16' } });
+  assert.match(rtx4090.architecture, /Ada Lovelace/);
+  assert.ok(rtx4090.features.some((f) => f.id === 'nvidia-dlss-fg' && f.hardwareSupported));
+  assert.ok(rtx4090.features.some((f) => f.id === 'nvidia-smooth-motion' && f.hardwareSupported));
+
+  const rtx5090 = buildNvidiaProfile({ gpu: { id: 'nv-2', model: 'NVIDIA GeForce RTX 5090' }, extendedInfo: { driverVersion: '572.83' } });
+  assert.match(rtx5090.architecture, /Blackwell/);
+  assert.ok(rtx5090.features.some((f) => f.id === 'nvidia-dlss-mfg' && f.hardwareSupported));
+  assert.ok(rtx5090.features.some((f) => f.id === 'nvidia-reflex' && f.hardwareSupported));
+
+  // Legacy & Modern AMD GPUs
+  const rx580 = buildAmdProfile({ gpu: { id: 'amd-0', model: 'AMD Radeon RX 580' } });
+  assert.match(rx580.architecture || '', /Polaris/);
+
+  const rx9070xt = buildAmdProfile({ gpu: { id: 'amd-1', model: 'AMD Radeon RX 9070 XT' } });
+  assert.match(rx9070xt.architecture || '', /RDNA 4/);
+  assert.ok(rx9070xt.features.some((f) => f.id === 'amd-fsr-fg' && f.hardwareSupported));
+  assert.ok(rx9070xt.features.some((f) => f.id === 'amd-afmf' && f.hardwareSupported));
+  assert.ok(rx9070xt.features.some((f) => f.id === 'amd-fsr-ray-regen' && f.hardwareSupported));
+
+  // 10-col nvidia-smi CSV with memory clock
+  const parsedSmi10 = parseNvidiaSmiCsv('0, NVIDIA GeForce RTX 4080, 96, 52, 11496, 16384, 2850, 64, 263.0, 11202');
+  assert.equal(parsedSmi10.length, 1);
+  assert.equal(parsedSmi10[0].memoryClockMhz, 11202);
+  assert.equal(parsedSmi10[0].clockSpeedMhz, 2850);
+
+  // LibreHardwareMonitor sensor bundle extraction
+  const lhmSensors = [
+    { SensorType: 'Temperature', Name: 'CPU Package', Identifier: '/amdcpu/0/temperature/0', Value: 64.5 },
+    { SensorType: 'Temperature', Name: 'GPU Core', Identifier: '/gpu-nvidia/0/temperature/0', Value: 55.2 },
+    { SensorType: 'Fan', Name: 'GPU Fan 1', Identifier: '/gpu-nvidia/0/fan/0', Value: 1470 },
+    { SensorType: 'Power', Name: 'CPU Package', Identifier: '/amdcpu/0/power/0', Value: 68.4 },
+    { SensorType: 'Clock', Name: 'GPU Memory', Identifier: '/gpu-nvidia/0/clock/4', Value: 11202 },
+  ];
+  const parsedLhm = extractWindowsSensorReadings(lhmSensors, null);
+  assert.equal(parsedLhm.cpuTempC, 64.5);
+  assert.equal(parsedLhm.cpuPowerWatts, 68.4);
+  assert.equal(parsedLhm.gpuSensorsByVendor.NVIDIA.temperatureCelsius, 55.2);
+  assert.equal(parsedLhm.gpuSensorsByVendor.NVIDIA.fanSpeedRpm, 1470);
+  assert.equal(parsedLhm.gpuSensorsByVendor.NVIDIA.memoryClockMhz, 11202);
+});
+
+

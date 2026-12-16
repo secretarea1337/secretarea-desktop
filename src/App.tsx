@@ -5,6 +5,7 @@ import {
   WarningCircle,
   WifiHigh,
   WifiSlash,
+  X,
 } from '@phosphor-icons/react';
 import {
   fetchCatalogFromGas,
@@ -52,6 +53,12 @@ import { Navbar } from './components/Navbar';
 import { StoreView } from './components/StoreView';
 import { NotificationCenterDrawer } from './components/NotificationCenterDrawer';
 import type { OnboardingThemeChoice } from './components/FirstLaunchOnboarding';
+import { AppBootLoader } from './components/reload/AppBootLoader';
+import {
+  markReloadCompleted,
+  setReloadSoundMuted,
+  wasRecentlyReloaded,
+} from './components/reload/reloadAudio';
 
 const LibrarySidebar = lazy(() =>
   import('./components/LibrarySidebar').then((m) => ({ default: m.LibrarySidebar }))
@@ -386,6 +393,10 @@ export default function App() {
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
+  const [reloadMode, setReloadMode] = useState<'boot' | 'manual' | null>(() =>
+    wasRecentlyReloaded(6000) ? null : 'boot'
+  );
 
   const updaterBridge = useMemo(() => getDesktopUpdaterBridge(), []);
   const windowBridge = useMemo(() => getDesktopWindowBridge(), []);
@@ -448,6 +459,7 @@ export default function App() {
   const [readNotificationIds, setReadNotificationIds] = useState<Set<string>>(() => new Set());
   const hasSeededReadIdsRef = useRef(false);
   const isDesktopApp = Boolean(settingsBridge || qbitSetupBridge || downloadsBridge);
+  const showOverlayNav = !isDesktopApp || runtimePlatform === 'win32';
   const [resolvedAppVersion, setResolvedAppVersion] = useState<string>(() =>
     getAppVersionString()
   );
@@ -853,9 +865,16 @@ export default function App() {
     };
   }, [hardwareMonitorBridge]);
 
-  // Sync Performance Overlay state from lightweight background service
+  // Redirect away from Overlay if non-Windows desktop runtime
   useEffect(() => {
-    if (!overlayBridge) return;
+    if (!showOverlayNav && activeSection === 'overlay') {
+      setActiveSection('hardware');
+    }
+  }, [showOverlayNav, activeSection]);
+
+  // Sync Performance Overlay state from lightweight background service (Windows only)
+  useEffect(() => {
+    if (!overlayBridge || !showOverlayNav) return;
     let active = true;
     void overlayBridge.getState().then((state) => {
       if (active && state) setOverlayRuntimeState(state);
@@ -867,7 +886,7 @@ export default function App() {
       active = false;
       unsubscribe();
     };
-  }, [overlayBridge]);
+  }, [overlayBridge, showOverlayNav]);
 
   // Sync unified ComponentManager snapshot (qBittorrent, aria2)
   useEffect(() => {
@@ -976,11 +995,146 @@ export default function App() {
   }, [updaterBridge]);
 
   const handleCheckForUpdates = useCallback(() => {
-    if (!updaterBridge) return;
-    void updaterBridge.checkForUpdates().then((nextState) => {
-      if (nextState) setDesktopUpdateState(nextState);
-    });
-  }, [updaterBridge]);
+    const checkingAt = new Date().toISOString();
+    setDesktopUpdateState((prev) => ({
+      status: 'checking',
+      currentVersion: prev?.currentVersion || resolvedAppVersion,
+      availableVersion: prev?.availableVersion || null,
+      releaseName: prev?.releaseName || null,
+      releaseNotes: prev?.releaseNotes || null,
+      releaseDate: prev?.releaseDate || null,
+      progress: null,
+      error: null,
+      isManualCheck: true,
+      postponed: false,
+      lastCheckedAt: checkingAt,
+      autoUpdateSupported: Boolean(updaterBridge),
+      manualDownloadUrl:
+        prev?.manualDownloadUrl ||
+        'https://github.com/secretarea1337/secretarea-desktop/releases/latest',
+      linuxPackageType: prev?.linuxPackageType || null,
+    }));
+
+    if (updaterBridge) {
+      void updaterBridge
+        .checkForUpdates()
+        .then((nextState) => {
+          if (nextState) {
+            setDesktopUpdateState(nextState);
+          } else {
+            setDesktopUpdateState((prev) => ({
+              status: 'error',
+              currentVersion: prev?.currentVersion || resolvedAppVersion,
+              availableVersion: null,
+              releaseName: null,
+              releaseNotes: null,
+              releaseDate: null,
+              progress: null,
+              error: 'Desktop updater IPC did not return a response.',
+              isManualCheck: true,
+              postponed: false,
+              lastCheckedAt: new Date().toISOString(),
+              autoUpdateSupported: true,
+              manualDownloadUrl:
+                'https://github.com/secretarea1337/secretarea-desktop/releases/latest',
+            }));
+          }
+        })
+        .catch((err) => {
+          setDesktopUpdateState((prev) => ({
+            status: 'error',
+            currentVersion: prev?.currentVersion || resolvedAppVersion,
+            availableVersion: null,
+            releaseName: null,
+            releaseNotes: null,
+            releaseDate: null,
+            progress: null,
+            error: err instanceof Error ? err.message : 'Unable to check for updates.',
+            isManualCheck: true,
+            postponed: false,
+            lastCheckedAt: new Date().toISOString(),
+            autoUpdateSupported: true,
+            manualDownloadUrl:
+              'https://github.com/secretarea1337/secretarea-desktop/releases/latest',
+          }));
+        });
+      return;
+    }
+
+    // Web preview fallback: query public GitHub Releases directly
+    void fetch('https://api.github.com/repos/secretarea1337/secretarea-desktop/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    })
+      .then(async (res) => {
+        const nowIso = new Date().toISOString();
+        if (res.status === 404) {
+          setDesktopUpdateState({
+            status: 'not-available',
+            currentVersion: resolvedAppVersion,
+            availableVersion: null,
+            releaseName: null,
+            releaseNotes: null,
+            releaseDate: null,
+            progress: null,
+            error: null,
+            isManualCheck: true,
+            postponed: false,
+            lastCheckedAt: nowIso,
+            autoUpdateSupported: false,
+            manualDownloadUrl:
+              'https://github.com/secretarea1337/secretarea-desktop/releases/latest',
+          });
+          return;
+        }
+        if (!res.ok) {
+          throw new Error(`Update check failed (HTTP ${res.status}).`);
+        }
+        const release = (await res.json()) as {
+          tag_name?: string;
+          name?: string;
+          body?: string;
+          published_at?: string;
+          html_url?: string;
+        };
+        const latestVersion = String(release.tag_name || '').replace(/^v/i, '').trim();
+        const isNewer = Boolean(latestVersion && latestVersion !== resolvedAppVersion);
+        setDesktopUpdateState({
+          status: isNewer ? 'available' : 'not-available',
+          currentVersion: resolvedAppVersion,
+          availableVersion: isNewer ? latestVersion : null,
+          releaseName: isNewer ? release.name || release.tag_name || null : null,
+          releaseNotes: isNewer ? release.body || null : null,
+          releaseDate: isNewer ? release.published_at || null : null,
+          progress: null,
+          error: null,
+          isManualCheck: true,
+          postponed: false,
+          lastCheckedAt: nowIso,
+          autoUpdateSupported: false,
+          manualDownloadUrl:
+            release.html_url ||
+            'https://github.com/secretarea1337/secretarea-desktop/releases/latest',
+        });
+      })
+      .catch((err) => {
+        setDesktopUpdateState({
+          status: 'error',
+          currentVersion: resolvedAppVersion,
+          availableVersion: null,
+          releaseName: null,
+          releaseNotes: null,
+          releaseDate: null,
+          progress: null,
+          error: err instanceof Error ? err.message : 'Unable to check for updates.',
+          isManualCheck: true,
+          postponed: false,
+          lastCheckedAt: new Date().toISOString(),
+          autoUpdateSupported: false,
+          manualDownloadUrl:
+            'https://github.com/secretarea1337/secretarea-desktop/releases/latest',
+        });
+      });
+  }, [updaterBridge, resolvedAppVersion]);
 
   const handleDownloadUpdate = useCallback(() => {
     if (!updaterBridge) return;
@@ -1212,19 +1366,26 @@ export default function App() {
     hasSoundVolume,
   ]);
 
-  // Sync native Fullscreen changes without altering the active launcher theme
+  // Sync native Fullscreen & Maximize window state without altering the active launcher theme
   useEffect(() => {
     if (windowBridge) {
       let active = true;
       void windowBridge.isFullscreen().then((flag) => {
         if (active) setIsFullscreen(flag);
       });
-      const unsubscribe = windowBridge.onFullscreenChange((flag) => {
+      void windowBridge.isMaximized?.().then((flag) => {
+        if (active) setIsMaximized(Boolean(flag));
+      });
+      const unsubscribeFs = windowBridge.onFullscreenChange((flag) => {
         setIsFullscreen(flag);
+      });
+      const unsubscribeMax = windowBridge.onMaximizeChange?.((flag) => {
+        setIsMaximized(Boolean(flag));
       });
       return () => {
         active = false;
-        unsubscribe();
+        unsubscribeFs();
+        unsubscribeMax?.();
       };
     }
 
@@ -1294,6 +1455,20 @@ export default function App() {
       setIsFullscreen(false);
     }
   }, [isFullscreen, windowBridge]);
+
+  const handleMinimizeWindow = useCallback(() => {
+    void windowBridge?.minimize?.();
+  }, [windowBridge]);
+
+  const handleToggleMaximizeWindow = useCallback(() => {
+    void windowBridge?.toggleMaximize?.().then((flag) => {
+      if (typeof flag === 'boolean') setIsMaximized(flag);
+    });
+  }, [windowBridge]);
+
+  const handleCloseWindow = useCallback(() => {
+    void windowBridge?.close?.();
+  }, [windowBridge]);
 
   // Allow Escape key to exit fullscreen when no modal is open
   useEffect(() => {
@@ -2039,13 +2214,34 @@ export default function App() {
   }, [qbitSetupBridge]);
 
   const handleStartQbitInstall = useCallback(
-    async (userConfirmed: boolean) => {
+    async (userConfirmed: boolean, opts?: { closeIfRunning?: boolean }) => {
       if (!qbitSetupBridge) return;
-      const next = await qbitSetupBridge.startInstall(userConfirmed);
+      const next = await qbitSetupBridge.startInstall(userConfirmed, opts);
       if (next) setQbitSetupState(next);
+      if (downloadsBridge) {
+        const refreshed = await downloadsBridge.getState().catch(() => null);
+        if (refreshed) setDownloadSnapshot(refreshed);
+      }
+      if (componentBridge) {
+        const refreshedComp = await componentBridge.getState().catch(() => null);
+        if (refreshedComp) setComponentSnapshot(refreshedComp);
+      }
     },
-    [qbitSetupBridge]
+    [qbitSetupBridge, downloadsBridge, componentBridge]
   );
+
+  const handleStopQbitSetupClient = useCallback(async () => {
+    if (!qbitSetupBridge?.stopClient) return;
+    const res = await qbitSetupBridge.stopClient();
+    if (res?.state) setQbitSetupState(res.state);
+    if (!res?.ok && res?.error) {
+      notify(res.error, 'error');
+    }
+    if (downloadsBridge) {
+      const refreshed = await downloadsBridge.getState().catch(() => null);
+      if (refreshed) setDownloadSnapshot(refreshed);
+    }
+  }, [qbitSetupBridge, downloadsBridge, notify]);
 
   const handleLaunchQbitClient = useCallback(async () => {
     if (!qbitSetupBridge) return;
@@ -2320,6 +2516,10 @@ export default function App() {
   const handleSelectOnboardingTheme = useCallback(
     (choice: OnboardingThemeChoice) => {
       if (choice === 'light') {
+        setLauncherSettings((prev) => ({
+          ...prev,
+          customTheme: { ...prev.customTheme, enabled: false },
+        }));
         handleToggleLightMode(true);
       } else if (choice === 'ps5') {
         handleToggleAlwaysPs5Theme(true);
@@ -2489,9 +2689,10 @@ export default function App() {
     [applyCatalogDiffSilently]
   );
 
-  // Hydrate catalog from verified live IndexedDB cache immediately; lazy-load bundled fallback snapshot only if cache is empty
+  // Hydrate catalog from verified live IndexedDB cache immediately; pre-warm bundled snapshot in parallel so zero spinner flashes after boot
   useEffect(() => {
     let cancelled = false;
+    const defaultSnapshotPromise = loadDefaultCatalogSnapshot();
     void loadCachedCatalog()
       .then(async (cached) => {
         if (cancelled) return;
@@ -2503,7 +2704,7 @@ export default function App() {
           return;
         }
         if (!hasCompletedLiveSyncRef.current || catalogRef.current.game.length === 0) {
-          const fallback = await loadDefaultCatalogSnapshot();
+          const fallback = await defaultSnapshotPromise;
           if (cancelled || (hasCompletedLiveSyncRef.current && catalogRef.current.game.length > 0)) return;
           setCatalogDataSource((prev) => (prev === 'loading' ? 'fallback' : prev));
           applyCatalogDiffSilently(fallback, false);
@@ -3056,64 +3257,186 @@ export default function App() {
     ]
   );
 
+  const triggerDesktopReload = useCallback(() => {
+    setReloadMode('manual');
+  }, []);
+
+  const handleCompleteBootLoader = useCallback(() => {
+    if (reloadMode === 'manual') {
+      markReloadCompleted();
+      if (windowBridge?.reloadMainWindow) {
+        void windowBridge.reloadMainWindow().catch(() => {
+          window.location.reload();
+        });
+        return;
+      }
+      if (typeof window !== 'undefined') {
+        window.location.reload();
+      }
+      return;
+    }
+    setReloadMode(null);
+  }, [reloadMode, windowBridge]);
+
+  useEffect(() => {
+    setReloadSoundMuted(!effectiveSoundEnabled);
+  }, [effectiveSoundEnabled]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isReloadHotkey =
+        (e.key === 'F5' && !e.shiftKey) ||
+        ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r');
+      if (!isReloadHotkey) return;
+      e.preventDefault();
+      triggerDesktopReload();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [triggerDesktopReload]);
+
+  const bootLoaderNode = (
+    <AppBootLoader
+      isOpen={reloadMode !== null}
+      appName="SecretArea"
+      signature="Internet For EveryOne"
+      logoSrc="./img/logo01.png"
+      soundEnabled={effectiveSoundEnabled}
+      soundVolume={launcherSettings.soundVolume}
+      reducedMotion={
+        effectivePerformance.disableHeavyAnimations ||
+        launcherSettings.animationMode === 'reduced'
+      }
+      isReady={
+        reloadMode === 'manual'
+          ? true
+          : !isCatalogHydrating && onboardingPhase !== 'checking'
+      }
+      onComplete={handleCompleteBootLoader}
+      labels={{
+        connectingLabel: t.reloadPage.connectingLabel,
+        syncingLabel: t.reloadPage.syncingLabel,
+        readyLabel: t.reloadPage.readyLabel,
+      }}
+    />
+  );
+
+  const compactDesktopWindowHeader =
+    isDesktopApp && windowBridge && runtimePlatform !== 'darwin' ? (
+      <div
+        onDoubleClick={handleToggleMaximizeWindow}
+        className="sa-titlebar-drag h-9 shrink-0 px-3 bg-[var(--sa-bg-surface-solid)] border-b border-[var(--sa-border-subtle)] flex items-center justify-between gap-3 select-none"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <img src="./img/logo01.png" alt="SecretArea" className="w-4 h-4 object-contain shrink-0" />
+          <span className="font-display font-bold text-[12px] tracking-tight text-[var(--sa-text-primary)] truncate">
+            SecretArea
+          </span>
+        </div>
+        <div className="sa-titlebar-nodrag flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleMinimizeWindow}
+            title={t.topbar.minimizeWindow}
+            aria-label={t.topbar.minimizeWindow}
+            className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/75 dark:text-[#9fb0c7] dark:hover:text-white dark:hover:bg-white/[0.1] transition-colors cursor-pointer"
+          >
+            <span className="block w-3 h-0.5 bg-current rounded-full" />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleMaximizeWindow}
+            title={isMaximized ? t.topbar.restoreWindow : t.topbar.maximizeWindow}
+            aria-label={isMaximized ? t.topbar.restoreWindow : t.topbar.maximizeWindow}
+            className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/75 dark:text-[#9fb0c7] dark:hover:text-white dark:hover:bg-white/[0.1] transition-colors cursor-pointer"
+          >
+            <span className="block w-2.5 h-2.5 border-[1.5px] border-current rounded-[2px]" />
+          </button>
+          <button
+            type="button"
+            onClick={handleCloseWindow}
+            title={t.topbar.closeWindow}
+            aria-label={t.topbar.closeWindow}
+            className="p-1.5 rounded-md text-slate-500 hover:text-white hover:bg-rose-500 dark:text-[#9fb0c7] dark:hover:text-white dark:hover:bg-rose-500/90 transition-colors cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   if (onboardingPhase === 'checking') {
     return (
-      <div className="sa-app-shell h-dvh w-full flex items-center justify-center bg-[var(--sa-bg-canvas)] text-[var(--sa-text-primary)]">
-        <div className="w-9 h-9 rounded-full border-2 border-[var(--sa-accent)] border-t-transparent animate-spin" />
-      </div>
+      <>
+        <div className="sa-app-shell h-dvh w-full flex flex-col bg-[var(--sa-bg-canvas)] text-[var(--sa-text-primary)]">
+          {compactDesktopWindowHeader}
+          <div className="flex-1 flex items-center justify-center">
+            {reloadMode === null && (
+              <div className="w-9 h-9 rounded-full border-2 border-[var(--sa-accent)] border-t-transparent animate-spin" />
+            )}
+          </div>
+        </div>
+        {bootLoaderNode}
+      </>
     );
   }
 
   if (onboardingPhase === 'active') {
     return (
       <>
-        <Suspense fallback={<div className="sa-app-shell h-dvh w-full bg-[var(--sa-bg-canvas)]" />}>
-          <FirstLaunchOnboarding
-            isDesktopApp={isDesktopApp}
-            desktopVersion={desktopUpdateState?.currentVersion || resolvedAppVersion}
-            settings={launcherSettings}
-            activeTheme={activeTheme}
-            activeOsTheme={activeOsTheme}
-            setupState={qbitSetupState}
-            torrentConfig={downloadSnapshot.torrentConfig}
-            torrentConnected={downloadSnapshot.torrentConnected}
-            componentSnapshot={componentSnapshot}
-            onSelectTheme={handleSelectOnboardingTheme}
-            onUpdateCustomTheme={handleUpdateCustomTheme}
-            onResetCustomTheme={handleResetCustomTheme}
-            onChangeLanguage={handleChangeLanguage}
-            onRecheckQbit={handleRecheckQbitSetup}
-            onStartQbitInstall={handleStartQbitInstall}
-            onLaunchQbitClient={handleLaunchQbitClient}
-            onOpenOfficialQbitDownload={handleOpenOfficialQbitDownload}
-            onGenerateQbitPassword={handleGenerateQbitPassword}
-            onSaveAndVerifyWebUi={handleSaveAndVerifyQbitWebUi}
-            onCheckComponent={handleCheckComponent}
-            onInstallComponent={handleInstallOrUpdateComponent}
-            onRepairComponent={handleRepairComponent}
-            onVerifyComponent={handleVerifyComponent}
-            onSkipComponent={handleSkipComponent}
-            onCancelComponent={handleCancelComponent}
-            onOpenComponentOfficial={handleOpenComponentOfficial}
-            onCompleteOnboarding={handleCompleteOnboarding}
-          />
-        </Suspense>
+        <div className="sa-app-shell h-dvh w-full flex flex-col overflow-hidden bg-[var(--sa-bg-canvas)] text-[var(--sa-text-primary)]">
+          {compactDesktopWindowHeader}
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <Suspense fallback={<div className="sa-app-shell h-full w-full bg-[var(--sa-bg-canvas)]" />}>
+              <FirstLaunchOnboarding
+                isDesktopApp={isDesktopApp}
+                desktopVersion={desktopUpdateState?.currentVersion || resolvedAppVersion}
+                settings={launcherSettings}
+                activeTheme={activeTheme}
+                activeOsTheme={activeOsTheme}
+                setupState={qbitSetupState}
+                torrentConfig={downloadSnapshot.torrentConfig}
+                torrentConnected={downloadSnapshot.torrentConnected}
+                componentSnapshot={componentSnapshot}
+                onSelectTheme={handleSelectOnboardingTheme}
+                onUpdateCustomTheme={handleUpdateCustomTheme}
+                onResetCustomTheme={handleResetCustomTheme}
+                onChangeLanguage={handleChangeLanguage}
+                onRecheckQbit={handleRecheckQbitSetup}
+                onStartQbitInstall={handleStartQbitInstall}
+                onLaunchQbitClient={handleLaunchQbitClient}
+                onOpenOfficialQbitDownload={handleOpenOfficialQbitDownload}
+                onGenerateQbitPassword={handleGenerateQbitPassword}
+                onSaveAndVerifyWebUi={handleSaveAndVerifyQbitWebUi}
+                onCheckComponent={handleCheckComponent}
+                onInstallComponent={handleInstallOrUpdateComponent}
+                onRepairComponent={handleRepairComponent}
+                onVerifyComponent={handleVerifyComponent}
+                onSkipComponent={handleSkipComponent}
+                onCancelComponent={handleCancelComponent}
+                onOpenComponentOfficial={handleOpenComponentOfficial}
+                onCompleteOnboarding={handleCompleteOnboarding}
+              />
+            </Suspense>
+          </div>
+        </div>
         <CustomCursorOverlay
           enabled={launcherSettings.customCursorEnabled}
           activeTheme={activeTheme}
           activeOsTheme={activeOsTheme}
           customAccent={customCursorAccent}
         />
+        {bootLoaderNode}
       </>
     );
   }
 
   const shouldMountUpdaterModal =
-    Boolean(updaterBridge) &&
-    (isUpdaterModalOpen ||
-      desktopUpdateState?.status === 'available' ||
-      desktopUpdateState?.status === 'downloading' ||
-      desktopUpdateState?.status === 'downloaded');
+    isUpdaterModalOpen ||
+    desktopUpdateState?.status === 'available' ||
+    desktopUpdateState?.status === 'downloading' ||
+    desktopUpdateState?.status === 'downloaded';
 
   return (
     <div className="sa-app-shell h-dvh w-full overflow-hidden flex flex-col bg-[var(--sa-bg-canvas)] text-[var(--sa-text-primary)]">
@@ -3130,13 +3453,20 @@ export default function App() {
         onToggleFullscreen={handleToggleFullscreen}
         desktopVersion={desktopUpdateState?.currentVersion || resolvedAppVersion}
         updateBadgeStatus={updateBadgeStatus}
-        onOpenUpdates={updaterBridge ? handleOpenUpdaterModal : undefined}
+        onOpenUpdates={handleOpenUpdaterModal}
         onOpenUpdateHistory={handleOpenUpdateHistoryModal}
         unreadNotificationsCount={unreadNotificationsCount}
         isNotificationCenterOpen={isNotificationCenterOpen}
         onOpenNotifications={handleToggleNotificationCenter}
         hardwareSnapshot={hardwareSnapshot}
         language={launcherSettings.language}
+        showOverlayNav={showOverlayNav}
+        isDesktopApp={isDesktopApp}
+        runtimePlatform={runtimePlatform}
+        isMaximized={isMaximized}
+        onMinimizeWindow={handleMinimizeWindow}
+        onToggleMaximizeWindow={handleToggleMaximizeWindow}
+        onCloseWindow={handleCloseWindow}
       />
 
       <Navbar
@@ -3149,6 +3479,7 @@ export default function App() {
         compactNavbar={launcherSettings.compactNavbar}
         language={launcherSettings.language}
         activeDownloadsCount={activeDownloadsCount}
+        showOverlayNav={showOverlayNav}
       />
 
       {catalog.maintenance.some(
@@ -3362,11 +3693,11 @@ export default function App() {
               language={launcherSettings.language}
               snapshot={hardwareSnapshot}
               effectivePerformance={effectivePerformance}
-              onOpenOverlay={() => setActiveSection('overlay')}
+              onOpenOverlay={showOverlayNav ? () => setActiveSection('overlay') : undefined}
             />
           )}
 
-          {activeSection === 'overlay' && (
+          {showOverlayNav && activeSection === 'overlay' && (
             <PerformanceOverlayView
               isDesktopApp={isDesktopApp}
               language={launcherSettings.language}
@@ -3374,6 +3705,7 @@ export default function App() {
               runtimeState={overlayRuntimeState}
               onUpdateRuntimeState={setOverlayRuntimeState}
               onSyncStartWithOs={handleToggleStartWithComputer}
+              onOpenHardwareMonitor={() => setActiveSection('hardware')}
               onNotify={notify}
             />
           )}
@@ -3463,6 +3795,7 @@ export default function App() {
               onNavigateSection={setActiveSection}
               onNotify={notify}
               focusToolRequest={settingsFocusToolRequest}
+              onReloadApp={triggerDesktopReload}
             />
           )}
         </Suspense>
@@ -3517,6 +3850,7 @@ export default function App() {
         {shouldMountUpdaterModal && (
           <DesktopUpdaterModal
             isOpen={isUpdaterModalOpen}
+            isDesktopApp={Boolean(updaterBridge)}
             activeTheme={activeTheme}
             language={launcherSettings.language}
             state={desktopUpdateState}
@@ -3553,16 +3887,12 @@ export default function App() {
               setIsUpdateHistoryOpen(false);
               setIsJustUpdatedOpen(false);
             }}
-            onCheckForUpdates={
-              updaterBridge
-                ? () => {
-                    setIsUpdateHistoryOpen(false);
-                    setIsJustUpdatedOpen(false);
-                    setIsUpdaterModalOpen(true);
-                    handleCheckForUpdates();
-                  }
-                : undefined
-            }
+            onCheckForUpdates={() => {
+              setIsUpdateHistoryOpen(false);
+              setIsJustUpdatedOpen(false);
+              setIsUpdaterModalOpen(true);
+              handleCheckForUpdates();
+            }}
           />
         )}
 
@@ -3594,6 +3924,7 @@ export default function App() {
             onDismissFirstLaunch={handleDismissQbitSetup}
             onRecheck={handleRecheckQbitSetup}
             onStartInstall={handleStartQbitInstall}
+            onStopClient={handleStopQbitSetupClient}
             onLaunchClient={handleLaunchQbitClient}
             onOpenOfficialDownload={handleOpenOfficialQbitDownload}
             onGeneratePassword={handleGenerateQbitPassword}
@@ -3686,6 +4017,7 @@ export default function App() {
         activeOsTheme={activeOsTheme}
         customAccent={customCursorAccent}
       />
+      {bootLoaderNode}
     </div>
   );
 }

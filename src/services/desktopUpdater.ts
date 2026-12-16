@@ -68,10 +68,16 @@ export interface SecretAreaUpdaterBridge {
   onStateChange: (callback: (state: DesktopUpdateState) => void) => () => void;
 }
 
-interface SecretAreaWindowBridge {
+export interface SecretAreaWindowBridge {
   isFullscreen: () => Promise<boolean>;
   setFullscreen: (flag: boolean) => Promise<boolean>;
+  isMaximized?: () => Promise<boolean>;
+  minimize?: () => Promise<boolean>;
+  toggleMaximize?: () => Promise<boolean>;
+  close?: () => Promise<boolean>;
+  reloadMainWindow?: () => Promise<boolean>;
   onFullscreenChange: (callback: (isFullscreen: boolean) => void) => () => void;
+  onMaximizeChange?: (callback: (isMaximized: boolean) => void) => () => void;
 }
 
 export interface DesktopSystemSpecsPayload {

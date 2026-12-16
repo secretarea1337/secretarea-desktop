@@ -36,6 +36,10 @@ body {
   --ov-cols: 1;
 }
 
+.is-hidden {
+  display: none !important;
+}
+
 .overlay-card {
   width: 100%;
   min-height: 100%;
@@ -57,6 +61,23 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.overlay-card[data-theme='telemetry_card'] {
+  background: rgba(20, 21, 23, 0.95);
+  border-color: rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  padding: 12px 13px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.overlay-card[data-theme='classic_osd'] {
+  background: rgba(15, 20, 28, 0.72);
+  border-color: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  padding: 7px 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
+}
+
 .overlay-card.is-interactive {
   cursor: grab;
 }
@@ -73,7 +94,7 @@ body {
   padding-bottom: 4px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 0.82em;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
 }
 
 .overlay-card[data-theme='light'] .overlay-header {
@@ -90,6 +111,14 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.overlay-clock {
+  color: var(--ov-muted);
+  font-size: 0.92em;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .overlay-status {
@@ -181,4 +210,356 @@ body {
 .overlay-card[data-layout='compact'] .metric-row {
   justify-content: flex-start;
   gap: 5px;
+}
+
+/* =====================================================================
+   RICH THEME SHARED LIVE CLOCK STRIP
+   ===================================================================== */
+.overlay-rich {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.ov-dt-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #9ca3af;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-dt-strip .ov-dt-state {
+  font-weight: 700;
+  color: #9ef075;
+  text-transform: uppercase;
+}
+
+.ov-dt-strip .ov-dt-state.is-paused {
+  color: #eab308;
+}
+
+/* =====================================================================
+   THEME 1: TELEMETRY_CARD (Screenshot-Matched Rounded Dark Charcoal Card)
+   ===================================================================== */
+.ov-card-telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  color: #ffffff;
+}
+
+.ov-tc-top {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.ov-tc-fps-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.ov-tc-fps-val {
+  font-size: 36px;
+  line-height: 1;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+.ov-tc-fps-val.is-na {
+  font-size: 20px;
+  color: #9ca3af;
+}
+
+.ov-tc-divider {
+  width: 78%;
+  height: 3px;
+  border-radius: 999px;
+  background: #ffffff;
+  margin: 5px 0 4px;
+}
+
+.ov-tc-ft-val {
+  font-size: 28px;
+  line-height: 1.04;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ov-tc-ft-val.is-na {
+  font-size: 16px;
+  color: #9ca3af;
+}
+
+.ov-tc-ft-label {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: #d1d5db;
+  margin-top: 2px;
+}
+
+.ov-tc-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ov-tc-bar-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 6px;
+}
+
+.ov-tc-bar-lbl {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e5e7eb;
+  line-height: 1.1;
+}
+
+.ov-tc-bar-track {
+  width: 100%;
+  height: 12px;
+  background: #d1d5db;
+  overflow: hidden;
+  border-radius: 1px;
+}
+
+.ov-tc-bar-fill {
+  height: 100%;
+  width: 0%;
+  transition: width 160ms ease;
+}
+
+.ov-tc-bar-val {
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: right;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.ov-tc-ram {
+  position: relative;
+  width: 100%;
+  height: 26px;
+  border-radius: 3px;
+  background: #5c3b21;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 9px;
+}
+
+.ov-tc-ram-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: #d98a4a;
+  transition: width 180ms ease;
+}
+
+.ov-tc-ram-text {
+  position: relative;
+  z-index: 1;
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.01em;
+}
+
+.ov-tc-proc {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.ov-tc-proc-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.ov-tc-vendor {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-tc-vendor.is-cpu {
+  color: #ef3340;
+}
+
+.ov-tc-vendor.is-gpu {
+  color: #9ef075;
+}
+
+.ov-tc-temp {
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.05;
+  margin-top: 2px;
+}
+
+.ov-tc-temp.is-cpu {
+  color: #eab308;
+}
+
+.ov-tc-temp.is-gpu {
+  color: #ffffff;
+}
+
+.ov-tc-proc-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ov-tc-load-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ov-tc-load-lbl {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f3f4f6;
+}
+
+.ov-tc-load-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ov-tc-hist-canvas {
+  display: block;
+  width: 100%;
+  height: 28px;
+}
+
+/* =====================================================================
+   THEME 2: CLASSIC_OSD (Screenshot-Matched Monospace RTSS/Afterburner Style)
+   ===================================================================== */
+.ov-card-classic {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-co-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5px;
+}
+
+.ov-co-row {
+  display: grid;
+  grid-template-columns: 92px 78px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px;
+  font-size: 13.5px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.ov-co-lbl-gpu {
+  color: #22c55e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-co-lbl-cpu {
+  color: #38bdf8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-co-lbl-fps {
+  color: #f87171;
+  white-space: nowrap;
+}
+
+.ov-co-val-yellow {
+  color: #facc15;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ov-co-val-white {
+  color: #ffffff;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ov-co-unit {
+  font-size: 9px;
+  font-weight: 700;
+  margin-left: 1px;
+  vertical-align: super;
+}
+
+.ov-co-unit-fps {
+  font-size: 9px;
+  font-weight: 800;
+  color: #22c55e;
+  margin-left: 2px;
+  vertical-align: super;
+}
+
+.ov-co-ft-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 2px;
+}
+
+.ov-co-ft-lbl {
+  color: #f87171;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.ov-co-ft-ms {
+  color: #f87171;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.ov-co-wave-canvas {
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin-top: 2px;
 }

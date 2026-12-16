@@ -54,6 +54,8 @@ import {
 } from '../../services/overlayService';
 import { OverlayLivePreview } from './OverlayLivePreview';
 
+import { selectPrimaryGpu } from '../../services/hardwareMonitor';
+
 interface PerformanceOverlayViewProps {
   isDesktopApp: boolean;
   language: AppLanguage;
@@ -61,6 +63,7 @@ interface PerformanceOverlayViewProps {
   runtimeState: OverlayRuntimeState | null;
   onUpdateRuntimeState?: (next: OverlayRuntimeState) => void;
   onSyncStartWithOs?: (enabled: boolean) => Promise<void> | void;
+  onOpenHardwareMonitor?: () => void;
   onNotify?: (message: string, type?: 'success' | 'info' | 'error') => void;
 }
 
@@ -93,6 +96,7 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
   runtimeState,
   onUpdateRuntimeState,
   onSyncStartWithOs,
+  onOpenHardwareMonitor,
   onNotify,
 }: PerformanceOverlayViewProps) {
   const t = getTranslations(language).overlay;
@@ -149,7 +153,46 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
     message: string;
     tone: 'info' | 'success' | 'error';
   } | null>(null);
+  const [liveClockDisplay, setLiveClockDisplay] = useState<string>(() => {
+    const now = new Date();
+    return `${now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: '2-digit', year: 'numeric' })} · ${now.toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  });
   const providerSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const tick = () => {
+      const now = new Date();
+      setLiveClockDisplay(
+        `${now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: '2-digit', year: 'numeric' })} · ${now.toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+      );
+    };
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const primaryGpu = useMemo(
+    () => selectPrimaryGpu(hardwareSnapshot?.gpus),
+    [hardwareSnapshot?.gpus]
+  );
+
+  const primaryGpuCapabilities = useMemo(() => {
+    const list = hardwareSnapshot?.capabilities?.gpuTechnologies || [];
+    if (list.length === 0) return null;
+    if (primaryGpu) {
+      const matched = list.find(
+        (cap) => cap.gpuId === primaryGpu.id || (primaryGpu.model && cap.model === primaryGpu.model)
+      );
+      if (matched) return matched;
+    }
+    return list.find((cap) => !cap.isIntegrated) || list[0];
+  }, [hardwareSnapshot?.capabilities?.gpuTechnologies, primaryGpu]);
+
+  const supportedFeaturesCount = useMemo(() => {
+    if (!primaryGpuCapabilities?.features) return 0;
+    return primaryGpuCapabilities.features.filter(
+      (f) => f.hardwareSupported || f.status === 'active' || f.status === 'supported'
+    ).length;
+  }, [primaryGpuCapabilities]);
 
   const hasEnabledFpsMetrics = useMemo(
     () =>
@@ -507,7 +550,12 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
   };
 
   const handleCheckProviders = async () => {
-    if (!hasDesktopOverlay || !bridge?.checkProviders) return;
+    if (!hasDesktopOverlay || !bridge?.checkProviders) {
+      const msg = t.webPreviewBannerDesc;
+      setProviderFeedback({ message: msg, tone: 'info' });
+      onNotify?.(msg, 'info');
+      return;
+    }
     setIsProviderBusy(true);
     setProviderFeedback(null);
     try {
@@ -516,26 +564,32 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
         onUpdateRuntimeState?.(next);
         const p = next.providerState;
         if (p) {
+          const checkedAt = p.lastCheckedAt
+            ? ` (${new Date(p.lastCheckedAt).toLocaleTimeString()})`
+            : '';
           if (p.permissionState === 'live') {
-            const msg = p.permissionReason || t.providerCheckLiveMsg;
+            const msg = `${p.permissionReason || t.providerCheckLiveMsg}${checkedAt}`;
             setProviderFeedback({ message: msg, tone: 'success' });
             onNotify?.(msg, 'success');
           } else if (p.permissionState === 'permission_required') {
-            const msg =
-              p.providerId === 'presentmon'
-                ? t.providerCheckPermRequiredMsg
-                : p.permissionReason || t.providerCheckPermRequiredMsg;
+            const detail = p.permissionReason || t.providerCheckPermRequiredMsg;
+            const msg = `${detail}${checkedAt}`;
             setProviderFeedback({ message: msg, tone: 'info' });
             onNotify?.(msg, 'info');
           } else if (!p.installed && p.providerId !== 'macos_native') {
-            const msg = p.permissionReason || t.providerCheckNotInstalledMsg;
+            const msg = `${p.permissionReason || t.providerCheckNotInstalledMsg}${checkedAt}`;
             setProviderFeedback({ message: msg, tone: 'info' });
             onNotify?.(msg, 'info');
-          } else if (p.permissionReason) {
-            setProviderFeedback({ message: p.permissionReason, tone: 'info' });
-            onNotify?.(p.permissionReason, 'info');
+          } else {
+            const msg = `${p.permissionReason || t.providerCheckLiveMsg}${checkedAt}`;
+            setProviderFeedback({ message: msg, tone: 'info' });
+            onNotify?.(msg, 'info');
           }
         }
+      } else {
+        const msg = 'Provider status check returned no update.';
+        setProviderFeedback({ message: msg, tone: 'info' });
+        onNotify?.(msg, 'info');
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to verify telemetry provider';
@@ -707,6 +761,9 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                 <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-tight">
                   {t.pageTitle}
                 </h1>
+                <span className="px-2 py-0.5 rounded-md border border-sky-300/60 dark:border-sky-400/30 bg-sky-500/10 text-[10.5px] font-bold tracking-wide text-[#0284c7] dark:text-[#38bdf8] whitespace-nowrap shrink-0">
+                  {t.windowsOnlyBadge}
+                </span>
                 <span aria-hidden="true" className="text-slate-300 dark:text-white/20">
                   ·
                 </span>
@@ -962,87 +1019,157 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
             </div>
           </div>
 
+          {/* Smart Telemetry & GPU Summary Strip */}
+          <div className="pt-3 border-t border-slate-200/80 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3 text-[12px]">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-500 dark:text-[#8b9bb4] font-medium">
+                  {t.liveClockLabel}:
+                </span>
+                <span dir="ltr" className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
+                  {liveClockDisplay}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-slate-500 dark:text-[#8b9bb4] font-medium">
+                  {t.detectedGpuLabel}:
+                </span>
+                <span dir="ltr" className="font-semibold text-slate-900 dark:text-white truncate max-w-[260px]">
+                  {primaryGpu?.model || primaryGpuCapabilities?.model || '--'}
+                </span>
+                {primaryGpuCapabilities?.architecture && (
+                  <span dir="ltr" className="text-[11px] font-mono-tabular text-[#0284c7] dark:text-[#38bdf8]">
+                    ({primaryGpuCapabilities.architecture})
+                  </span>
+                )}
+              </div>
+              {primaryGpuCapabilities?.driverVersion && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-slate-500 dark:text-[#8b9bb4] font-medium">
+                    {t.driverLabel}:
+                  </span>
+                  <span dir="ltr" className="font-mono-tabular font-semibold text-slate-800 dark:text-slate-200">
+                    {primaryGpuCapabilities.driverVersion}
+                  </span>
+                </div>
+              )}
+              {supportedFeaturesCount > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-[#34d399] text-[11px] font-semibold whitespace-nowrap">
+                  {supportedFeaturesCount} {t.capabilitiesCountLabel}
+                </span>
+              )}
+            </div>
+            {onOpenHardwareMonitor && (
+              <button
+                type="button"
+                onClick={onOpenHardwareMonitor}
+                className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer shrink-0"
+              >
+                <Desktop className="w-3.5 h-3.5" />
+                <span>{t.openHardwareMonitorBtn}</span>
+              </button>
+            )}
+          </div>
+
           {hasDesktopOverlay &&
             hasEnabledFpsMetrics &&
             !effectiveState.fpsStatus.available &&
             effectiveState.providerState &&
             config.behavior.fpsSourceMode !== 'disabled' && (
-              <div className="pt-3 border-t border-slate-200/80 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3 text-[12px]">
-                <div className="flex items-start gap-2 min-w-0 flex-1">
-                  <WarningCircle
-                    className={`w-4 h-4 shrink-0 mt-0.5 ${
-                      effectiveState.providerState.permissionState === 'permission_required'
-                        ? 'text-amber-500'
-                        : 'text-[#0284c7] dark:text-[#38bdf8]'
-                    }`}
-                  />
-                  <div className="min-w-0">
-                    <span className="font-semibold text-slate-900 dark:text-white me-2">
-                      {t.providerSectionTitle}: {effectiveState.providerState.providerName}
-                    </span>
-                    {effectiveState.activeGame?.gameTitle && (
-                      <span dir="ltr" className="font-mono-tabular text-[11.5px] font-semibold text-emerald-600 dark:text-[#34d399] me-2">
-                        [{effectiveState.activeGame.gameTitle} · PID {effectiveState.activeGame.pid}]
+              <div className="pt-3 border-t border-slate-200/80 dark:border-white/[0.06] space-y-2 text-[12px]">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <WarningCircle
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        effectiveState.providerState.permissionState === 'permission_required'
+                          ? 'text-amber-500'
+                          : 'text-[#0284c7] dark:text-[#38bdf8]'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <span className="font-semibold text-slate-900 dark:text-white me-2">
+                        {t.providerSectionTitle}: {effectiveState.providerState.providerName}
                       </span>
+                      {effectiveState.activeGame?.gameTitle && (
+                        <span dir="ltr" className="font-mono-tabular text-[11.5px] font-semibold text-emerald-600 dark:text-[#34d399] me-2">
+                          [{effectiveState.activeGame.gameTitle} · PID {effectiveState.activeGame.pid}]
+                        </span>
+                      )}
+                      <span className="text-slate-600 dark:text-[#9cb0c9]">
+                        {effectiveState.providerState.sessionActive && effectiveState.activeGame?.gameTitle
+                          ? `PresentMon ETW streaming for ${effectiveState.activeGame.processName}; waiting for 3D frames...`
+                          : effectiveState.fpsStatus.reason || effectiveState.providerState.permissionReason}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!effectiveState.providerState.installed &&
+                    effectiveState.providerState.providerId !== 'macos_native' ? (
+                      <button
+                        type="button"
+                        disabled={isProviderBusy || effectiveState.providerState.installInProgress}
+                        onClick={() => openProviderSetupFromBanner('install')}
+                        className="sa-btn-primary inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        <span>{t.providerInstallBtn}</span>
+                      </button>
+                    ) : (
+                      <>
+                        {effectiveState.providerState.providerId === 'presentmon' &&
+                          effectiveState.providerState.installed &&
+                          effectiveState.providerState.permissionState === 'permission_required' && (
+                            <>
+                              {bridge?.relaunchElevated && (
+                                <button
+                                  type="button"
+                                  disabled={isProviderBusy}
+                                  onClick={() => void handleRelaunchElevated()}
+                                  className="sa-btn-primary inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                  <span>{t.providerRelaunchAdminBtn}</span>
+                                </button>
+                              )}
+                              {bridge?.grantPerfLogUsers && !effectiveState.providerState.isPerfLogUser && (
+                                <button
+                                  type="button"
+                                  disabled={isProviderBusy}
+                                  onClick={() => void handleGrantPerfLogUsers()}
+                                  className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  <span>{t.providerGrantPerfLogBtn}</span>
+                                </button>
+                              )}
+                            </>
+                          )}
+                        <button
+                          type="button"
+                          disabled={isProviderBusy}
+                          onClick={() => void handleCheckProviders()}
+                          className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          <ArrowClockwise className={`w-3.5 h-3.5 ${isProviderBusy ? 'animate-spin' : ''}`} />
+                          <span>{isProviderBusy ? t.providerCheckingLabel : t.providerCheckBtn}</span>
+                        </button>
+                      </>
                     )}
-                    <span className="text-slate-600 dark:text-[#9cb0c9]">
-                      {effectiveState.providerState.sessionActive && effectiveState.activeGame?.gameTitle
-                        ? `PresentMon ETW streaming for ${effectiveState.activeGame.processName}; waiting for 3D frames...`
-                        : effectiveState.fpsStatus.reason || effectiveState.providerState.permissionReason}
-                    </span>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {!effectiveState.providerState.installed &&
-                  effectiveState.providerState.providerId !== 'macos_native' ? (
-                    <button
-                      type="button"
-                      disabled={isProviderBusy || effectiveState.providerState.installInProgress}
-                      onClick={() => openProviderSetupFromBanner('install')}
-                      className="sa-btn-primary inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      <span>{t.providerInstallBtn}</span>
-                    </button>
-                  ) : effectiveState.providerState.providerId === 'mangohud' &&
-                    effectiveState.providerState.installed &&
-                    !effectiveState.providerState.mangohudLogDir ? (
-                    <button
-                      type="button"
-                      disabled={isProviderBusy}
-                      onClick={() => openProviderSetupFromBanner('mangohud')}
-                      className="sa-btn-primary inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      <span>{t.providerConfigureMangoHudBtn}</span>
-                    </button>
-                  ) : (
-                    <>
-                      {effectiveState.providerState.providerId === 'presentmon' &&
-                        effectiveState.providerState.installed &&
-                        effectiveState.providerState.permissionState === 'permission_required' &&
-                        bridge?.relaunchElevated && (
-                          <button
-                            type="button"
-                            disabled={isProviderBusy}
-                            onClick={() => void handleRelaunchElevated()}
-                            className="sa-btn-primary inline-flex items-center gap-1.5 min-h-[30px] px-3 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>{t.providerRelaunchAdminBtn}</span>
-                          </button>
-                        )}
-                      <button
-                        type="button"
-                        disabled={isProviderBusy}
-                        onClick={() => void handleCheckProviders()}
-                        className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
-                      >
-                        <ArrowClockwise className={`w-3.5 h-3.5 ${isProviderBusy ? 'animate-spin' : ''}`} />
-                        <span>{t.providerCheckBtn}</span>
-                      </button>
-                    </>
-                  )}
-                </div>
+                {providerFeedback && (
+                  <p
+                    className={`text-[11.5px] font-medium pl-6 ${
+                      providerFeedback.tone === 'success'
+                        ? 'text-emerald-600 dark:text-[#34d399]'
+                        : providerFeedback.tone === 'error'
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-amber-600 dark:text-[#fbbf24]'
+                    }`}
+                  >
+                    {providerFeedback.message}
+                  </p>
+                )}
               </div>
             )}
         </section>
@@ -1230,6 +1357,11 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                         label: t.showHeaderToggle,
                         checked: activeProfile.visual.showHeader,
                         onChange: (val: boolean) => handleUpdateVisual({ showHeader: val }),
+                      },
+                      {
+                        label: t.showDateTimeToggle,
+                        checked: activeProfile.visual.showDateTime !== false,
+                        onChange: (val: boolean) => handleUpdateVisual({ showDateTime: val }),
                       },
                       {
                         label: t.hideUnavailableToggle,
@@ -1467,7 +1599,7 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                                 className="sa-btn-secondary inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
                               >
                                 <ArrowClockwise className={`w-3.5 h-3.5 ${isProviderBusy ? 'animate-spin' : ''}`} />
-                                <span>{t.providerCheckBtn}</span>
+                                <span>{isProviderBusy ? t.providerCheckingLabel : t.providerCheckBtn}</span>
                               </button>
 
                               {!effectiveState.providerState.installed &&
@@ -1677,18 +1809,20 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
               {/* TAB 2: APPEARANCE & THEME */}
               {activeTab === 'appearance' && (
                 <div className="space-y-5">
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <h3 className="text-[12.5px] font-bold text-slate-900 dark:text-white">
                       {t.themePresetsTitle}
                     </h3>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
                       {(
                         [
-                          { id: 'glass', label: t.themeGlass },
-                          { id: 'dark', label: t.themeDark },
-                          { id: 'pure_black', label: t.themePureBlack },
-                          { id: 'light', label: t.themeLight },
-                          { id: 'custom', label: t.themeCustom },
+                          { id: 'telemetry_card', label: t.themeTelemetryCard, swatches: ['#141517', '#7c5dfa', '#9ef075', '#ef3340'] },
+                          { id: 'classic_osd', label: t.themeClassicOsd, swatches: ['#0f141c', '#22c55e', '#38bdf8', '#f87171'] },
+                          { id: 'glass', label: t.themeGlass, swatches: ['#0d131d', '#38bdf8', '#f1f5f9', '#94a3b8'] },
+                          { id: 'dark', label: t.themeDark, swatches: ['#121821', '#38bdf8', '#f8fafc', '#fbbf24'] },
+                          { id: 'pure_black', label: t.themePureBlack, swatches: ['#000000', '#22c55e', '#ffffff', '#f59e0b'] },
+                          { id: 'light', label: t.themeLight, swatches: ['#f8fafc', '#0284c7', '#0f172a', '#d97706'] },
+                          { id: 'custom', label: t.themeCustom, swatches: ['#0f172a', '#38bdf8', '#f59e0b', '#fb7185'] },
                         ] as const
                       ).map((preset) => {
                         const selected = activeProfile.visual.theme === preset.id;
@@ -1705,13 +1839,22 @@ export const PerformanceOverlayView = memo(function PerformanceOverlayView({
                                 ),
                               }))
                             }
-                            className={`px-2.5 py-2 rounded-lg border text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                            className={`flex flex-col items-start gap-1.5 px-3 py-2.5 rounded-lg border text-left text-[11.5px] font-semibold transition-colors cursor-pointer ${
                               selected
                                 ? 'border-[#0284c7] dark:border-[#38bdf8] bg-sky-500/10 text-[#0284c7] dark:text-[#38bdf8]'
                                 : 'border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#12171f] text-slate-700 dark:text-[#cbd5e1] hover:border-slate-300 dark:hover:border-white/[0.2]'
                             }`}
                           >
-                            {preset.label}
+                            <div dir="ltr" className="flex items-center gap-1 w-full">
+                              {preset.swatches.map((hex, i) => (
+                                <span
+                                  key={i}
+                                  style={{ backgroundColor: hex }}
+                                  className="h-2 flex-1 rounded-xs border border-black/15 dark:border-white/15"
+                                />
+                              ))}
+                            </div>
+                            <span className="truncate w-full">{preset.label}</span>
                           </button>
                         );
                       })}

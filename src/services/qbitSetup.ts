@@ -8,7 +8,11 @@ export interface SecretAreaQbitSetupBridge {
   getState: () => Promise<QbitSetupState | null>;
   checkStatus: () => Promise<QbitSetupState | null>;
   refreshLocal: () => Promise<QbitSetupState | null>;
-  startInstall: (userConfirmed: boolean) => Promise<QbitSetupState | null>;
+  startInstall: (
+    userConfirmed: boolean,
+    opts?: { closeIfRunning?: boolean }
+  ) => Promise<QbitSetupState | null>;
+  stopClient?: () => Promise<{ ok: boolean; state?: QbitSetupState | null; error?: string }>;
   launchClient: () => Promise<{ ok: boolean; executablePath?: string; error?: string }>;
   dismiss: () => Promise<QbitSetupState | null>;
   generatePassword: () => Promise<string>;

@@ -81,10 +81,15 @@ while ($true) {
       $thermalAcpi = $null
       $thermalPerf = $null
       $powerMeters = $null
+      $sensors = $null
       if ($req.includeThermal) {
         $thermalAcpi = @(Get-CimInstance -Namespace root/wmi MSAcpi_ThermalZoneTemperature | Select-Object InstanceName,CurrentTemperature)
         $thermalPerf = @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Select-Object Name,Temperature,HighPrecisionTemperature)
         $powerMeters = @(Get-CimInstance Win32_PerfFormattedData_PowerMeterCounter_PowerMeter | Select-Object Name,Power)
+        $sensors = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor | Select-Object Name,SensorType,Identifier,Value)
+        if ($sensors.Count -eq 0) {
+          $sensors = @(Get-CimInstance -Namespace root/OpenHardwareMonitor -ClassName Sensor | Select-Object Name,SensorType,Identifier,Value)
+        }
       }
       Emit-SaRes $reqId @{
         ok = $true
@@ -97,6 +102,7 @@ while ($true) {
           thermalAcpi = $thermalAcpi
           thermalPerf = $thermalPerf
           powerMeters = $powerMeters
+          sensors = $sensors
         }
       }
     } catch {

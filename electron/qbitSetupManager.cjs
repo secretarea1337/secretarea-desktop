@@ -173,6 +173,7 @@ function createQbitSetupManager({
   writeSettings,
   getDownloadSnapshot,
   testTorrentConnection,
+  quitQbitClient,
   getLifecyclePrefs,
   onClientLaunched,
 }) {
@@ -1023,6 +1024,107 @@ function createQbitSetupManager({
     return { deferredForRunningProcess: false };
   }
 
+  async function sleepMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function stopRunningQbitCleanly({ forceClose = true } = {}) {
+    if (!(await detectQbitProcessRunning())) {
+      return { ok: true, stillRunning: false };
+    }
+
+    if (typeof quitQbitClient === 'function') {
+      try {
+        await quitQbitClient();
+      } catch {
+        // continue to OS process checks cleanly
+      }
+    }
+
+    const waitUntilExited = async (maxWaitMs) => {
+      const deadline = Date.now() + maxWaitMs;
+      while (Date.now() < deadline) {
+        if (!(await detectQbitProcessRunning())) {
+          return true;
+        }
+        await sleepMs(300);
+      }
+      return !(await detectQbitProcessRunning());
+    };
+
+    if (await waitUntilExited(4200)) {
+      return { ok: true, stillRunning: false };
+    }
+
+    if (process.platform === 'win32') {
+      await execFilePromise(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-Command',
+          'Get-Process -Name qbittorrent,qbittorrent-nox -ErrorAction SilentlyContinue | ForEach-Object { $_.CloseMainWindow() | Out-Null }',
+        ],
+        { timeoutMs: 6000 }
+      );
+      if (await waitUntilExited(3200)) {
+        return { ok: true, stillRunning: false };
+      }
+
+      if (forceClose) {
+        await execFilePromise(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-Command',
+            'Get-Process -Name qbittorrent,qbittorrent-nox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue',
+          ],
+          { timeoutMs: 6000 }
+        );
+        if (await waitUntilExited(2400)) {
+          return { ok: true, stillRunning: false };
+        }
+      }
+    } else if (forceClose) {
+      await execFilePromise('pkill', ['-TERM', '-x', 'qbittorrent'], { timeoutMs: 4000 });
+      await waitUntilExited(2500);
+    }
+
+    const stillRunning = await detectQbitProcessRunning();
+    return { ok: !stillRunning, stillRunning };
+  }
+
+  async function stopClientOnly() {
+    patchState({
+      stage: 'waiting_for_close',
+      error: null,
+      statusMessage: 'Stopping qBittorrent cleanly...',
+    });
+    const res = await stopRunningQbitCleanly({ forceClose: true });
+    const next = await refreshLocalOnly();
+    if (!res.ok || next.isRunning) {
+      patchState({
+        error: 'qBittorrent is still running. Please close it from the tray icon, then click Check Again.',
+        statusMessage: 'qBittorrent is still running. Please close it cleanly before continuing.',
+      });
+      return { ok: false, state: getState() };
+    }
+    patchState({
+      stage: 'ready',
+      error: null,
+      statusMessage:
+        next.actionNeeded === 'update_available' && next.latestRelease?.version
+          ? `qBittorrent closed cleanly. Update v${next.latestRelease.version} is ready to install.`
+          : 'qBittorrent closed cleanly.',
+    });
+    return { ok: true, state: getState() };
+  }
+
   async function startInstall(options = {}) {
     if (activeInstallPromise) {
       return activeInstallPromise;
@@ -1033,6 +1135,7 @@ function createQbitSetupManager({
         throw new Error('Explicit user confirmation is required before installing qBittorrent.');
       }
 
+      const closeIfRunning = Boolean(options.closeIfRunning);
       const current = await checkStatus({ isStartup: false });
 
       if (process.platform !== 'win32') {
@@ -1051,7 +1154,7 @@ function createQbitSetupManager({
         });
         const postLocal = await inspectInstalledState();
         patchState({
-          stage: postLocal.webUiVerifiedConnected ? 'completed' : 'completed',
+          stage: 'completed',
           installed: postLocal.installed,
           installedVersion: postLocal.installedVersion,
           executablePath: postLocal.executablePath,
@@ -1062,11 +1165,15 @@ function createQbitSetupManager({
         return getState();
       }
 
-      if (current.isRunning || current.actionNeeded === 'close_required_for_update') {
+      const wasRunningPrior = Boolean(
+        current.isRunning || current.actionNeeded === 'close_required_for_update'
+      );
+
+      if (wasRunningPrior && !closeIfRunning) {
         patchState({
           stage: 'waiting_for_close',
           actionNeeded: 'close_required_for_update',
-          statusMessage: 'qBittorrent is running. Please close qBittorrent cleanly, then click Check Again.',
+          statusMessage: 'qBittorrent is running. Click Close qBittorrent & Update Now to update seamlessly.',
           error: null,
         });
         return getState();
@@ -1107,6 +1214,22 @@ function createQbitSetupManager({
           current.latestRelease.expectedSha256
         );
 
+        // Close running qBittorrent only AFTER installer download & verification succeed so torrents stay active until install
+        if (wasRunningPrior || (await detectQbitProcessRunning())) {
+          patchState({
+            stage: 'waiting_for_close',
+            error: null,
+            statusMessage: 'Closing qBittorrent cleanly before installing update...',
+          });
+          const stopRes = await stopRunningQbitCleanly({ forceClose: true });
+          if (!stopRes.ok) {
+            throw new Error(
+              'qBittorrent could not be closed automatically. Please close it from the tray icon and retry.'
+            );
+          }
+          patchState({ isRunning: false });
+        }
+
         const installOutcome = await runSilentInstaller(filePath);
         safeRemoveFile(filePath);
         downloadedFilePath = '';
@@ -1119,6 +1242,11 @@ function createQbitSetupManager({
           stage: 'configuring',
           statusMessage: 'Configuring integration...',
         });
+
+        if (wasRunningPrior) {
+          await launchQbitClient({ minimized: true }).catch(() => null);
+          await sleepMs(1100);
+        }
 
         const postInfo = await inspectInstalledState();
         let webUiConnected = postInfo.webUiVerifiedConnected;
@@ -1277,7 +1405,15 @@ function createQbitSetupManager({
 
     ipcMain.handle('qbit-setup:install', async (event, opts) => {
       if (!isTrustedSender(event)) return null;
-      return startInstall({ userConfirmed: Boolean(opts?.userConfirmed) });
+      return startInstall({
+        userConfirmed: Boolean(opts?.userConfirmed),
+        closeIfRunning: Boolean(opts?.closeIfRunning),
+      });
+    });
+
+    ipcMain.handle('qbit-setup:stop-client', async (event) => {
+      if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
+      return stopClientOnly();
     });
 
     ipcMain.handle('qbit-setup:launch-client', async (event, opts) => {
@@ -1329,6 +1465,7 @@ function createQbitSetupManager({
     checkStatus,
     refreshLocalOnly,
     startInstall,
+    stopClientOnly,
     launchQbitClient,
     dismissWizard,
     registerIpc,

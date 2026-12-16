@@ -285,6 +285,7 @@ function parseNvidiaSmiCsv(out) {
         clockSpeedMhz: toFiniteNumber(parts[6]),
         fanSpeedPercent: toFiniteNumber(parts[7]),
         powerWatts: toFiniteNumber(parts[8]),
+        memoryClockMhz: parts.length > 9 ? toFiniteNumber(parts[9]) : null,
       };
     });
 }
@@ -1223,14 +1224,24 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
       return cachedNvidiaRes;
     }
     const t0 = Date.now();
-    const out = await runExecFile(
+    let out = await runExecFile(
       bin,
       [
-        '--query-gpu=index,name,utilization.gpu,temperature.gpu,memory.used,memory.total,clocks.current.graphics,fan.speed,power.draw',
+        '--query-gpu=index,name,utilization.gpu,temperature.gpu,memory.used,memory.total,clocks.current.graphics,fan.speed,power.draw,clocks.current.memory',
         '--format=csv,noheader,nounits',
       ],
       1800
     );
+    if (out === null) {
+      out = await runExecFile(
+        bin,
+        [
+          '--query-gpu=index,name,utilization.gpu,temperature.gpu,memory.used,memory.total,clocks.current.graphics,fan.speed,power.draw',
+          '--format=csv,noheader,nounits',
+        ],
+        1800
+      );
+    }
     const elapsed = Date.now() - t0;
     lastNvidiaPollAt = Date.now();
     if (out === null || elapsed >= 450) {
@@ -1259,7 +1270,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
       '  $bytes = $null;',
       '  if ($null -ne $qw -and [uint64]$qw -gt 0) { $bytes = [uint64]$qw }',
       '  elseif ($null -ne $dw -and [uint64]$dw -gt 0) { $bytes = [uint64]$dw }',
-      '  if ($p.DriverDesc -or $bytes) { [PSCustomObject]@{ DriverDesc = [string]$p.DriverDesc; MatchingDeviceId = [string]$p.MatchingDeviceId; QwMemorySize = $bytes } }',
+      '  if ($p.DriverDesc -or $bytes) { [PSCustomObject]@{ DriverDesc = [string]$p.DriverDesc; DriverVersion = [string]$p.DriverVersion; MatchingDeviceId = [string]$p.MatchingDeviceId; QwMemorySize = $bytes } }',
       '});',
       '$dxAdapters = @(Get-ChildItem -Path "HKLM:\\SOFTWARE\\Microsoft\\DirectX" | ForEach-Object {',
       '  $p = Get-ItemProperty -Path $_.PSPath;',
@@ -1349,12 +1360,14 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
             thermalAcpi: workerData.thermalAcpi,
             thermalPerf: workerData.thermalPerf,
             powerMeters: workerData.powerMeters,
+            sensors: workerData.sensors || null,
           };
           lastWinThermalAt = now;
         } else if (cachedWinThermal) {
           workerData.thermalAcpi = cachedWinThermal.thermalAcpi;
           workerData.thermalPerf = cachedWinThermal.thermalPerf;
           workerData.powerMeters = cachedWinThermal.powerMeters;
+          workerData.sensors = cachedWinThermal.sensors || null;
         }
 
         return workerData;
@@ -1373,7 +1386,9 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
       '$thermalAcpi = @(Get-CimInstance -Namespace root/wmi MSAcpi_ThermalZoneTemperature | Select-Object InstanceName,CurrentTemperature);',
       '$thermalPerf = @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Select-Object Name,Temperature,HighPrecisionTemperature);',
       '$powerMeters = @(Get-CimInstance Win32_PerfFormattedData_PowerMeterCounter_PowerMeter | Select-Object Name,Power);',
-      '@{ cpuFreq = $cpuFreq; physDisk = $physDisk; netStats = $netStats; gpuEng = $gpuEng; gpuMem = $gpuMem; thermalAcpi = $thermalAcpi; thermalPerf = $thermalPerf; powerMeters = $powerMeters } | ConvertTo-Json -Depth 4 -Compress',
+      '$sensors = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object { $_.SensorType -in @("Temperature","Load","Clock","Power","Voltage","Fan") } | Select-Object Name,SensorType,Value,Identifier,Parent);',
+      'if ($sensors.Count -eq 0) { $sensors = @(Get-CimInstance -Namespace root/OpenHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object { $_.SensorType -in @("Temperature","Load","Clock","Power","Voltage","Fan") } | Select-Object Name,SensorType,Value,Identifier,Parent); }',
+      '@{ cpuFreq = $cpuFreq; physDisk = $physDisk; netStats = $netStats; gpuEng = $gpuEng; gpuMem = $gpuMem; thermalAcpi = $thermalAcpi; thermalPerf = $thermalPerf; powerMeters = $powerMeters; sensors = $sensors } | ConvertTo-Json -Depth 4 -Compress',
     ];
 
     const raw = await runExecFile(
@@ -1528,6 +1543,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
           if (desc || qwBytes) {
             winRegAdapters.push({
               driverDesc: desc,
+              driverVersion: sanitizeLabel(item?.DriverVersion),
               matchingDeviceId: sanitizeLabel(item?.MatchingDeviceId),
               qwMemoryBytes: qwBytes,
             });
@@ -1857,7 +1873,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
     let cpuVoltageVolts = null;
     const winSensorsBundle =
       isWindows && winPerfRes
-        ? extractWindowsSensorReadings(null, winPerfRes?.powerMeters)
+        ? extractWindowsSensorReadings(winPerfRes?.sensors || null, winPerfRes?.powerMeters)
         : { cpuTempC: null, cpuPowerWatts: null, cpuVoltageVolts: null, gpuSensorsByVendor: {}, fans: [], extraTemps: [] };
 
     if (isLinux && linuxCpuRes) {
@@ -2064,7 +2080,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         null;
 
       const clockSpeedMhz = nvMatch?.clockSpeedMhz ?? winExtraSensor?.clockSpeedMhz ?? null;
-      const memoryClockMhz = winExtraSensor?.memoryClockMhz ?? null;
+      const memoryClockMhz = nvMatch?.memoryClockMhz ?? winExtraSensor?.memoryClockMhz ?? null;
       const hotspotTempCelsius = winExtraSensor?.hotspotTempCelsius ?? null;
       const fanSpeedPercent = nvMatch?.fanSpeedPercent ?? null;
       const fanSpeedRpm = drmMatch?.fanSpeedRpm ?? winExtraSensor?.fanSpeedRpm ?? null;
@@ -2099,6 +2115,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         vramUsedMB: extraNv.vramUsedMB,
         vramTotalMB: extraNv.vramTotalMB,
         clockSpeedMhz: extraNv.clockSpeedMhz,
+        memoryClockMhz: extraNv.memoryClockMhz ?? null,
         fanSpeedPercent: extraNv.fanSpeedPercent,
         fanSpeedRpm: null,
         powerWatts: extraNv.powerWatts,
@@ -2583,7 +2600,19 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
     const gpuTechnologies = gpus.map((gpu) => {
       const mfgLower = String(gpu.manufacturer || '').toLowerCase();
       const drvMap = cachedDisplayLaptop?.gpuDriversByModel;
-      const winDrv = gpu.model && drvMap ? drvMap.get(String(gpu.model).toLowerCase()) || null : null;
+      const modelLower = String(gpu.model || '').toLowerCase();
+      const regDrvMatch =
+        isWindows && modelLower && Array.isArray(profile.winRegAdapters)
+          ? profile.winRegAdapters.find(
+              (r) =>
+                r.driverVersion &&
+                r.driverDesc &&
+                (r.driverDesc.toLowerCase() === modelLower ||
+                  modelLower.includes(r.driverDesc.toLowerCase()) ||
+                  r.driverDesc.toLowerCase().includes(modelLower))
+            )?.driverVersion || null
+          : null;
+      const winDrv = (gpu.model && drvMap ? drvMap.get(modelLower) || null : null) || regDrvMatch;
 
       if (mfgLower.includes('nvidia')) {
         return buildNvidiaProfile({

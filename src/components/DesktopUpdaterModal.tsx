@@ -28,6 +28,7 @@ import { getTranslations } from '../i18n/translations';
 
 interface DesktopUpdaterUIProps {
   isOpen: boolean;
+  isDesktopApp?: boolean;
   activeTheme?: AppThemeMode;
   language?: AppLanguage;
   state: DesktopUpdateState | null;
@@ -43,6 +44,7 @@ interface DesktopUpdaterUIProps {
 
 export function DesktopUpdaterModal({
   isOpen,
+  isDesktopApp = true,
   activeTheme = 'default',
   language = 'en',
   state,
@@ -55,31 +57,46 @@ export function DesktopUpdaterModal({
   onOpenModal,
   onOpenUpdateHistory,
 }: DesktopUpdaterUIProps) {
-  if (!state) return null;
+  const effectiveState: DesktopUpdateState = state || {
+    status: 'idle',
+    currentVersion: getAppVersionString(),
+    availableVersion: null,
+    releaseName: null,
+    releaseNotes: null,
+    releaseDate: null,
+    progress: null,
+    error: null,
+    isManualCheck: false,
+    postponed: false,
+    lastCheckedAt: null,
+    autoUpdateSupported: isDesktopApp,
+    manualDownloadUrl: 'https://github.com/secretarea1337/secretarea-desktop/releases/latest',
+  };
   const fullTranslations = getTranslations(language);
   const t = fullTranslations.updater;
   const isPs5Theme = activeTheme === 'ps5';
   const isXboxTheme = activeTheme === 'xbox';
 
-  const isChecking = state.status === 'checking';
-  const isDownloading = state.status === 'downloading';
-  const isAvailable = state.status === 'available';
-  const isDownloaded = state.status === 'downloaded';
-  const isUpToDate = state.status === 'not-available';
-  const isError = state.status === 'error';
+  const isChecking = effectiveState.status === 'checking';
+  const isDownloading = effectiveState.status === 'downloading';
+  const isAvailable = effectiveState.status === 'available';
+  const isDownloaded = effectiveState.status === 'downloaded';
+  const isUpToDate = effectiveState.status === 'not-available';
+  const isError = effectiveState.status === 'error';
+  const isIdle = effectiveState.status === 'idle';
 
-  const currentVersion = state.currentVersion || getAppVersionString();
-  const targetVersion = state.availableVersion || currentVersion;
+  const currentVersion = effectiveState.currentVersion || getAppVersionString();
+  const targetVersion = effectiveState.availableVersion || currentVersion;
 
   const rawNotes =
-    state.releaseNotes ||
+    effectiveState.releaseNotes ||
     (fetchedReleaseNotes &&
     fetchedReleaseNotes.version.replace(/^v/i, '') === targetVersion.replace(/^v/i, '')
       ? fetchedReleaseNotes.notes
       : null);
 
   const rawReleaseName =
-    state.releaseName ||
+    effectiveState.releaseName ||
     (fetchedReleaseNotes &&
     fetchedReleaseNotes.version.replace(/^v/i, '') === targetVersion.replace(/^v/i, '')
       ? fetchedReleaseNotes.releaseName
@@ -90,14 +107,14 @@ export function DesktopUpdaterModal({
       ? parseGithubReleaseNotes(targetVersion, language, rawReleaseName, rawNotes)
       : null;
 
-  const progressPercent = Math.round(state.progress?.percent || 0);
-  const transferredText = state.progress ? formatByteSize(state.progress.transferred) : '';
-  const totalText = state.progress ? formatByteSize(state.progress.total) : '';
-  const speedText = state.progress ? formatTransferSpeed(state.progress.bytesPerSecond) : '';
+  const progressPercent = Math.round(effectiveState.progress?.percent || 0);
+  const transferredText = effectiveState.progress ? formatByteSize(effectiveState.progress.transferred) : '';
+  const totalText = effectiveState.progress ? formatByteSize(effectiveState.progress.total) : '';
+  const speedText = effectiveState.progress ? formatTransferSpeed(effectiveState.progress.bytesPerSecond) : '';
 
   const showFloatingNotification =
     !isOpen &&
-    !state.postponed &&
+    !effectiveState.postponed &&
     (isAvailable || isDownloading || isDownloaded);
 
   const renderWhatsNewBox = () => {
@@ -239,10 +256,10 @@ export function DesktopUpdaterModal({
                   }`}
                 >
                   {isDownloaded
-                    ? `${t.toastUpdateReady} · v${state.availableVersion}`
+                    ? `${t.toastUpdateReady} · v${effectiveState.availableVersion}`
                     : isDownloading
-                    ? `${t.toastDownloading} v${state.availableVersion}`
-                    : `${t.toastUpdateAvailable} · v${state.availableVersion}`}
+                    ? `${t.toastDownloading} v${effectiveState.availableVersion}`
+                    : `${t.toastUpdateAvailable} · v${effectiveState.availableVersion}`}
                 </div>
                 <div
                   className={`text-[11px] mt-0.5 ${
@@ -308,7 +325,7 @@ export function DesktopUpdaterModal({
                   style={{ width: `${Math.max(4, progressPercent)}%` }}
                 />
               </div>
-              {state.progress && state.progress.total > 0 && (
+              {effectiveState.progress && effectiveState.progress.total > 0 && (
                 <div
                   dir="ltr"
                   className={`flex items-center justify-between text-[10.5px] font-mono-tabular ${
@@ -506,6 +523,26 @@ export function DesktopUpdaterModal({
                 </div>
               </div>
 
+              {!isDesktopApp && (
+                <div className="rounded-[var(--sa-card-inner-radius)] border px-4 py-3 flex items-start gap-2.5 text-[12px] bg-[var(--sa-accent-soft)] border-[var(--sa-accent-ring)] text-[var(--sa-text-primary)]">
+                  <Info className="w-4 h-4 text-[var(--sa-accent)] shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">{t.webPreviewNote}</span>
+                </div>
+              )}
+
+              {isIdle && (
+                <div
+                  className={`rounded-lg border px-4 py-3 flex items-center gap-2.5 text-[13px] ${
+                    isPs5Theme || isXboxTheme
+                      ? 'bg-black/25 border-white/[0.1] text-[#cbd5e1]'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-black/25 dark:border-white/[0.1] dark:text-[#cbd5e1]'
+                  }`}
+                >
+                  <Info className="w-4 h-4 text-[var(--sa-accent)] shrink-0" />
+                  <span>{t.readyToCheckMsg}</span>
+                </div>
+              )}
+
               {/* Status Feedback */}
               {isUpToDate && (
                 <div
@@ -541,7 +578,7 @@ export function DesktopUpdaterModal({
                       >
                         {t.newVersionAvailable}:{' '}
                         <span dir="ltr" className="font-mono-tabular">
-                          v{state.availableVersion}
+                          v{effectiveState.availableVersion}
                         </span>
                       </span>
                     </div>
@@ -549,7 +586,7 @@ export function DesktopUpdaterModal({
 
                   {renderWhatsNewBox()}
 
-                  {state.autoUpdateSupported === false && (
+                  {effectiveState.autoUpdateSupported === false && (
                     <p
                       className={`text-[11.5px] leading-relaxed rounded-md px-3 py-2 border ${
                         isPs5Theme || isXboxTheme
@@ -557,7 +594,7 @@ export function DesktopUpdaterModal({
                           : 'bg-white/75 border-slate-200 text-slate-600 dark:bg-black/25 dark:border-white/[0.08] dark:text-[#b8c7dc]'
                       }`}
                     >
-                      {state.linuxPackageType === 'deb'
+                      {effectiveState.linuxPackageType === 'deb'
                         ? 'Automatic in-place updates are only supported on Windows, signed macOS, and Linux AppImage builds. Clicking download will open the GitHub Release page to download the latest .deb package manually.'
                         : t.macManualUpdateNote}
                     </p>
@@ -578,14 +615,29 @@ export function DesktopUpdaterModal({
                     >
                       {t.laterBtn}
                     </button>
-                    <button
-                      type="button"
-                      onClick={onDownloadUpdate}
-                      className="sa-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-semibold cursor-pointer"
-                    >
-                      <DownloadSimple className="w-3.5 h-3.5" />
-                      <span>{t.downloadUpdateBtn}</span>
-                    </button>
+                    {!isDesktopApp ? (
+                      <a
+                        href={
+                          effectiveState.manualDownloadUrl ||
+                          'https://github.com/secretarea1337/secretarea-desktop/releases/latest'
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="sa-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-semibold cursor-pointer"
+                      >
+                        <DownloadSimple className="w-3.5 h-3.5" />
+                        <span>{t.downloadUpdateBtn}</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onDownloadUpdate}
+                        className="sa-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-semibold cursor-pointer"
+                      >
+                        <DownloadSimple className="w-3.5 h-3.5" />
+                        <span>{t.downloadUpdateBtn}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -604,7 +656,7 @@ export function DesktopUpdaterModal({
                       <span>
                         {t.downloadingPrefix}{' '}
                         <span dir="ltr" className="font-mono-tabular">
-                          v{state.availableVersion}
+                          v{effectiveState.availableVersion}
                         </span>
                         ...
                       </span>
@@ -632,7 +684,7 @@ export function DesktopUpdaterModal({
                     }`}
                   >
                     <span>
-                      {state.progress && state.progress.total > 0
+                      {effectiveState.progress && effectiveState.progress.total > 0
                         ? `${transferredText} / ${totalText}`
                         : t.preparingDownload}
                     </span>
@@ -659,7 +711,7 @@ export function DesktopUpdaterModal({
                     <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-[#34d399] shrink-0" />
                     <span>
                       <span dir="ltr" className="font-mono-tabular">
-                        v{state.availableVersion}
+                        v{effectiveState.availableVersion}
                       </span>{' '}
                       {t.readyToInstall}
                     </span>
@@ -713,12 +765,12 @@ export function DesktopUpdaterModal({
                 >
                   <WarningCircle className="w-4 h-4 text-rose-600 dark:text-[#f87171] shrink-0 mt-0.5" />
                   <span className="leading-relaxed">
-                    {state.error || t.errorFallback}
+                    {effectiveState.error || t.errorFallback}
                   </span>
                 </div>
               )}
 
-              {state.lastCheckedAt && (
+              {effectiveState.lastCheckedAt && (
                 <div
                   className={`text-[11px] text-center ${
                     isPs5Theme || isXboxTheme
@@ -726,7 +778,7 @@ export function DesktopUpdaterModal({
                       : 'text-slate-500 dark:text-[#7f8ea3]'
                   }`}
                 >
-                  {t.lastCheckedLabel}: {new Date(state.lastCheckedAt).toLocaleString()}
+                  {t.lastCheckedLabel}: {new Date(effectiveState.lastCheckedAt).toLocaleString()}
                 </div>
               )}
             </div>

@@ -46,6 +46,7 @@ import type {
 } from '../types';
 import {
   getAppVersionString,
+  resolveEffectiveLightMode,
   type AppLanguage,
   type AppThemeMode,
   type CustomThemeConfig,
@@ -197,11 +198,12 @@ export function FirstLaunchOnboarding({
     effectiveSnapshot.components.find((c) => c.id === id) ||
     createWebFallbackComponentSnapshot().components.find((c) => c.id === id)!;
 
+  const isLightEffective = resolveEffectiveLightMode(settings);
   const currentThemeChoice: OnboardingThemeChoice = settings.alwaysPs5Theme
     ? 'ps5'
     : settings.alwaysXboxTheme
     ? 'xbox'
-    : settings.lightMode
+    : isLightEffective
     ? 'light'
     : 'dark';
 
@@ -1311,18 +1313,24 @@ export function FirstLaunchOnboarding({
                     type="button"
                     aria-pressed={currentThemeChoice === 'light'}
                     onClick={() => onSelectTheme('light')}
-                    className={`sa-ps5-subpanel p-3.5 rounded-xl border text-start transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                    className={`sa-ps5-subpanel p-3.5 rounded-[var(--sa-card-radius)] border text-start transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
                       currentThemeChoice === 'light'
                         ? 'bg-amber-50 border-amber-500 ring-1 ring-amber-500/45'
                         : 'bg-slate-50 border-slate-200 hover:border-slate-300 dark:bg-[#11161d] dark:border-white/[0.08] dark:hover:border-white/[0.2]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 text-amber-700 flex items-center justify-center">
+                      <span className="w-8 h-8 rounded-[var(--sa-card-inner-radius)] bg-amber-100 border border-amber-300 text-amber-700 flex items-center justify-center">
                         <Sun className="w-4 h-4" />
                       </span>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-semibold uppercase tracking-[0.05em] text-slate-500 dark:text-[#8b9bb4]">
+                        <span
+                          className={`text-[10px] font-semibold uppercase tracking-[0.05em] ${
+                            currentThemeChoice === 'light'
+                              ? 'text-slate-600'
+                              : 'text-slate-500 dark:text-[#8b9bb4]'
+                          }`}
+                        >
                           {activeOsTheme === 'macos' ? 'macOS' : activeOsTheme === 'linux' ? 'Linux' : 'Windows'}
                         </span>
                         {currentThemeChoice === 'light' && (
@@ -1331,10 +1339,20 @@ export function FirstLaunchOnboarding({
                       </div>
                     </div>
                     <div>
-                      <div className="text-[13.5px] font-bold text-slate-900 dark:text-white">
+                      <div
+                        className={`text-[13.5px] font-bold ${
+                          currentThemeChoice === 'light' ? 'text-slate-900' : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
                         {t.themeLightName}
                       </div>
-                      <div className="text-[11.5px] text-slate-500 dark:text-[#8b9bb4] leading-snug mt-0.5">
+                      <div
+                        className={`text-[11.5px] leading-snug mt-0.5 ${
+                          currentThemeChoice === 'light'
+                            ? 'text-slate-700'
+                            : 'text-slate-500 dark:text-[#8b9bb4]'
+                        }`}
+                      >
                         {t.themeLightDesc}
                       </div>
                     </div>
@@ -1345,14 +1363,14 @@ export function FirstLaunchOnboarding({
                     type="button"
                     aria-pressed={currentThemeChoice === 'ps5'}
                     onClick={() => onSelectTheme('ps5')}
-                    className={`sa-ps5-subpanel p-3.5 rounded-xl border text-start transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                    className={`sa-ps5-subpanel p-3.5 rounded-[var(--sa-card-radius)] border text-start transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
                       currentThemeChoice === 'ps5'
                         ? 'bg-[#10203a] border-[#38bdf8] ring-1 ring-[#38bdf8]/55 text-white'
                         : 'bg-slate-50 border-slate-200 hover:border-slate-300 dark:bg-[#11161d] dark:border-white/[0.08] dark:hover:border-white/[0.2]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="w-8 h-8 rounded-lg bg-[#0d2752] border border-[#38bdf8]/40 text-[#7cc4ff] flex items-center justify-center">
+                      <span className="w-8 h-8 rounded-[var(--sa-card-inner-radius)] bg-[#0d2752] border border-[#38bdf8]/40 text-[#7cc4ff] flex items-center justify-center">
                         <Ps5Icon className="w-4.5 h-4.5" />
                       </span>
                       {currentThemeChoice === 'ps5' && (
@@ -1384,7 +1402,7 @@ export function FirstLaunchOnboarding({
                     type="button"
                     aria-pressed={currentThemeChoice === 'xbox'}
                     onClick={() => onSelectTheme('xbox')}
-                    className={`sa-ps5-subpanel p-3.5 rounded-xl border text-start transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                    className={`sa-ps5-subpanel p-3.5 rounded-[var(--sa-card-radius)] border text-start transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
                       currentThemeChoice === 'xbox'
                         ? 'bg-[#0c2611] border-[#52e042] ring-1 ring-[#52e042]/55 text-white'
                         : 'bg-slate-50 border-slate-200 hover:border-slate-300 dark:bg-[#11161d] dark:border-white/[0.08] dark:hover:border-white/[0.2]'
@@ -1440,7 +1458,7 @@ export function FirstLaunchOnboarding({
                 hasConsoleThemeActive={isConsoleTheme}
                 activeBaseTheme={activeTheme}
                 activeOsTheme={activeOsTheme}
-                isDarkMode={!settings.lightMode}
+                isDarkMode={!isLightEffective}
                 onUpdateCustomTheme={onUpdateCustomTheme}
                 onResetCustomTheme={onResetCustomTheme}
               />

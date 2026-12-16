@@ -276,8 +276,14 @@ export function CustomThemeBuilder({
           {baseLayerLabel}
         </span>
         <span
-          className="font-semibold"
-          style={{ color: customTheme.enabled ? draftTheme.accentColor : undefined }}
+          className={`px-2 py-0.5 rounded-md font-semibold ${
+            customTheme.enabled ? '' : 'text-slate-600 dark:text-[#9cb0c9]'
+          }`}
+          style={
+            customTheme.enabled
+              ? { backgroundColor: draftTheme.accentColor, color: contrastEval.recommendedFg }
+              : undefined
+          }
         >
           {customTheme.enabled ? ts.activeLabel : ts.inactiveLabel}
         </span>
@@ -359,7 +365,13 @@ export function CustomThemeBuilder({
                     }`}
                     style={{ backgroundColor: preset.hex }}
                   >
-                    {selected && <Check weight="bold" className="w-3.5 h-3.5 text-white drop-shadow" />}
+                    {selected && (
+                      <Check
+                        weight="bold"
+                        className="w-3.5 h-3.5 drop-shadow"
+                        style={{ color: getAccessibleTextOnAccent(preset.hex) }}
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -412,7 +424,13 @@ export function CustomThemeBuilder({
                     }`}
                     style={{ backgroundColor: preset.secondary }}
                   >
-                    {selected && <Check weight="bold" className="w-3 h-3 text-slate-900" />}
+                    {selected && (
+                      <Check
+                        weight="bold"
+                        className="w-3 h-3"
+                        style={{ color: getAccessibleTextOnAccent(preset.secondary) }}
+                      />
+                    )}
                   </button>
                 );
               })}

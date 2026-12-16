@@ -13,25 +13,39 @@ function computeFpsStatsFromFrametimes(frameTimesMs) {
       fps: null,
       frametimeMs: null,
       fpsAvg: null,
+      fpsMax: null,
+      fpsMin: null,
       fps1Low: null,
+      fps01Low: null,
+      frametimes: [],
     };
   }
 
   const latestMs = valid[valid.length - 1];
   const sumMs = valid.reduce((acc, v) => acc + v, 0);
   const avgMs = sumMs / valid.length;
+  const minMs = Math.min(...valid);
+  const maxMs = Math.max(...valid);
 
-  // 1% low = average FPS of the slowest 1% frame times (highest ms values)
+  // 1% low & 0.1% low = average FPS of the slowest 1% / 0.1% frame times (highest ms values)
   const sortedDesc = [...valid].sort((a, b) => b - a);
   const onePctCount = Math.max(1, Math.ceil(sortedDesc.length * 0.01));
-  const slowestSlice = sortedDesc.slice(0, onePctCount);
-  const slowestAvgMs = slowestSlice.reduce((acc, v) => acc + v, 0) / slowestSlice.length;
+  const slowest1Slice = sortedDesc.slice(0, onePctCount);
+  const slowest1AvgMs = slowest1Slice.reduce((acc, v) => acc + v, 0) / slowest1Slice.length;
+
+  const zeroOnePctCount = Math.max(1, Math.ceil(sortedDesc.length * 0.001));
+  const slowest01Slice = sortedDesc.slice(0, zeroOnePctCount);
+  const slowest01AvgMs = slowest01Slice.reduce((acc, v) => acc + v, 0) / slowest01Slice.length;
 
   return {
     fps: Math.round(1000 / latestMs),
     frametimeMs: Number(latestMs.toFixed(1)),
     fpsAvg: Math.round(1000 / avgMs),
-    fps1Low: Math.round(1000 / slowestAvgMs),
+    fpsMax: Math.round(1000 / minMs),
+    fpsMin: Math.round(1000 / maxMs),
+    fps1Low: Math.round(1000 / slowest1AvgMs),
+    fps01Low: Math.round(1000 / slowest01AvgMs),
+    frametimes: valid.slice(-24).map((ms) => Number(ms.toFixed(1))),
   };
 }
 
@@ -194,13 +208,29 @@ function parseExternalTelemetryTail(rawText) {
       const hasValidFps = Number.isFinite(fps) && fps > 0;
       const hasValidFt = Number.isFinite(frametimeMs) && frametimeMs > 0;
       if (!hasValidFps && !hasValidFt) return null;
-      return {
+      const baseNdjson = {
         fps: hasValidFps ? Math.round(fps) : Math.round(1000 / frametimeMs),
         frametimeMs: hasValidFt ? Number(frametimeMs.toFixed(1)) : Number((1000 / fps).toFixed(1)),
         fpsAvg: Number.isFinite(fpsAvg) && fpsAvg > 0 ? Math.round(fpsAvg) : null,
         fps1Low: Number.isFinite(fps1Low) && fps1Low > 0 ? Math.round(fps1Low) : null,
         appName: typeof obj.appName === 'string' ? obj.appName.trim() : null,
       };
+      if (Number.isFinite(Number(obj.fpsMax)) && Number(obj.fpsMax) > 0) {
+        baseNdjson.fpsMax = Math.round(Number(obj.fpsMax));
+      }
+      if (Number.isFinite(Number(obj.fpsMin)) && Number(obj.fpsMin) > 0) {
+        baseNdjson.fpsMin = Math.round(Number(obj.fpsMin));
+      }
+      if (Number.isFinite(Number(obj.fps01Low)) && Number(obj.fps01Low) > 0) {
+        baseNdjson.fps01Low = Math.round(Number(obj.fps01Low));
+      }
+      if (Array.isArray(obj.frametimes)) {
+        baseNdjson.frametimes = obj.frametimes
+          .map((n) => Number(n))
+          .filter((n) => Number.isFinite(n) && n > 0.1 && n < 5000)
+          .slice(-24);
+      }
+      return baseNdjson;
     } catch {
       // fall through to CSV parsing
     }
@@ -285,7 +315,11 @@ function createFpsProbe({ staleAfterMs = 4000 } = {}) {
       fps: null,
       frametimeMs: null,
       fpsAvg: null,
+      fpsMax: null,
+      fpsMin: null,
       fps1Low: null,
+      fps01Low: null,
+      frametimes: [],
       source,
       reason,
     };
@@ -419,7 +453,11 @@ function createFpsProbe({ staleAfterMs = 4000 } = {}) {
           fps: parsed.fps,
           frametimeMs: parsed.frametimeMs,
           fpsAvg: parsed.fpsAvg,
+          fpsMax: parsed.fpsMax ?? null,
+          fpsMin: parsed.fpsMin ?? null,
           fps1Low: parsed.fps1Low,
+          fps01Low: parsed.fps01Low ?? null,
+          frametimes: Array.isArray(parsed.frametimes) ? parsed.frametimes : [],
           source: cachedSourceKind,
           reason: null,
         };

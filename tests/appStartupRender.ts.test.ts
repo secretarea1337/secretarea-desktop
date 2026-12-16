@@ -5,6 +5,14 @@ import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AppErrorBoundary } from '../src/components/AppErrorBoundary.tsx';
+import { AppBootLoader, AppleSignatureMark } from '../src/components/reload/AppBootLoader.tsx';
+import {
+  playReloadCompleteSound,
+  playReloadStageSound,
+  playReloadStartSound,
+  wasRecentlyReloaded,
+} from '../src/components/reload/reloadAudio.ts';
+import { getTranslations } from '../src/i18n/translations.ts';
 
 const HOOK_NAMES = new Set([
   'useState',
@@ -169,6 +177,14 @@ test('App and FirstLaunchOnboarding declare all React hooks unconditionally befo
     path.join(repoRoot, 'src', 'components', 'FirstLaunchOnboarding.tsx'),
     'FirstLaunchOnboarding'
   );
+  assertNoHooksAfterEarlyReturn(
+    path.join(repoRoot, 'src', 'components', 'reload', 'AppBootLoader.tsx'),
+    'AppBootLoader'
+  );
+  assertNoHooksAfterEarlyReturn(
+    path.join(repoRoot, 'src', 'components', 'reload', 'AppBootLoader.tsx'),
+    'AppleSignatureMark'
+  );
 });
 
 test('AppErrorBoundary renders children cleanly and formats fallback state on render errors', () => {
@@ -192,4 +208,46 @@ test('AppErrorBoundary renders children cleanly and formats fallback state on re
   const fallbackHtml = renderToStaticMarkup(boundaryInstance.render() as React.ReactElement);
   assert.match(fallbackHtml, /SecretArea could not render this view/);
   assert.match(fallbackHtml, /Reload SecretArea/);
+});
+
+test('AppBootLoader & AppleSignatureMark render SVG signature, orbital rings, 4 locales, and Node-safe audio/guard', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(AppBootLoader, {
+      isOpen: true,
+      appName: 'SecretArea',
+      signature: 'Internet For EveryOne',
+      soundEnabled: false,
+      reducedMotion: true,
+      onComplete: () => {},
+    })
+  );
+  assert.match(html, /Internet For EveryOne/);
+  assert.match(html, /viewBox="0 0 760 156"/);
+  assert.match(html, /M 142 124 C 248 106, 472 138, 618 112/);
+  assert.match(html, /Connecting/);
+  assert.match(html, /animate-boot-sheen/);
+
+  const sigHtml = renderToStaticMarkup(
+    React.createElement(AppleSignatureMark, {
+      text: 'Internet For EveryOne',
+      reducedMotion: true,
+    })
+  );
+  assert.match(sigHtml, /Internet For EveryOne/);
+
+  for (const lang of ['en', 'fr', 'es', 'ar'] as const) {
+    const tr = getTranslations(lang);
+    assert.ok(tr.topbar.reloadApp.length > 0, `Missing topbar.reloadApp for ${lang}`);
+    assert.ok(tr.reloadPage.settingsRowTitle.length > 0, `Missing reloadPage.settingsRowTitle for ${lang}`);
+    assert.ok(tr.reloadPage.connectingLabel.length > 0, `Missing reloadPage.connectingLabel for ${lang}`);
+    assert.ok(tr.reloadPage.syncingLabel.length > 0, `Missing reloadPage.syncingLabel for ${lang}`);
+    assert.ok(tr.reloadPage.readyLabel.length > 0, `Missing reloadPage.readyLabel for ${lang}`);
+  }
+
+  assert.equal(wasRecentlyReloaded(6000), false);
+  assert.doesNotThrow(() => {
+    playReloadStartSound({ enabled: false, volume: 0.5 });
+    playReloadStageSound({ enabled: true, volume: 0.7 });
+    playReloadCompleteSound({ enabled: true, volume: 0.7 });
+  });
 });

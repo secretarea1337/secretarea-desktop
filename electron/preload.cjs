@@ -30,6 +30,11 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
   windowControls: {
     isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
     setFullscreen: (flag) => ipcRenderer.invoke('window:set-fullscreen', Boolean(flag)),
+    isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
+    close: () => ipcRenderer.invoke('window:close'),
+    reloadMainWindow: () => ipcRenderer.invoke('window:reload-main'),
     onFullscreenChange: (callback) => {
       if (typeof callback !== 'function') {
         return () => {};
@@ -40,6 +45,18 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
       ipcRenderer.on('window:fullscreen-changed', listener);
       return () => {
         ipcRenderer.removeListener('window:fullscreen-changed', listener);
+      };
+    },
+    onMaximizeChange: (callback) => {
+      if (typeof callback !== 'function') {
+        return () => {};
+      }
+      const listener = (_event, isMaximized) => {
+        callback(Boolean(isMaximized));
+      };
+      ipcRenderer.on('window:maximize-changed', listener);
+      return () => {
+        ipcRenderer.removeListener('window:maximize-changed', listener);
       };
     },
   },
@@ -140,8 +157,12 @@ contextBridge.exposeInMainWorld('secretAreaDesktop', {
     getState: () => ipcRenderer.invoke('qbit-setup:get-state'),
     checkStatus: () => ipcRenderer.invoke('qbit-setup:check'),
     refreshLocal: () => ipcRenderer.invoke('qbit-setup:refresh-local'),
-    startInstall: (userConfirmed) =>
-      ipcRenderer.invoke('qbit-setup:install', { userConfirmed: Boolean(userConfirmed) }),
+    startInstall: (userConfirmed, opts) =>
+      ipcRenderer.invoke('qbit-setup:install', {
+        userConfirmed: Boolean(userConfirmed),
+        closeIfRunning: Boolean(opts?.closeIfRunning),
+      }),
+    stopClient: () => ipcRenderer.invoke('qbit-setup:stop-client'),
     launchClient: () => ipcRenderer.invoke('qbit-setup:launch-client'),
     dismiss: () => ipcRenderer.invoke('qbit-setup:dismiss'),
     generatePassword: () => ipcRenderer.invoke('qbit-setup:generate-password'),

@@ -90,6 +90,32 @@ export interface OverlayThemePresetDef {
 }
 
 export const OVERLAY_THEME_PRESETS: Record<OverlayThemeId, OverlayThemePresetDef> = {
+  telemetry_card: {
+    id: 'telemetry_card',
+    backgroundColor: 'rgba(20, 21, 23, 0.94)',
+    textColor: '#ffffff',
+    mutedColor: '#d1d5db',
+    accentColor: '#9ef075',
+    graphColor: '#9ef075',
+    warningColor: '#eab308',
+    criticalColor: '#ef3340',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    defaultOpacity: 96,
+    defaultBlur: 6,
+  },
+  classic_osd: {
+    id: 'classic_osd',
+    backgroundColor: 'rgba(15, 20, 28, 0.72)',
+    textColor: '#facc15',
+    mutedColor: '#38bdf8',
+    accentColor: '#22c55e',
+    graphColor: '#f87171',
+    warningColor: '#facc15',
+    criticalColor: '#f87171',
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    defaultOpacity: 92,
+    defaultBlur: 4,
+  },
   glass: {
     id: 'glass',
     backgroundColor: 'rgba(13, 19, 29, 0.72)',
@@ -229,6 +255,7 @@ export function createDefaultVisualConfig(themeId: OverlayThemeId = 'glass'): Ov
     showMetricLabels: true,
     showGraphs: true,
     showHeader: true,
+    showDateTime: true,
     hideUnavailableMetrics: false,
   };
 }
@@ -447,12 +474,27 @@ export function loadWebOverlayConfig(): OverlayConfig {
     if (!parsed || !Array.isArray(parsed.profiles) || parsed.profiles.length === 0) {
       return fallback;
     }
-    const activeProfileId = parsed.profiles.some((p) => p?.id === parsed.activeProfileId)
+    const normalizedProfiles = parsed.profiles.map((p) => {
+      const baseVisual = createDefaultVisualConfig(p?.visual?.theme || 'glass');
+      return {
+        ...p,
+        visual: {
+          ...baseVisual,
+          ...(p?.visual || {}),
+        },
+        position: {
+          ...createDefaultPositionConfig(),
+          ...(p?.position || {}),
+        },
+      };
+    });
+    const activeProfileId = normalizedProfiles.some((p) => p?.id === parsed.activeProfileId)
       ? String(parsed.activeProfileId)
-      : parsed.profiles[0].id;
+      : normalizedProfiles[0].id;
     return {
       ...fallback,
       ...parsed,
+      profiles: normalizedProfiles,
       activeProfileId,
       behavior: {
         ...fallback.behavior,
