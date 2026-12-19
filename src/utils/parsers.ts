@@ -2,6 +2,7 @@ import type {
   ArabicDlcItem,
   ArabicDlcPlatform,
   GameItem,
+  GameModItem,
   MirrorLink,
   ParsedRequirements,
   RawSheetRow,
@@ -57,7 +58,7 @@ export function resolveSheetRefItem(
 ): GameItem | null {
   const token = refToken.trim().toLowerCase();
   if (!token) return null;
-  const match = token.match(/^([ghsa])(\d+)$/);
+  const match = token.match(/^([ghsape])(\d+)$/);
   if (!match) return null;
   const [, prefix, numId] = match;
   const tabMap: Record<string, SheetTabKey> = {
@@ -65,10 +66,41 @@ export function resolveSheetRefItem(
     h: 'hypervisor',
     s: 'steamtools',
     a: 'architect',
+    p: 'ps5',
+    e: 'extra',
   };
   const targetTab = tabMap[prefix];
   if (!targetTab) return null;
   return catalog[targetTab]?.find((x) => x.id === numId) || null;
+}
+
+function getPopularGameIdField(fields: Record<string, unknown>): string {
+  const direct = fields['Game ID'];
+  if (direct !== undefined && direct !== null && String(direct).trim() !== '') {
+    return String(direct);
+  }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined || value === null) continue;
+    const normalizedKey = key.trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (normalizedKey === 'gameid' || normalizedKey === 'gameids' || normalizedKey === 'ids') {
+      const str = String(value).trim();
+      if (str) return str;
+    }
+  }
+  return '';
+}
+
+export function extractPopularRepackTokens(row: GameItem | RawSheetRow): string[] {
+  const fields: Record<string, unknown> =
+    'rawFields' in row && row.rawFields && typeof row.rawFields === 'object'
+      ? (row.rawFields as Record<string, unknown>)
+      : (row as Record<string, unknown>);
+  const raw = getPopularGameIdField(fields);
+  if (!raw) return [];
+  return raw
+    .split(/[,\s;|]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
 }
 
 export function sanitizeUrl(raw?: unknown): string {
@@ -785,6 +817,41 @@ export function extractArabicDlcs(row: RawSheetRow): ArabicDlcItem[] {
   return items;
 }
 
+export function extractMods(row: RawSheetRow): GameModItem[] {
+  const candidates: Array<{ modNumber: number; label: string; value: unknown }> = [];
+
+  for (const [key, value] of Object.entries(row)) {
+    const match = key.trim().match(/^mod\s*(\d+)$/i);
+    if (!match) continue;
+    const modNumber = Number.parseInt(match[1], 10);
+    if (!Number.isFinite(modNumber) || modNumber <= 0) continue;
+    candidates.push({
+      modNumber,
+      label: `MOD ${modNumber}`,
+      value,
+    });
+  }
+
+  candidates.sort((a, b) => a.modNumber - b.modNumber);
+
+  const items: GameModItem[] = [];
+  for (const candidate of candidates) {
+    const entries = parseLinkCellEntries(candidate.value);
+    entries.forEach((entry, idx) => {
+      items.push({
+        id: entries.length > 1 ? `mod-${candidate.modNumber}-${idx + 1}` : `mod-${candidate.modNumber}`,
+        label: entries.length > 1 ? `${candidate.label} #${idx + 1}` : candidate.label,
+        modNumber: candidate.modNumber,
+        url: entry.url,
+        isMagnet: entry.isMagnet,
+        ...(entry.note ? { note: entry.note } : {}),
+      });
+    });
+  }
+
+  return items;
+}
+
 function buildFallbackName(row: RawSheetRow, tab: SheetTabKey, index: number): string {
   const explicit = row.name || row.title || row.Company;
   if (explicit && String(explicit).trim()) {
@@ -923,7 +990,7 @@ export function isValidSheetRow(
 
     case 'popularrepacks':
       return (
-        hasNonEmptyText(row['Game ID']) ||
+        getPopularGameIdField(row).length > 0 ||
         hasNonEmptyText(row.name) ||
         hasNonEmptyText(row.title)
       );
@@ -1011,6 +1078,7 @@ export function normalizeRow(row: RawSheetRow, tab: SheetTabKey, index: number):
   const { watchUrl, embedUrl } = extractYouTubeEmbedUrl(trailerRaw);
   const { mirrors, primaryMagnet } = extractMirrors(row, tab);
   const arabicDlcs = extractArabicDlcs(row);
+  const mods = extractMods(row);
 
   const rawDate = String(row.Date || row.date || row.releaseDate || '').trim();
   const parsedDate = rawDate ? Date.parse(rawDate) : NaN;
@@ -1059,6 +1127,7 @@ export function normalizeRow(row: RawSheetRow, tab: SheetTabKey, index: number):
     parsedSteps: parseSteps(typeof row.steps === 'string' ? row.steps : ''),
     mirrors,
     arabicDlcs,
+    mods,
     primaryMagnet,
     trailerUrl: watchUrl,
     embedTrailerUrl: embedUrl,
