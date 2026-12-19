@@ -22,7 +22,12 @@ import {
   Warning,
 } from '@phosphor-icons/react';
 import type { GameItem, SheetCatalogData } from '../types';
-import { getStudioTotalCount, resolveSheetRefItem, sortStudiosByTop } from '../utils/parsers';
+import {
+  extractPopularRepackTokens,
+  getStudioTotalCount,
+  resolveSheetRefItem,
+  sortStudiosByTop,
+} from '../utils/parsers';
 import { evaluateCanRunGame, type CanRunEvaluation } from '../services/canRunIt';
 import type { SystemHardwareSpecs } from '../services/systemSpecs';
 import { GameCover } from './GameCover';
@@ -929,16 +934,13 @@ export const StoreView = memo(function StoreView({
   };
 
   // Most Popular Games resolved from ALL tokens inside Google Sheet `PopularRepacks`
-  // Deduplicated by `tab:id` so `g#` (Games) and `h#` (Hypervisor) remain distinct entries (e.g. 174 + 29 = 203)
+  // Deduplicated by `tab:id` so `g#` (Games) and `h#` (Hypervisor) remain distinct entries
   const popularEntries = useMemo(() => {
     const rows = catalog.popularrepacks || [];
     const byKey = new Map<string, { item: GameItem; isHypervisor: boolean; sheetOrder: number }>();
 
     rows.forEach((row, rowIdx) => {
-      const tokens = (row.rawFields['Game ID'] || '')
-        .split(/[,\s|]+/)
-        .map((t) => t.trim())
-        .filter(Boolean);
+      const tokens = extractPopularRepackTokens(row);
 
       for (const tok of tokens) {
         const target = resolveSheetRefItem(tok, catalog);
