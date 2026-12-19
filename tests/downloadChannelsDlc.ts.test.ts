@@ -2,7 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { extractArabicDlcs, extractMirrors, normalizeRow } from '../src/utils/parsers.ts';
+import {
+  extractArabicDlcs,
+  extractMirrors,
+  extractMods,
+  extractPopularRepackTokens,
+  normalizeRow,
+  resolveSheetRefItem,
+} from '../src/utils/parsers.ts';
+import { EMPTY_SHEET_CATALOG } from '../src/utils/parsers.ts';
 import type { RawSheetRow } from '../src/types.ts';
 
 test('extractMirrors preserves Magnet link notes across straight, smart, leading, and unmatched quotes', () => {
@@ -92,3 +100,58 @@ test('extractArabicDlcs maps DLC 1..3 to steam/xbox/playstation and DLC 4+ to se
   const normalized = normalizeRow(row, 'game', 0);
   assert.equal(normalized.arabicDlcs?.length, 5);
 });
+
+test('extractMods parses MOD 1, MOD 2, MOD 3... in numeric order with quoted notes and ignores non-URLs', () => {
+  const row: RawSheetRow = {
+    id: 77,
+    name: 'Grand Theft Auto V',
+    'MOD 2': 'https://example.com/kerosene.zip "Kerosene F7"',
+    'MOD 1': 'https://example.com/menyoo.zip "Menyoo F4 or F5"',
+    'MOD 3': 'magnet:?xt=urn:btih:0123456789abcdef "Graphics pack"',
+    mod10: 'https://example.com/mod10.zip',
+    'MOD 4': 'coming soon',
+  };
+
+  const mods = extractMods(row);
+  assert.equal(mods.length, 4);
+
+  assert.deepEqual(
+    mods.map((m) => ({ id: m.id, label: m.label, modNumber: m.modNumber, isMagnet: m.isMagnet, note: m.note })),
+    [
+      { id: 'mod-1', label: 'MOD 1', modNumber: 1, isMagnet: false, note: 'Menyoo F4 or F5' },
+      { id: 'mod-2', label: 'MOD 2', modNumber: 2, isMagnet: false, note: 'Kerosene F7' },
+      { id: 'mod-3', label: 'MOD 3', modNumber: 3, isMagnet: true, note: 'Graphics pack' },
+      { id: 'mod-10', label: 'MOD 10', modNumber: 10, isMagnet: false, note: undefined },
+    ]
+  );
+
+  const normalized = normalizeRow(row, 'game', 0);
+  assert.equal(normalized.mods?.length, 4);
+});
+
+test('extractPopularRepackTokens handles trailing commas, semicolons, pipes, and case-insensitive headers', () => {
+  assert.deepEqual(
+    extractPopularRepackTokens({ 'Game ID': 'g136, h3; p1 | e2,' }),
+    ['g136', 'h3', 'p1', 'e2']
+  );
+  assert.deepEqual(
+    extractPopularRepackTokens({ 'game id': 'g425, g426' }),
+    ['g425', 'g426']
+  );
+  const normalized = normalizeRow({ gameId: 'g438, h92' }, 'popularrepacks', 0);
+  assert.deepEqual(extractPopularRepackTokens(normalized), ['g438', 'h92']);
+
+  const catalog = {
+    ...EMPTY_SHEET_CATALOG,
+    game: [normalizeRow({ id: 438, name: 'BioShock Infinite' }, 'game', 0)],
+    hypervisor: [normalizeRow({ id: 92, name: 'Phantom Blade Zero' }, 'hypervisor', 0)],
+    ps5: [normalizeRow({ id: 1, name: 'PS5 Sample' }, 'ps5', 0)],
+    extra: [normalizeRow({ id: 2, name: 'Extra Sample' }, 'extra', 0)],
+  };
+
+  assert.equal(resolveSheetRefItem('g438', catalog)?.name, 'BioShock Infinite');
+  assert.equal(resolveSheetRefItem('h92', catalog)?.name, 'Phantom Blade Zero');
+  assert.equal(resolveSheetRefItem('p1', catalog)?.name, 'PS5 Sample');
+  assert.equal(resolveSheetRefItem('e2', catalog)?.name, 'Extra Sample');
+});
+
