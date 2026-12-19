@@ -1,4 +1,5 @@
 import type { GameItem, SheetCatalogData, SheetTabKey } from '../types';
+import { extractPopularRepackTokens, resolveSheetRefItem } from '../utils/parsers';
 
 export const IMPORTANT_NOTIFICATION_TABS = [
   'game',
@@ -66,25 +67,6 @@ function clearLegacyNotificationCacheV1(): void {
   } catch {
     // ignore
   }
-}
-
-function resolvePopularRefToken(refToken: string, catalog: SheetCatalogData): GameItem | null {
-  const token = refToken.trim().toLowerCase();
-  if (!token) return null;
-  const match = token.match(/^([ghsape])(\d+)$/);
-  if (!match) return null;
-  const [, prefix, numId] = match;
-  const map: Record<string, SheetTabKey> = {
-    g: 'game',
-    h: 'hypervisor',
-    s: 'steamtools',
-    a: 'architect',
-    p: 'ps5',
-    e: 'extra',
-  };
-  const tab = map[prefix];
-  if (!tab) return null;
-  return catalog[tab]?.find((x) => x.id === numId) || null;
 }
 
 const SIG_V3_PREFIX = 'sig3|';
@@ -242,12 +224,9 @@ function extractCurrentBaselineSignatures(catalog: SheetCatalogData): {
   }
 
   (catalog.popularrepacks || []).forEach((row, rowIdx) => {
-    const tokens = (row.rawFields['Game ID'] || '')
-      .split(/[,\s|]+/)
-      .map((t) => t.trim())
-      .filter(Boolean);
+    const tokens = extractPopularRepackTokens(row);
     for (const tok of tokens) {
-      const resolved = resolvePopularRefToken(tok, catalog);
+      const resolved = resolveSheetRefItem(tok, catalog);
       if (!resolved) continue;
       const key = `popularrepacks:${resolved.tab}:${resolved.id}`;
       signatures[key] = `${resolved.name}::${resolved.version}`;
