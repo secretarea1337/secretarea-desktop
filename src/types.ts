@@ -66,6 +66,9 @@ export interface RawSheetRow {
   'DLC 2'?: string;
   'DLC 3'?: string;
   'DLC 4'?: string;
+  'MOD 1'?: string;
+  'MOD 2'?: string;
+  'MOD 3'?: string;
   [key: string]: unknown;
 }
 
@@ -115,7 +118,8 @@ export interface MirrorLink {
     | 'Anker'
     | 'Unlockers'
     | 'Resources'
-    | 'Arabic DLC';
+    | 'Arabic DLC'
+    | 'MODs';
   url: string;
   isMagnet: boolean;
   note?: string;
@@ -128,6 +132,15 @@ export interface ArabicDlcItem {
   label: string;
   dlcNumber: number;
   platform: ArabicDlcPlatform;
+  url: string;
+  isMagnet: boolean;
+  note?: string;
+}
+
+export interface GameModItem {
+  id: string;
+  label: string;
+  modNumber: number;
   url: string;
   isMagnet: boolean;
   note?: string;
@@ -154,6 +167,7 @@ export interface GameItem {
   parsedSteps: string[];
   mirrors: MirrorLink[];
   arabicDlcs?: ArabicDlcItem[];
+  mods?: GameModItem[];
   primaryMagnet: string | null;
   trailerUrl: string;
   embedTrailerUrl: string | null;
