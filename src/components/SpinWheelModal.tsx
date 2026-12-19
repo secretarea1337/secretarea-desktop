@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowsClockwise, ArrowUpRight, X } from '@phosphor-icons/react';
 import type { GameItem, SheetCatalogData } from '../types';
 import type { AppLanguage, AppThemeMode } from '../services/launcherSettings';
-import { resolveSheetRefItem } from '../utils/parsers';
+import { extractPopularRepackTokens, resolveSheetRefItem } from '../utils/parsers';
 import { GameCover } from './GameCover';
 import { getTranslations } from '../i18n/translations';
 import { playWheelTickSound, playWheelWinSound } from '../utils/uiCursorSounds';
@@ -168,10 +168,7 @@ export function SpinWheelModal({
     const seenNames = new Set<string>();
 
     for (const row of rows) {
-      const tokens = (row.rawFields['Game ID'] || '')
-        .split(/[,\s|]+/)
-        .map((tok) => tok.trim())
-        .filter(Boolean);
+      const tokens = extractPopularRepackTokens(row);
 
       for (const tok of tokens) {
         const target = resolveSheetRefItem(tok, catalog);
