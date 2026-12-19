@@ -623,6 +623,7 @@ export interface LauncherTranslations {
     channelSingular: string;
     channelPlural: string;
     arabicDlc: string;
+    mods: string;
     packageSingular: string;
     packagePlural: string;
     officialBadge: string;
@@ -2662,6 +2663,7 @@ const EN: LauncherTranslations = {
     channelSingular: 'Channel',
     channelPlural: 'Channels',
     arabicDlc: 'Arabic DLC',
+    mods: 'MODs',
     packageSingular: 'Package',
     packagePlural: 'Packages',
     officialBadge: 'OFFICIAL',
@@ -4720,6 +4722,7 @@ const FR: LauncherTranslations = {
     channelSingular: 'Source',
     channelPlural: 'Sources',
     arabicDlc: 'DLC Arabe',
+    mods: 'MODs',
     packageSingular: 'Paquet',
     packagePlural: 'Paquets',
     officialBadge: 'OFFICIEL',
@@ -6778,6 +6781,7 @@ const ES: LauncherTranslations = {
     channelSingular: 'Canal',
     channelPlural: 'Canales',
     arabicDlc: 'DLC Árabe',
+    mods: 'MODs',
     packageSingular: 'Paquete',
     packagePlural: 'Paquetes',
     officialBadge: 'OFICIAL',
@@ -8836,6 +8840,7 @@ const AR: LauncherTranslations = {
     channelSingular: 'قناة',
     channelPlural: 'قنوات',
     arabicDlc: 'الإضافات العربية',
+    mods: 'MODs',
     packageSingular: 'حزمة',
     packagePlural: 'حزم',
     officialBadge: 'رسمي',
