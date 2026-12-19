@@ -320,11 +320,14 @@ function computeCatalogTabSignature(items: GameItem[]): string {
     const dlcsSig = (item.arabicDlcs || [])
       .map((d) => `${d.id}:${d.label}:${d.url}:${d.note || ''}`)
       .join(',');
+    const modsSig = (item.mods || [])
+      .map((m) => `${m.id}:${m.label}:${m.url}:${m.note || ''}`)
+      .join(',');
     const rawEntriesSig = Object.entries(item.rawFields || {})
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([k, v]) => `${k}=${v}`)
       .join('&');
-    const token = `${item.id}|${item.name}|${item.version}|${item.coverImage}|${mirrorsSig}|${dlcsSig}|${item.dateAdded}|${item.repackSize}|${item.originalSize}|${item.repackBy}|${item.genresRaw}|${item.languages}|${item.category}|${item.isPinned ? 1 : 0}|${item.isFree ? 1 : 0}|${item.description}|${item.trailerUrl}|${item.parsedRequirements?.raw || ''}|${(item.parsedSteps || []).join('|')}|${rawEntriesSig}`;
+    const token = `${item.id}|${item.name}|${item.version}|${item.coverImage}|${mirrorsSig}|${dlcsSig}|${modsSig}|${item.dateAdded}|${item.repackSize}|${item.originalSize}|${item.repackBy}|${item.genresRaw}|${item.languages}|${item.category}|${item.isPinned ? 1 : 0}|${item.isFree ? 1 : 0}|${item.description}|${item.trailerUrl}|${item.parsedRequirements?.raw || ''}|${(item.parsedSteps || []).join('|')}|${rawEntriesSig}`;
     for (let j = 0; j < token.length; j += 1) {
       hash = ((hash << 5) - hash + token.charCodeAt(j)) | 0;
     }
@@ -2676,6 +2679,7 @@ export default function App() {
         }
         return { synced: true, newNotificationsCount };
       } catch {
+        lastRefreshAttemptAtRef.current = 0;
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
           setIsOnline(false);
           setConnectivityBadge('offline');
@@ -2866,12 +2870,19 @@ export default function App() {
           const nextDlcsSig = (sameEntry.arabicDlcs || [])
             .map((d) => `${d.id}:${d.label}:${d.url}:${d.note || ''}`)
             .join('|');
+          const prevModsSig = (prev.mods || [])
+            .map((m) => `${m.id}:${m.label}:${m.url}:${m.note || ''}`)
+            .join('|');
+          const nextModsSig = (sameEntry.mods || [])
+            .map((m) => `${m.id}:${m.label}:${m.url}:${m.note || ''}`)
+            .join('|');
           const isUnchanged =
             prev.name === sameEntry.name &&
             prev.version === sameEntry.version &&
             prev.description === sameEntry.description &&
             prevMirrorsSig === nextMirrorsSig &&
             prevDlcsSig === nextDlcsSig &&
+            prevModsSig === nextModsSig &&
             prev.parsedSteps.length === sameEntry.parsedSteps.length &&
             prev.parsedTools.length === sameEntry.parsedTools.length &&
             prev.rawFields.gameId === sameEntry.rawFields.gameId &&
