@@ -34,6 +34,7 @@ import {
   Monitor,
   Package,
   Pause,
+  PencilRuler,
   Play,
   Prohibit,
   PushPin,
@@ -3024,6 +3025,177 @@ export function GameDetailModal({
                         </div>
 
                         {renderMirrorNoteInsideButton(dlcKey, dlc.note)}
+                      </div>
+                    );
+                  })}
+                </div>
+              </motion.section>
+            );
+          })()}
+
+          {/* MODs Section (Directly Below Arabic DLC) */}
+          {(game.mods || []).length > 0 && (() => {
+            const mods = game.mods || [];
+
+            return (
+              <motion.section
+                id="mods"
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.38, delay: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                className="sa-ps5-panel relative rounded-[var(--sa-card-radius)] p-4 sm:p-6 lg:p-7 bg-[var(--sa-bg-surface-solid)] border border-[var(--sa-border-subtle)] shadow-[0_14px_42px_rgba(15,23,42,0.06)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)] space-y-5 overflow-hidden"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-violet-500 via-[var(--sa-accent)] to-transparent"
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="sa-icon-badge w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center shrink-0 !bg-violet-500/10 !border-violet-500/25">
+                      <PencilRuler className="w-5 h-5 text-violet-600 dark:text-violet-400" />
+                    </div>
+                    <h2 className="font-display text-[16px] sm:text-[18px] lg:text-[19px] font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+                      {t.mods}
+                    </h2>
+                  </div>
+
+                  <span className="px-2.5 py-1 rounded-[var(--sa-btn-radius)] bg-violet-500/10 border border-violet-500/25 text-[11.5px] font-bold font-mono-tabular text-violet-700 dark:text-violet-300">
+                    {mods.length} {mods.length === 1 ? t.packageSingular : t.packagePlural}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+                  {mods.map((mod) => {
+                    const modKey = `mod-${mod.id}`;
+                    const isCopied = copiedMirrorKey === modKey;
+                    const modMirror: MirrorLink = {
+                      label: `${mod.label} (SECRETAREA)`,
+                      group: 'MODs',
+                      url: mod.url,
+                      isMagnet: mod.isMagnet,
+                      ...(mod.note ? { note: mod.note } : {}),
+                    };
+
+                    const safeModHref = mod.isMagnet
+                      ? /^magnet:\?[^\s"'<>“”‘’]+$/i.test(mod.url.trim())
+                        ? mod.url.trim()
+                        : '#'
+                      : isSafeExternalBrowserUrl(mod.url)
+                      ? mod.url.trim()
+                      : '#';
+
+                    return (
+                      <div
+                        key={mod.id}
+                        className="group flex flex-col rounded-[var(--sa-btn-radius)] overflow-hidden bg-[var(--sa-bg-subsurface)] border border-[var(--sa-border-subtle)] hover:border-[var(--sa-accent)] shadow-xs hover:shadow-md transition-all duration-200"
+                      >
+                        <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2.5">
+                          {isDesktopApp && onStartDownload ? (
+                            <button
+                              type="button"
+                              onClick={() => onStartDownload(modMirror, game)}
+                              title={tr.downloads.detailStartInApp}
+                              className="flex items-center gap-2.5 min-w-0 flex-1 text-start cursor-pointer"
+                            >
+                              <span className="w-9 h-9 rounded-full border flex items-center justify-center shrink-0 bg-[var(--sa-accent-soft)] border-[var(--sa-accent-ring)]">
+                                <SecretAreaIcon className="w-5 h-5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[10px] font-bold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
+                                  {t.mods}
+                                </span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[13px] sm:text-[13.5px] font-bold text-slate-900 group-hover:text-[var(--sa-accent)] dark:text-white truncate transition-colors">
+                                    {mod.label}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded-[var(--sa-card-inner-radius)] bg-amber-100/90 text-amber-800 border border-amber-300/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/30 text-[9.5px] font-bold uppercase tracking-[0.06em] shrink-0">
+                                    SECRETAREA
+                                  </span>
+                                </span>
+                              </span>
+                            </button>
+                          ) : (
+                            <a
+                              href={safeModHref}
+                              target={mod.isMagnet ? undefined : '_blank'}
+                              rel={mod.isMagnet ? undefined : 'noopener noreferrer'}
+                              onClick={() => onStartDownload?.(modMirror, game)}
+                              className="flex items-center gap-2.5 min-w-0 flex-1 text-start"
+                            >
+                              <span className="w-9 h-9 rounded-full border flex items-center justify-center shrink-0 bg-[var(--sa-accent-soft)] border-[var(--sa-accent-ring)]">
+                                <SecretAreaIcon className="w-5 h-5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[10px] font-bold uppercase tracking-[0.09em] text-slate-500 dark:text-[#8b9bb4]">
+                                  {t.mods}
+                                </span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[13px] sm:text-[13.5px] font-bold text-slate-900 group-hover:text-[var(--sa-accent)] dark:text-white truncate transition-colors">
+                                    {mod.label}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded-[var(--sa-card-inner-radius)] bg-amber-100/90 text-amber-800 border border-amber-300/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/30 text-[9.5px] font-bold uppercase tracking-[0.06em] shrink-0">
+                                    SECRETAREA
+                                  </span>
+                                </span>
+                              </span>
+                            </a>
+                          )}
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isDesktopApp && onStartDownload ? (
+                              <button
+                                type="button"
+                                onClick={() => onStartDownload(modMirror, game)}
+                                aria-label={mod.label}
+                                title={tr.downloads.detailStartInApp}
+                                className="w-8 h-8 rounded-full bg-[var(--sa-bg-surface-solid)] border border-[var(--sa-border-subtle)] hover:border-[var(--sa-accent)] text-slate-700 hover:text-[var(--sa-accent)] dark:text-[#dce4ee] flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <DownloadSimple className="w-4 h-4" />
+                              </button>
+                            ) : (
+                              <a
+                                href={safeModHref}
+                                target={mod.isMagnet ? undefined : '_blank'}
+                                rel={mod.isMagnet ? undefined : 'noopener noreferrer'}
+                                onClick={() => onStartDownload?.(modMirror, game)}
+                                aria-label={mod.label}
+                                className="w-8 h-8 rounded-full bg-[var(--sa-bg-surface-solid)] border border-[var(--sa-border-subtle)] hover:border-[var(--sa-accent)] text-slate-700 hover:text-[var(--sa-accent)] dark:text-[#dce4ee] flex items-center justify-center transition-colors"
+                              >
+                                <DownloadSimple className="w-4 h-4" />
+                              </a>
+                            )}
+
+                            {isDesktopApp && !mod.isMagnet && isSafeExternalBrowserUrl(mod.url) && (
+                              <a
+                                href={mod.url.trim()}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={tr.downloads.detailOpenExternal}
+                                aria-label={`${tr.downloads.detailOpenExternal}: ${mod.label}`}
+                                className="w-7 h-7 rounded-[var(--sa-card-inner-radius)] border border-[var(--sa-border-subtle)] flex items-center justify-center text-slate-400 hover:text-[var(--sa-accent)] hover:bg-[var(--sa-accent-soft)] transition-colors"
+                              >
+                                <ArrowSquareOut className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => handleCopyMirrorUrl(modKey, mod.url)}
+                              aria-label={`Copy ${mod.label}`}
+                              title={isCopied ? 'Copied' : 'Copy Link'}
+                              className="w-7 h-7 rounded-[var(--sa-card-inner-radius)] border border-[var(--sa-border-subtle)] flex items-center justify-center text-slate-400 hover:text-[var(--sa-accent)] hover:bg-[var(--sa-accent-soft)] transition-colors cursor-pointer"
+                            >
+                              {isCopied ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {renderMirrorNoteInsideButton(modKey, mod.note)}
                       </div>
                     );
                   })}
