@@ -140,10 +140,20 @@ export async function fetchCatalogFromGas(gasUrl: string): Promise<SheetCatalogD
     throw new Error('Blocked invalid or non-HTTPS sync endpoint URL.');
   }
   const cleanUrl = buildCacheBustedGasUrl(gasUrl);
-  const response = await fetch(cleanUrl, {
-    method: 'GET',
-    redirect: 'follow',
-  });
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId =
+    controller !== null ? setTimeout(() => controller.abort(), 25000) : null;
+
+  let response: Response;
+  try {
+    response = await fetch(cleanUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+  }
 
   if (!response.ok) {
     throw new Error(`Sheet sync failed with HTTP ${response.status}`);
