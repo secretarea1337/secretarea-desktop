@@ -66,29 +66,62 @@ while ($true) {
   }
 
   if ($op -eq "perf_tick") {
+    $cpuFreq = $null
+    $physDisk = @()
+    $netStats = @()
+    $gpuMem = @()
+    $gpuEng = $null
+    $thermalAcpi = $null
+    $thermalPerf = $null
+    $powerMeters = $null
+    $sensors = $null
     try {
-      $cpuFreq = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" | Select-Object -First 1 ProcessorFrequency
-      $physDisk = @(Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk | Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec)
-      if ($physDisk.Count -eq 0) {
-        $physDisk = @(Get-CimInstance Win32_PerfFormattedData_PerfDisk_LogicalDisk | Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec)
+      try {
+        $cpuFreq = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" | Select-Object -First 1 ProcessorFrequency
+      } catch {}
+      try {
+        $physDisk = @(Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk | Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec)
+        if ($physDisk.Count -eq 0) {
+          $physDisk = @(Get-CimInstance Win32_PerfFormattedData_PerfDisk_LogicalDisk | Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec)
+        }
+      } catch {}
+      try {
+        $netStats = @(Get-NetAdapterStatistics | Select-Object Name,InterfaceDescription,ReceivedBytes,SentBytes)
+      } catch {}
+      if ($netStats.Count -eq 0) {
+        try {
+          $netStats = @(Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface | Select-Object Name,@{Name='InterfaceDescription';Expression={$_.Name}},@{Name='ReceivedBytes';Expression={$_.BytesReceivedPersec}},@{Name='SentBytes';Expression={$_.BytesSentPersec}})
+        } catch {}
       }
-      $netStats = @(Get-NetAdapterStatistics | Select-Object Name,InterfaceDescription,ReceivedBytes,SentBytes)
-      $gpuMem = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory | Select-Object Name,DedicatedUsage,SharedUsage)
-      $gpuEng = $null
+      try {
+        $gpuMem = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory | Select-Object Name,DedicatedUsage,SharedUsage)
+      } catch {}
       if ($req.includeGpuEng) {
-        $gpuEng = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Where-Object { $_.UtilizationPercentage -gt 0 -and $_.Name -match "engtype_(3D|Compute|VideoDecode|VideoEncode|Copy)" } | Select-Object Name,UtilizationPercentage)
+        try {
+          $gpuEng = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Where-Object { $_.UtilizationPercentage -gt 0 -and $_.Name -match "engtype_(3D|Compute|VideoDecode|VideoEncode|Copy)" } | Select-Object Name,UtilizationPercentage)
+        } catch {}
       }
-      $thermalAcpi = $null
-      $thermalPerf = $null
-      $powerMeters = $null
-      $sensors = $null
       if ($req.includeThermal) {
-        $thermalAcpi = @(Get-CimInstance -Namespace root/wmi MSAcpi_ThermalZoneTemperature | Select-Object InstanceName,CurrentTemperature)
-        $thermalPerf = @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Select-Object Name,Temperature,HighPrecisionTemperature)
-        $powerMeters = @(Get-CimInstance Win32_PerfFormattedData_PowerMeterCounter_PowerMeter | Select-Object Name,Power)
-        $sensors = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor | Select-Object Name,SensorType,Identifier,Value)
-        if ($sensors.Count -eq 0) {
-          $sensors = @(Get-CimInstance -Namespace root/OpenHardwareMonitor -ClassName Sensor | Select-Object Name,SensorType,Identifier,Value)
+        try {
+          $thermalAcpi = @(Get-CimInstance -Namespace root/wmi MSAcpi_ThermalZoneTemperature | Select-Object InstanceName,CurrentTemperature)
+        } catch {}
+        try {
+          $thermalPerf = @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Select-Object Name,Temperature,HighPrecisionTemperature)
+        } catch {}
+        try {
+          $powerMeters = @(Get-CimInstance Win32_PerfFormattedData_PowerMeterCounter_PowerMeter | Select-Object Name,Power)
+        } catch {}
+        try {
+          $sensors = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor | Select-Object Name,SensorType,Identifier,Value)
+        } catch {
+          $sensors = @()
+        }
+        if (-not $sensors -or $sensors.Count -eq 0) {
+          try {
+            $sensors = @(Get-CimInstance -Namespace root/OpenHardwareMonitor -ClassName Sensor | Select-Object Name,SensorType,Identifier,Value)
+          } catch {
+            $sensors = @()
+          }
         }
       }
       Emit-SaRes $reqId @{
@@ -267,7 +300,7 @@ function createWinTelemetryWorker({ platformOverride, spawnOverride } = {}) {
     hasOhmWmi = false,
     includeGpuEng = true,
     includeThermal = true,
-    timeoutMs = 5500,
+    timeoutMs = 10000,
   } = {}) {
     const res = await sendRequest(
       {

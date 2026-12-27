@@ -491,7 +491,8 @@ export function createWebFallbackTask(payload: StartDownloadPayload): DownloadTa
   const urlTail = cleanUrl.startsWith('magnet:')
     ? ''
     : cleanUrl.split('/').filter(Boolean).pop()?.split('?')[0] || '';
-  const fileName = magnetName || urlTail || payload.title || 'SecretArea-Download';
+  const fileName =
+    magnetName || (source === 'mega' ? payload.title || 'MEGA Download' : urlTail) || payload.title || 'SecretArea-Download';
   const now = Date.now();
   return {
     id: `web-${now}-${Math.random().toString(36).slice(2, 6)}`,

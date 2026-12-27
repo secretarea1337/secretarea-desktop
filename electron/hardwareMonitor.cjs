@@ -1343,7 +1343,7 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         .queryPerfTick({
           includeGpuEng,
           includeThermal,
-          timeoutMs: 5500,
+          timeoutMs: 10000,
         })
         .catch(() => null);
 
@@ -1374,27 +1374,24 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
       }
     }
 
-    // Fallback one-shot query if persistent worker failed temporarily
+    // Lightweight one-shot fallback if persistent worker failed/timed out (avoids slow wildcard GPUEngine/LHM queries on cold PowerShell)
     const scriptParts = [
       '$ErrorActionPreference = "SilentlyContinue";',
       '$cpuFreq = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name=\'_Total\'" | Select-Object -First 1 ProcessorFrequency;',
       '$physDisk = @(Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk | Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec);',
       'if ($physDisk.Count -eq 0) { $physDisk = @(Get-CimInstance Win32_PerfFormattedData_PerfDisk_LogicalDisk | Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec); }',
       '$netStats = @(Get-NetAdapterStatistics | Select-Object Name,InterfaceDescription,ReceivedBytes,SentBytes);',
-      '$gpuEng = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Where-Object { $_.UtilizationPercentage -gt 0 -and $_.Name -match "engtype_(3D|Compute|VideoDecode|VideoEncode|Copy)" } | Select-Object Name,UtilizationPercentage);',
+      'if ($netStats.Count -eq 0) { $netStats = @(Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface | Select-Object Name,@{Name="InterfaceDescription";Expression={$_.Name}},@{Name="ReceivedBytes";Expression={$_.BytesReceivedPersec}},@{Name="SentBytes";Expression={$_.BytesSentPersec}}); }',
       '$gpuMem = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory | Select-Object Name,DedicatedUsage,SharedUsage);',
       '$thermalAcpi = @(Get-CimInstance -Namespace root/wmi MSAcpi_ThermalZoneTemperature | Select-Object InstanceName,CurrentTemperature);',
       '$thermalPerf = @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation | Select-Object Name,Temperature,HighPrecisionTemperature);',
-      '$powerMeters = @(Get-CimInstance Win32_PerfFormattedData_PowerMeterCounter_PowerMeter | Select-Object Name,Power);',
-      '$sensors = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object { $_.SensorType -in @("Temperature","Load","Clock","Power","Voltage","Fan") } | Select-Object Name,SensorType,Value,Identifier,Parent);',
-      'if ($sensors.Count -eq 0) { $sensors = @(Get-CimInstance -Namespace root/OpenHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object { $_.SensorType -in @("Temperature","Load","Clock","Power","Voltage","Fan") } | Select-Object Name,SensorType,Value,Identifier,Parent); }',
-      '@{ cpuFreq = $cpuFreq; physDisk = $physDisk; netStats = $netStats; gpuEng = $gpuEng; gpuMem = $gpuMem; thermalAcpi = $thermalAcpi; thermalPerf = $thermalPerf; powerMeters = $powerMeters; sensors = $sensors } | ConvertTo-Json -Depth 4 -Compress',
+      '@{ cpuFreq = $cpuFreq; physDisk = $physDisk; netStats = $netStats; gpuEng = $null; gpuMem = $gpuMem; thermalAcpi = $thermalAcpi; thermalPerf = $thermalPerf; powerMeters = $null; sensors = $null } | ConvertTo-Json -Depth 4 -Compress',
     ];
 
     const raw = await runExecFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', scriptParts.join(' ')],
-      5500
+      8500
     );
     if (!raw) return null;
     try {
@@ -2506,6 +2503,14 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         };
       });
     } else if (isWindows) {
+      const normalizeWinNetDesc = (s) =>
+        String(s || '')
+          .toLowerCase()
+          .replace(/\[/g, '(')
+          .replace(/\]/g, ')')
+          .replace(/\s+/g, ' ')
+          .trim();
+
       const winNetArr = Array.isArray(winPerfRes?.netStats)
         ? winPerfRes.netStats
         : winPerfRes?.netStats
@@ -2518,16 +2523,20 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
         const txBytes = toFiniteNumber(st?.SentBytes);
         if (rxBytes === null || txBytes === null) continue;
 
+        const nameLower = name.toLowerCase();
+        const descNorm = normalizeWinNetDesc(st?.InterfaceDescription || name);
         const meta =
           netIfaceMap.get(name) ||
-          netIfaceList.find(
-            (n) =>
-              n?.ifaceName &&
-              st?.InterfaceDescription &&
-              n.ifaceName.toLowerCase() === String(st.InterfaceDescription).toLowerCase()
-          );
+          netIfaceList.find((n) => {
+            if (!n) return false;
+            const ifaceLower = String(n.iface || '').toLowerCase();
+            if (ifaceLower && ifaceLower === nameLower) return true;
+            const nDescNorm = normalizeWinNetDesc(n.ifaceName || '');
+            return Boolean(nDescNorm && descNorm && nDescNorm === descNorm);
+          });
 
-        const prev = prevNetBytes.get(name);
+        const prevKey = meta?.iface || name;
+        const prev = prevNetBytes.get(prevKey);
         let dl = null;
         let ul = null;
         if (prev && sampleTimestamp > prev.at) {
@@ -2537,11 +2546,11 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
             if (txBytes >= prev.txBytes) ul = sanitizeNetworkRateBps((txBytes - prev.txBytes) / dtSec);
           }
         }
-        prevNetBytes.set(name, { rxBytes, txBytes, at: sampleTimestamp });
+        prevNetBytes.set(prevKey, { rxBytes, txBytes, at: sampleTimestamp });
 
         const operstate = meta?.operstate || (rxBytes > 0 || txBytes > 0 ? 'up' : 'down');
         interfaces.push({
-          iface: name,
+          iface: meta?.iface || name,
           displayName: sanitizeLabel(st?.InterfaceDescription) || meta?.ifaceName || name,
           type: meta?.type ? String(meta.type) : null,
           operstate,
@@ -2553,6 +2562,45 @@ function createHardwareMonitor({ getMainWindow, onSnapshot } = {}) {
           isDefault: Boolean(meta?.default),
           isActive: Boolean(meta?.default) || operstate === 'up',
         });
+      }
+
+      // Fallback to systeminformation networkStats if PowerShell adapter statistics returned nothing
+      if (interfaces.length === 0) {
+        const siFallbackStats = await si.networkStats('*').catch(() => []);
+        const list = Array.isArray(siFallbackStats) ? siFallbackStats : [];
+        interfaces = list
+          .filter((st) => st?.iface && !isLoopbackIface(st.iface))
+          .map((st) => {
+            const meta = netIfaceMap.get(st.iface);
+            const rxBytes = toFiniteNumber(st.rx_bytes);
+            const txBytes = toFiniteNumber(st.tx_bytes);
+            let dl = sanitizeNetworkRateBps(st.rx_sec);
+            let ul = sanitizeNetworkRateBps(st.tx_sec);
+            if (rxBytes !== null && txBytes !== null) {
+              const prev = prevNetBytes.get(st.iface);
+              if (prev && sampleTimestamp > prev.at) {
+                const dtSec = (sampleTimestamp - prev.at) / 1000;
+                if (dtSec > 0.05) {
+                  if (dl === null && rxBytes >= prev.rxBytes) dl = sanitizeNetworkRateBps((rxBytes - prev.rxBytes) / dtSec);
+                  if (ul === null && txBytes >= prev.txBytes) ul = sanitizeNetworkRateBps((txBytes - prev.txBytes) / dtSec);
+                }
+              }
+              prevNetBytes.set(st.iface, { rxBytes, txBytes, at: sampleTimestamp });
+            }
+            return {
+              iface: st.iface,
+              displayName: meta?.ifaceName || st.iface,
+              type: meta?.type ? String(meta.type) : null,
+              operstate: st.operstate || meta?.operstate || 'unknown',
+              downloadBytesPerSec: dl,
+              uploadBytesPerSec: ul,
+              totalRxBytes: rxBytes,
+              totalTxBytes: txBytes,
+              speedMbps: toFiniteNumber(meta?.speed) && meta.speed > 0 ? meta.speed : null,
+              isDefault: Boolean(meta?.default),
+              isActive: Boolean(meta?.default) || st.operstate === 'up',
+            };
+          });
       }
     } else {
       const netStatsList = Array.isArray(darwinNetStatsRes) ? darwinNetStatsRes : [];

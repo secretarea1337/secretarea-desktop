@@ -1088,6 +1088,8 @@ test('MEGA recovers across stream error at 35%, premature socket close at 60%, s
   await waitFor(() => dm2.getSnapshot().tasks.find((x) => x.id === created.id)?.status === 'completed', 6000);
   const finalTask = dm2.getSnapshot().tasks.find((x) => x.id === created.id);
   assert.equal(fs.existsSync(partPath), false);
+  assert.equal(finalTask.fileName, 'mega-archive.bin');
+  assert.equal(path.basename(finalTask.savePath), 'mega-archive.bin');
   assert.equal(sha256(fs.readFileSync(finalTask.savePath)), expectedDigest);
 });
 

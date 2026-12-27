@@ -4534,10 +4534,23 @@ function createDownloadManager({
 
       const { downloadFolder } = getDownloadSettings();
       const latestTask = findTask(taskId);
+      const rawMegaName =
+        typeof megaFile.name === 'string' ? megaFile.name.trim().replace(/#/g, '_') : '';
+      const fallbackMegaName = latestTask?.title
+        ? sanitizeFileName(latestTask.title.replace(/#/g, '_'), 'mega-download.bin')
+        : 'mega-download.bin';
+      const safeMegaName = rawMegaName ? sanitizeFileName(rawMegaName, fallbackMegaName) : '';
+      const hasExistingPart = Boolean(
+        latestTask?.savePath &&
+          isPathInsideDir(latestTask.savePath, downloadFolder) &&
+          fsImpl.existsSync(`${path.resolve(latestTask.savePath)}.part`)
+      );
       const finalSavePath =
-        latestTask?.savePath && isPathInsideDir(latestTask.savePath, downloadFolder)
+        safeMegaName && !hasExistingPart
+          ? resolveUniqueFilePath(downloadFolder, safeMegaName, taskId)
+          : latestTask?.savePath && isPathInsideDir(latestTask.savePath, downloadFolder)
           ? path.resolve(latestTask.savePath)
-          : resolveUniqueFilePath(downloadFolder, megaFile.name || 'mega-download.bin');
+          : resolveUniqueFilePath(downloadFolder, safeMegaName || fallbackMegaName, taskId);
       const finalPartPath = `${finalSavePath}.part`;
       ensureDirExists(path.dirname(finalPartPath));
 
@@ -4802,6 +4815,8 @@ function createDownloadManager({
       patchTask(
         taskId,
         {
+          fileName: path.basename(finalSavePath),
+          savePath: finalSavePath,
           status: 'completed',
           progress: 100,
           downloadedBytes: finalDiskSize,
@@ -7998,6 +8013,8 @@ function createDownloadManager({
     const initialName =
       source === 'qbittorrent'
         ? extractMagnetDisplayName(cleanUrl) || `${sanitizeFileName(title)}.torrent`
+        : source === 'mega'
+        ? sanitizeFileName(title.replace(/#/g, '_'), 'mega-download.bin')
         : sanitizeFileName(rawInitialCandidate, `${sanitizeFileName(title)}.bin`);
 
     const taskId = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
